@@ -1,0 +1,612 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #FAFAFA;
+    color: #09090B;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Exact font files shared with server FFmpeg/libass for 1:1 preview-to-export typography */
+@font-face {
+  font-family: 'Liberation Sans';
+  src: url('/fonts/LiberationSans-Regular.ttf') format('truetype');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Liberation Sans';
+  src: url('/fonts/LiberationSans-Bold.ttf') format('truetype');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  src: url('/fonts/NotoSans-Regular.ttf') format('truetype');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  src: url('/fonts/NotoSans-Bold.ttf') format('truetype');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DejaVu Sans';
+  src: url('/fonts/DejaVuSans.ttf') format('truetype');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DejaVu Sans';
+  src: url('/fonts/DejaVuSans-Bold.ttf') format('truetype');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Liberation Serif';
+  src: url('/fonts/LiberationSerif-Regular.ttf') format('truetype');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Liberation Serif';
+  src: url('/fonts/LiberationSerif-Bold.ttf') format('truetype');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/fonts/Poppins-SemiBold.ttf') format('truetype');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/fonts/Poppins-Bold.ttf') format('truetype');
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Bebas Neue';
+  src: url('/fonts/BebasNeue-Regular.ttf') format('truetype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('/fonts/BarlowCondensed-SemiBold.ttf') format('truetype');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('/fonts/BarlowCondensed-Bold.ttf') format('truetype');
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Metal Mania';
+  src: url('/fonts/MetalMania-Regular.ttf') format('truetype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Pirata One';
+  src: url('/fonts/PirataOne-Regular.ttf') format('truetype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'New Rocker';
+  src: url('/fonts/NewRocker-Regular.ttf') format('truetype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cinzel Decorative';
+  src: url('/fonts/CinzelDecorative-Bold.ttf') format('truetype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp monochrome studio scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(24, 24, 27, 0.22);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(9, 9, 11, 0.45);
+}
+
+@keyframes klip-bounce-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) translateY(10px);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.09) translateY(-2px);
+  }
+  82% {
+    transform: scale(0.97) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes klip-slide-up {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes klip-word-pop {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.8);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.13);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes klip-pill-pop {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.86) translateY(2px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes klip-zoom-slam {
+  0% {
+    opacity: 0;
+    transform: scale(1.42) translateY(-4px);
+    filter: blur(4px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.95) translateY(1px);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+}
+
+@keyframes klip-focus-blur {
+  0% {
+    opacity: 0.28;
+    filter: blur(6px);
+    transform: scale(0.93);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+  }
+}
+
+@keyframes klip-flip-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scaleY(0.55);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-1px) scaleY(1.07);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+@keyframes klip-glow-pulse {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.94);
+    filter: drop-shadow(0 0 0 rgba(163, 230, 53, 0));
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+    filter: drop-shadow(0 0 12px rgba(163, 230, 53, 0.85));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: drop-shadow(0 0 6px rgba(163, 230, 53, 0.55));
+  }
+}
+
+.animate-klip-bounce {
+  animation: klip-bounce-in 215ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.animate-klip-slide-up {
+  animation: klip-slide-up 165ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-klip-word-pop {
+  animation: klip-word-pop 130ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-klip-pill {
+  animation: klip-pill-pop 135ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-klip-zoom-slam {
+  animation: klip-zoom-slam 195ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-klip-focus-blur {
+  animation: klip-focus-blur 165ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-klip-flip-in {
+  animation: klip-flip-in 175ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-klip-glow-pulse {
+  animation: klip-glow-pulse 210ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes klip-impact-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  20% {
+    transform: translate3d(-4px, 3px, 0) scale(1.03);
+  }
+  45% {
+    transform: translate3d(4px, -3px, 0) scale(1.04);
+  }
+  70% {
+    transform: translate3d(-3px, -2px, 0) scale(1.02);
+  }
+  85% {
+    transform: translate3d(2px, 2px, 0) scale(1.01);
+  }
+}
+
+@keyframes klip-ending-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.75) rotate(-4deg);
+    filter: blur(5px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-1deg);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-2deg);
+    filter: blur(0px);
+  }
+}
+
+@keyframes klip-blur-slam {
+  0% {
+    opacity: 0;
+    transform: scale(1.36) translateY(-2px);
+    filter: blur(7px);
+  }
+  52% {
+    opacity: 1;
+    transform: scale(0.96) translateY(0);
+    filter: blur(0.6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+}
+
+@keyframes klip-rage-flash {
+  0% {
+    opacity: 0.92;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+.animate-klip-impact-shake {
+  animation: klip-impact-shake 240ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.animate-klip-ending-stamp {
+  animation: klip-ending-stamp 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-klip-blur-slam {
+  animation: klip-blur-slam 195ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-klip-rage-flash {
+  animation: klip-rage-flash 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Reference-Matched After Effects (AE) Luminous White + Crimson Halo Text Effects */
+.ae-white-halo-text {
+  color: #ffffff;
+  text-shadow:
+    0 0 6px rgba(255, 255, 255, 0.98),
+    0 0 16px rgba(255, 255, 255, 0.85),
+    0 0 32px rgba(255, 255, 255, 0.56),
+    0 0 54px rgba(255, 255, 255, 0.34),
+    0 3px 6px rgba(0, 0, 0, 0.94),
+    0 6px 18px rgba(0, 0, 0, 0.88);
+}
+
+.ae-crimson-halo-text {
+  color: #ffffff;
+  text-shadow:
+    0 0 6px rgba(255, 255, 255, 0.96),
+    0 0 16px rgba(255, 255, 255, 0.8),
+    0 0 32px rgba(255, 255, 255, 0.5),
+    0 3px 6px rgba(0, 0, 0, 0.94),
+    0 6px 18px rgba(0, 0, 0, 0.88);
+}
+
+.ae-ember-red-text,
+.ae-crimson-accent {
+  color: #ff3b3b;
+  text-shadow:
+    0 0 7px rgba(255, 64, 64, 1),
+    0 0 18px rgba(239, 68, 68, 0.92),
+    0 0 36px rgba(220, 38, 38, 0.7),
+    0 0 58px rgba(220, 38, 38, 0.42),
+    0 3px 6px rgba(0, 0, 0, 0.94),
+    0 6px 18px rgba(0, 0, 0, 0.88);
+}
+
+@keyframes klip-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Frame 00:00-00:01: Characters reveal left-to-right softly blurred & glowing crimson, settling to crisp white glow */
+@keyframes klip-ae-ember-type {
+  0% {
+    opacity: 0;
+    color: #ff3b3b;
+    filter: blur(5.5px) drop-shadow(0 0 14px rgba(255, 59, 59, 0.98)) drop-shadow(0 0 26px rgba(220, 38, 38, 0.85));
+    transform: translateY(2px) scale(0.96);
+  }
+  44% {
+    opacity: 0.96;
+    color: #ff6b6b;
+    filter: blur(1.4px) drop-shadow(0 0 14px rgba(239, 68, 68, 0.92)) drop-shadow(0 0 24px rgba(255, 255, 255, 0.45));
+    transform: translateY(0px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    color: inherit;
+    filter: blur(0px);
+    transform: translateY(0px) scale(1);
+  }
+}
+
+/* Variant for words/clauses that settle directly in glowing crimson red */
+@keyframes klip-ae-ember-red-type {
+  0% {
+    opacity: 0;
+    color: #ff6b6b;
+    filter: blur(5.5px) drop-shadow(0 0 16px rgba(255, 64, 64, 1));
+    transform: translateY(2px) scale(0.96);
+  }
+  50% {
+    opacity: 0.98;
+    color: #ff4040;
+    filter: blur(1.2px) drop-shadow(0 0 14px rgba(239, 68, 68, 0.95));
+    transform: translateY(0px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    color: #ff3b3b;
+    filter: blur(0px);
+    transform: translateY(0px) scale(1);
+  }
+}
+
+/* Frame 00:02-00:05: Sequential voice-synced word unblur + luminous bloom */
+@keyframes klip-ae-word-blur {
+  0% {
+    opacity: 0;
+    filter: blur(6px) drop-shadow(0 0 14px rgba(255, 255, 255, 0.88));
+    transform: translateY(2px) scale(0.97);
+  }
+  55% {
+    opacity: 0.96;
+    filter: blur(1px) drop-shadow(0 0 12px rgba(255, 255, 255, 0.72));
+    transform: translateY(0px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0px) scale(1);
+  }
+}
+
+/* Frame 00:06-00:07: Trailing punchline/emphasis ignites in crimson glow with optical blur fade */
+@keyframes klip-ae-crimson-split {
+  0% {
+    opacity: 0;
+    filter: blur(6px) drop-shadow(0 0 16px rgba(255, 59, 59, 0.98));
+    transform: translateY(2px) scale(0.97);
+  }
+  55% {
+    opacity: 0.96;
+    filter: blur(1.2px) drop-shadow(0 0 14px rgba(239, 68, 68, 0.9));
+    transform: translateY(0px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0px) scale(1);
+  }
+}
+
+/* Smooth optical AE glow drift fade-in */
+@keyframes klip-ae-glow-drift {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+    filter: blur(5px) drop-shadow(0 0 20px rgba(255, 255, 255, 0.9));
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.012);
+    filter: blur(0.4px) drop-shadow(0 0 14px rgba(255, 255, 255, 0.75));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+}
+
+.animate-klip-fade-in {
+  animation: klip-fade-in 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-klip-ae-ember-type {
+  animation: klip-ae-ember-type 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-klip-ae-ember-red-type {
+  animation: klip-ae-ember-red-type 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-klip-ae-word-blur {
+  animation: klip-ae-word-blur 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-klip-ae-crimson-split {
+  animation: klip-ae-crimson-split 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-klip-ae-glow-drift {
+  animation: klip-ae-glow-drift 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes klip-smoke-drift {
+  0%, 100% {
+    transform: translate3d(-2%, 1%, 0) scale(1);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(2%, -2%, 0) scale(1.06);
+    opacity: 0.96;
+  }
+}
+
+@keyframes klip-ember-float {
+  0% {
+    transform: translate3d(0, 12px, 0) scale(0.75);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.68;
+  }
+  100% {
+    transform: translate3d(8px, -44px, 0) scale(1.08);
+    opacity: 0;
+  }
+}
+
+.animate-klip-smoke-drift {
+  animation: klip-smoke-drift 6.5s ease-in-out infinite;
+}
+
+.animate-klip-ember-float {
+  animation: klip-ember-float 4.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
