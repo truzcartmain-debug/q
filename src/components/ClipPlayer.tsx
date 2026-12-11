@@ -45,7 +45,12 @@ import {
   BACKGROUND_MUSIC_TRACKS,
   getBackgroundMusicTimeAtClipRel,
   getEndingFreezeDurationSec,
+  getPhonkDropVolumeMultiplier,
 } from '../lib/backgroundMusic';
+import {
+  findProfanityAudioRanges,
+  maskProfanityText,
+} from '../lib/profanity';
 
 interface ClipPlayerProps {
   project: VideoProject;
@@ -233,6 +238,8 @@ export function ClipPlayer({
   const prevIsSplitRef = useRef(clip.cropMode === 'split');
   const lastParentSyncRef = useRef(0);
   const triggeredSfxRef = useRef<Set<string>>(new Set());
+  const triggeredBleepRef = useRef<Set<string>>(new Set());
+  const bleepAudioCtxRef = useRef<AudioContext | null>(null);
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
   const freezeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const freezeCapturedClipRef = useRef<string | null>(null);
@@ -467,6 +474,48 @@ export function ClipPlayer({
   const musicStartBound = clip.backgroundMusicStartBoundSec ?? 46;
   const musicEndBound = clip.backgroundMusicEndSec ?? 113;
   const musicMasterVol = Math.max(0.05, Math.min(1, Number(clip.backgroundMusicVolume ?? 0.42)));
+  const phonkDropBoost = clip.skullConfig?.dropBoost !== false;
+  const customSkullFreezeSec = clip.skullConfig?.freezeDurationSec;
+
+  const profanityRanges = useMemo(
+    () =>
+      clip.censorProfanity
+        ? findProfanityAudioRanges(clip.captions, clip.startTime, clip.endTime)
+        : [],
+    [clip.censorProfanity, clip.captions, clip.startTime, clip.endTime]
+  );
+
+  const playCensorBleep = (durationSec: number) => {
+    if (isMuted) return;
+    try {
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!bleepAudioCtxRef.current) {
+        bleepAudioCtxRef.current = new AudioCtx();
+      }
+      const ctx = bleepAudioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => undefined);
+      }
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 1000;
+      const dur = Math.max(0.14, Math.min(0.6, durationSec));
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
+      gain.gain.setValueAtTime(0.22, Math.max(now + 0.02, now + dur - 0.02));
+      gain.gain.linearRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    } catch {
+      // Ignore Web Audio restriction
+    }
+  };
 
   const syncBackgroundMusicToVideoTime = (videoTime: number, shouldPlay: boolean) => {
     const ma = musicAudioRef.current;
@@ -490,8 +539,15 @@ export function ClipPlayer({
     }
     const remain = Math.max(0, clipDuration - rel);
     const tailFade = remain < 0.25 ? Math.max(0, remain / 0.25) : 1;
+    const dropMult = getPhonkDropVolumeMultiplier(
+      rel,
+      clipDuration,
+      clip.endingEffect,
+      phonkDropBoost,
+      customSkullFreezeSec
+    );
     ma.muted = isMuted;
-    ma.volume = Math.max(0, Math.min(1, musicMasterVol * tailFade));
+    ma.volume = Math.max(0, Math.min(1, musicMasterVol * dropMult * tailFade));
     ma.playbackRate = playbackRate;
     if (shouldPlay) {
       if (ma.paused) ma.play().catch(() => undefined);
@@ -530,6 +586,7 @@ export function ClipPlayer({
             if (bgVideoRef.current) bgVideoRef.current.currentTime = clip.startTime;
             if (bottomVideoRef.current) bottomVideoRef.current.currentTime = computeBottomTargetTime(clip.startTime);
             triggeredSfxRef.current.clear();
+            triggeredBleepRef.current.clear();
             syncBackgroundMusicToVideoTime(clip.startTime, true);
             setLiveTime(clip.startTime);
             onTimeUpdate(clip.startTime);
@@ -540,6 +597,7 @@ export function ClipPlayer({
             if (bottomVideoRef.current) bottomVideoRef.current.pause();
             if (musicAudioRef.current) musicAudioRef.current.pause();
             triggeredSfxRef.current.clear();
+            triggeredBleepRef.current.clear();
             setIsPlaying(false);
             setLiveTime(clip.endTime);
             onTimeUpdate(clip.endTime);
@@ -547,6 +605,20 @@ export function ClipPlayer({
           }
         } else {
           syncBackgroundMusicToVideoTime(t, true);
+          if (profanityRanges.length > 0) {
+            const relT = Math.max(0, t - clip.startTime);
+            const activeRange = profanityRanges.find((r) => relT >= r.start && relT <= r.end);
+            vid.muted = isMuted || Boolean(activeRange);
+            if (activeRange) {
+              const bKey = `${activeRange.start.toFixed(2)}_${activeRange.end.toFixed(2)}`;
+              if (!triggeredBleepRef.current.has(bKey)) {
+                triggeredBleepRef.current.add(bKey);
+                playCensorBleep(activeRange.end - activeRange.start);
+              }
+            }
+          } else if (vid.muted !== isMuted) {
+            vid.muted = isMuted;
+          }
           if (!isMuted && clip.sfxEnabled && Array.isArray(clip.sfxCues) && clip.sfxCues.length > 0) {
             for (const cue of clip.sfxCues) {
               if (triggeredSfxRef.current.has(cue.id)) continue;
@@ -592,6 +664,11 @@ export function ClipPlayer({
     clip.sfxEnabled,
     clip.sfxVolume,
     clip.sfxCues,
+    clip.censorProfanity,
+    clip.endingEffect,
+    phonkDropBoost,
+    customSkullFreezeSec,
+    profanityRanges,
     musicTrackUrl,
     musicMasterVol,
     musicStartBound,
@@ -610,6 +687,7 @@ export function ClipPlayer({
         setLiveTime(clip.startTime);
       }
       triggeredSfxRef.current.clear();
+      triggeredBleepRef.current.clear();
       if (bgVideoRef.current) {
         bgVideoRef.current.currentTime = vid.currentTime;
         bgVideoRef.current.play().catch(() => undefined);
@@ -627,6 +705,7 @@ export function ClipPlayer({
       if (bottomVideoRef.current) bottomVideoRef.current.pause();
       if (musicAudioRef.current) musicAudioRef.current.pause();
       triggeredSfxRef.current.clear();
+      triggeredBleepRef.current.clear();
       setIsPlaying(false);
       setLiveTime(vid.currentTime);
       onTimeUpdate(vid.currentTime);
@@ -799,7 +878,14 @@ export function ClipPlayer({
       ? 'text-xl sm:text-2xl'
       : 'text-base sm:text-lg';
 
-  const renderStyledCaption = (beat: CaptionBeat) => {
+  const renderStyledCaption = (rawBeat: CaptionBeat) => {
+    const beat: CaptionBeat = clip.censorProfanity
+      ? {
+          ...rawBeat,
+          text: maskProfanityText(rawBeat.text),
+          words: rawBeat.words?.map((w) => ({ ...w, word: maskProfanityText(w.word) })),
+        }
+      : rawBeat;
     const resolvedStyle = normalizeAeStyle(clip.captionStyle);
     const anim = normalizeAeAnim(clip.captionAnimation || 'word-pop');
 
@@ -1286,14 +1372,15 @@ export function ClipPlayer({
     const isSpeedViral = resolvedStyle === 'speed-viral';
     const isAeGlowStyle = isAeGlowPreset(resolvedStyle);
     const aeGlowClass = getAeGlowClass(resolvedStyle);
+    const beatDisplayText = clip.censorProfanity ? maskProfanityText(beat.text) : beat.text;
     // Reference video preserves natural sentence/mixed case for AE glow typography
     const raw =
       resolvedStyle === 'hormozi' ||
       isSpeedViral ||
       resolvedStyle === 'reaction-pop' ||
       resolvedStyle === 'neon'
-        ? beat.text.toUpperCase()
-        : beat.text;
+        ? beatDisplayText.toUpperCase()
+        : beatDisplayText;
     const words = raw.split(/\s+/).filter(Boolean);
     if (words.length === 0) return null;
 
@@ -1752,16 +1839,28 @@ export function ClipPlayer({
     return (
       clip.sfxCues.find(
         (c) =>
-          (c.flashColor === 'green' || c.flashColor === 'red' || c.flashColor === 'white') &&
+          (c.flashColor === 'green' ||
+            c.flashColor === 'red' ||
+            c.flashColor === 'white' ||
+            c.flashColor === 'police') &&
           liveTime >= c.time - 0.02 &&
-          liveTime <= c.time + 0.28
+          liveTime <= c.time + (c.flashColor === 'police' ? 0.38 : 0.28)
       ) || null
     );
   }, [clip.sfxEnabled, clip.sfxCues, liveTime]);
 
+  const skullVariant = clip.skullConfig?.variant || 'classic-phonk';
+  const skullPosition = clip.skullConfig?.position || 'center';
+  const skullScale = Math.max(0.6, Math.min(1.6, Number(clip.skullConfig?.scale ?? 1.0)));
+
   const endingFreezeDur = useMemo(
-    () => getEndingFreezeDurationSec(clip.endingEffect, clipDuration),
-    [clip.endingEffect, clipDuration]
+    () =>
+      getEndingFreezeDurationSec(
+        clip.endingEffect,
+        clipDuration,
+        clip.skullConfig?.freezeDurationSec
+      ),
+    [clip.endingEffect, clipDuration, clip.skullConfig?.freezeDurationSec]
   );
   const endingFreezeStartRel = Math.max(0.2, clipDuration - endingFreezeDur);
   const isEndingFxActive =
@@ -1773,7 +1872,10 @@ export function ClipPlayer({
       ? Math.max(0, Math.min(0.84, ((relInEnding - Math.max(0.4, endingFreezeDur - 0.85)) / 0.85) * 0.84))
       : 0;
   const skullEntryFlashAlpha =
-    isSkullEnding && relInEnding <= 0.24 ? (1 - relInEnding / 0.24) * 0.82 : 0;
+    isSkullEnding && relInEnding <= (skullVariant === 'gta-police' ? 0.38 : 0.24)
+      ? (1 - relInEnding / (skullVariant === 'gta-police' ? 0.38 : 0.24)) * 0.86
+      : 0;
+  const policeStrobePhaseIsBlue = Math.floor(relCurrent * 14) % 2 === 1;
   const baseVideoZoom = Math.max(0.5, Math.min(3.0, Number(clip.videoZoom ?? 1) || 1));
 
   useEffect(() => {
@@ -1890,14 +1992,21 @@ export function ClipPlayer({
     (Boolean(activeCueFlash) ||
       Boolean(autoEditFrame.transitionFlashColor && autoEditFrame.transitionFlashAlpha > 0.08) ||
       Boolean(clip.impactFlash && activePulseIdx >= 0));
+  const isPoliceFlashNow =
+    activeCueFlash?.flashColor === 'police' ||
+    autoEditFrame.transitionFlashColor === 'police' ||
+    (Boolean(clip.impactFlash && activePulseIdx >= 0) && clip.impactFlashMode === 'police');
   const isWhiteFlashNow =
-    activeCueFlash?.flashColor === 'white' ||
-    autoEditFrame.transitionFlashColor === 'white' ||
-    (Boolean(clip.impactFlash && activePulseIdx >= 0) &&
-      (clip.impactFlashMode === 'white' || clip.aiEditStyle === 'phonk-skull'));
+    !isPoliceFlashNow &&
+    (activeCueFlash?.flashColor === 'white' ||
+      autoEditFrame.transitionFlashColor === 'white' ||
+      (Boolean(clip.impactFlash && activePulseIdx >= 0) &&
+        (clip.impactFlashMode === 'white' || clip.aiEditStyle === 'phonk-skull')));
   const impactFlashCss = hasFlashNow
     ? isWhiteFlashNow
       ? 'brightness(1.48) contrast(1.06) saturate(0.95)'
+      : isPoliceFlashNow
+      ? 'brightness(1.18) contrast(1.15) saturate(1.25)'
       : 'blur(1.2px) brightness(1.18) saturate(1.24)'
     : '';
   const transitionBlurCss =
@@ -1911,7 +2020,13 @@ export function ClipPlayer({
 
   const stageVideoFilter = isEndingFxActive
     ? isSkullEnding
-      ? 'saturate(0.16) contrast(1.34) brightness(0.76)'
+      ? skullVariant === 'manga-contrast'
+        ? 'saturate(0.05) contrast(1.65) brightness(0.72)'
+        : skullVariant === 'crimson-rage'
+        ? 'saturate(0.32) contrast(1.42) brightness(0.74)'
+        : skullVariant === 'gta-police'
+        ? 'saturate(0.24) contrast(1.38) brightness(0.76)'
+        : 'saturate(0.16) contrast(1.34) brightness(0.76)'
       : 'saturate(0.18) contrast(1.22) brightness(0.82)'
     : combinedNormalFilter;
 
@@ -2294,14 +2409,18 @@ export function ClipPlayer({
             </div>
           )}
 
-          {/* Cue-Synced Green / Red / White Exposure Flash Overlay */}
+          {/* Cue-Synced Green / Red / White / Police Strobe Flash Overlay */}
           {!autoEditFrame.unchangedHold && activeCueFlash && !isEndingFxActive && (
             <div
               key={`cue_flash_${activeCueFlash.id}_${activeCueFlash.flashColor}`}
               aria-hidden="true"
               style={{
                 background:
-                  activeCueFlash.flashColor === 'white'
+                  activeCueFlash.flashColor === 'police'
+                    ? policeStrobePhaseIsBlue
+                      ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.72) 0%, rgba(37,99,235,0.44) 55%, rgba(29,78,216,0.22) 100%)'
+                      : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.72) 0%, rgba(220,38,38,0.44) 55%, rgba(185,28,28,0.22) 100%)'
+                    : activeCueFlash.flashColor === 'white'
                     ? 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.92) 0%, rgba(255,244,205,0.62) 58%, rgba(255,235,175,0.34) 100%)'
                     : activeCueFlash.flashColor === 'green'
                     ? 'radial-gradient(circle at 50% 45%, rgba(74,222,128,0.62) 0%, rgba(34,197,94,0.36) 58%, rgba(22,163,74,0.20) 100%)'
@@ -2322,7 +2441,11 @@ export function ClipPlayer({
                 style={{
                   opacity: autoEditFrame.transitionFlashAlpha,
                   background:
-                    autoEditFrame.transitionFlashColor === 'white'
+                    autoEditFrame.transitionFlashColor === 'police'
+                      ? policeStrobePhaseIsBlue
+                        ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.76) 0%, rgba(37,99,235,0.45) 55%, rgba(29,78,216,0.22) 100%)'
+                        : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.76) 0%, rgba(220,38,38,0.45) 55%, rgba(185,28,28,0.22) 100%)'
+                      : autoEditFrame.transitionFlashColor === 'white'
                       ? 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.94) 0%, rgba(255,245,210,0.68) 58%, rgba(255,236,185,0.38) 100%)'
                       : autoEditFrame.transitionFlashColor === 'green'
                       ? 'radial-gradient(circle at 50% 45%, rgba(74,222,128,0.68) 0%, rgba(34,197,94,0.35) 60%, transparent 100%)'
@@ -2343,7 +2466,7 @@ export function ClipPlayer({
             />
           )}
 
-          {/* Rage / Impact Flash Overlay (Auto Gold+Crimson, Green, Red, or Crisp White Exposure) */}
+          {/* Rage / Impact Flash Overlay (Auto Gold+Crimson, Green, Red, White, or Police Strobe) */}
           {!autoEditFrame.unchangedHold &&
             !activeCueFlash &&
             !autoEditFrame.transitionFlashColor &&
@@ -2355,7 +2478,11 @@ export function ClipPlayer({
               aria-hidden="true"
               style={{
                 background:
-                  clip.impactFlashMode === 'white' || clip.aiEditStyle === 'phonk-skull'
+                  clip.impactFlashMode === 'police'
+                    ? policeStrobePhaseIsBlue
+                      ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.74) 0%, rgba(37,99,235,0.44) 55%, rgba(29,78,216,0.2) 100%)'
+                      : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.74) 0%, rgba(220,38,38,0.44) 55%, rgba(185,28,28,0.2) 100%)'
+                    : clip.impactFlashMode === 'white' || clip.aiEditStyle === 'phonk-skull'
                     ? 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.92) 0%, rgba(255,244,205,0.62) 58%, rgba(255,236,185,0.32) 100%)'
                     : clip.impactFlashMode === 'green'
                     ? 'radial-gradient(circle at 50% 42%, rgba(74,222,128,0.56) 0%, rgba(34,197,94,0.32) 55%, rgba(22,163,74,0.16) 90%)'
@@ -2374,10 +2501,25 @@ export function ClipPlayer({
                 aria-hidden="true"
                 style={
                   clip.endingEffect === 'skull'
-                    ? {
-                        background:
-                          'radial-gradient(circle at 50% 46%, rgba(255,255,255,0.06) 0%, rgba(10,12,16,0.52) 52%, rgba(0,0,0,0.88) 96%)',
-                      }
+                    ? skullVariant === 'crimson-rage'
+                      ? {
+                          background:
+                            'radial-gradient(circle at 50% 46%, rgba(239,68,68,0.14) 0%, rgba(55,6,10,0.62) 55%, rgba(8,0,2,0.92) 96%)',
+                        }
+                      : skullVariant === 'gta-police'
+                      ? {
+                          background:
+                            'radial-gradient(circle at 30% 42%, rgba(239,68,68,0.16) 0%, rgba(10,12,24,0.62) 54%, rgba(2,4,12,0.92) 96%), radial-gradient(circle at 70% 48%, rgba(59,130,246,0.16) 0%, transparent 60%)',
+                        }
+                      : skullVariant === 'manga-contrast'
+                      ? {
+                          background:
+                            'radial-gradient(circle at 50% 46%, rgba(255,255,255,0.08) 0%, rgba(4,4,6,0.68) 54%, rgba(0,0,0,0.95) 96%)',
+                        }
+                      : {
+                          background:
+                            'radial-gradient(circle at 50% 46%, rgba(255,255,255,0.06) 0%, rgba(10,12,16,0.52) 52%, rgba(0,0,0,0.88) 96%)',
+                        }
                     : clip.endingEffect === 'wasted'
                     ? {
                         background:
@@ -2403,7 +2545,13 @@ export function ClipPlayer({
                   style={{
                     opacity: skullEntryFlashAlpha,
                     background:
-                      'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.95) 0%, rgba(255,244,210,0.62) 60%, transparent 100%)',
+                      skullVariant === 'gta-police'
+                        ? policeStrobePhaseIsBlue
+                          ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.92) 0%, rgba(37,99,235,0.55) 60%, transparent 100%)'
+                          : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.92) 0%, rgba(220,38,38,0.55) 60%, transparent 100%)'
+                        : skullVariant === 'crimson-rage'
+                        ? 'radial-gradient(circle at 50% 45%, rgba(248,113,113,0.94) 0%, rgba(220,38,38,0.56) 60%, transparent 100%)'
+                        : 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.95) 0%, rgba(255,244,210,0.62) 60%, transparent 100%)',
                   }}
                   className="absolute inset-0 z-26 pointer-events-none mix-blend-screen"
                 />
@@ -2702,33 +2850,69 @@ export function ClipPlayer({
             })()}
 
           {/* Viral Ending Stamp + Emoji / Phonk Skull */}
-          {isEndingFxActive && clip.endingEffect === 'skull' && (
-            <div
-              className="absolute inset-0 z-25 flex flex-col items-center justify-center pointer-events-none"
-              style={{ opacity: Math.max(0.22, 1 - skullEndingFadeOutAlpha * 0.85) }}
-            >
-              {/* Faint ghosted echo behind main skull matching viral phonk/meme edit */}
-              <img
-                src="/assets/ending-skull.png"
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                className="absolute w-[62%] max-w-[210px] aspect-square object-contain opacity-[0.18] blur-[1px] select-none"
-              />
-              {/* Main crisp Skull punchline */}
-              <img
-                src="/assets/ending-skull.png"
-                alt="Skull ending"
-                draggable={false}
-                className="relative w-[34%] max-w-[116px] aspect-square object-contain drop-shadow-[0_0_18px_rgba(255,255,255,0.42)] animate-klip-ending-stamp select-none"
-              />
-              {clip.endingEmoji && clip.endingEmoji.trim() && (
-                <span className="mt-2 text-3xl sm:text-4xl animate-klip-bounce drop-shadow-lg">
-                  {clip.endingEmoji.trim()}
-                </span>
-              )}
-            </div>
-          )}
+          {isEndingFxActive && clip.endingEffect === 'skull' && (() => {
+            const skullCenterTopPct =
+              skullPosition === 'split-line' && effectiveCropMode === 'split'
+                ? Math.round(splitRatio * 100)
+                : skullPosition === 'top'
+                ? 24
+                : skullPosition === 'bottom'
+                ? 76
+                : 50;
+            const mainW = Math.round(Math.min(180, Math.max(54, 112 * skullScale)));
+            const echoW = Math.round(mainW * 1.82);
+            const dropGlowColor =
+              skullVariant === 'crimson-rage'
+                ? 'rgba(239,68,68,0.65)'
+                : skullVariant === 'gta-police'
+                ? policeStrobePhaseIsBlue
+                  ? 'rgba(59,130,246,0.7)'
+                  : 'rgba(239,68,68,0.7)'
+                : 'rgba(255,255,255,0.48)';
+
+            return (
+              <div
+                className="absolute inset-0 z-25 pointer-events-none"
+                style={{ opacity: Math.max(0.22, 1 - skullEndingFadeOutAlpha * 0.85) }}
+              >
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    top: `${skullCenterTopPct}%`,
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                  className="flex flex-col items-center justify-center"
+                >
+                  {/* Faint ghosted echo behind main skull matching viral phonk/meme edit */}
+                  <img
+                    src="/assets/ending-skull.png"
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    style={{ width: `${echoW}px`, maxWidth: '75vw' }}
+                    className="absolute aspect-square object-contain opacity-[0.2] blur-[1.2px] select-none"
+                  />
+                  {/* Main crisp Skull punchline */}
+                  <img
+                    src="/assets/ending-skull.png"
+                    alt="Skull ending"
+                    draggable={false}
+                    style={{
+                      width: `${mainW}px`,
+                      filter: `drop-shadow(0 0 18px ${dropGlowColor})`,
+                    }}
+                    className="relative aspect-square object-contain animate-klip-ending-stamp select-none"
+                  />
+                  {clip.endingEmoji && clip.endingEmoji.trim() && (
+                    <span className="mt-2 text-3xl sm:text-4xl animate-klip-bounce drop-shadow-lg">
+                      {clip.endingEmoji.trim()}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {isEndingFxActive &&
             clip.endingEffect &&

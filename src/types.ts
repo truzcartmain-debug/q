@@ -150,8 +150,46 @@ export type SfxId =
   | 'dexter-suspense'
   | 'among-us-reveal';
 
-export type FlashColor = 'none' | 'green' | 'red' | 'white';
-export type ImpactFlashMode = 'auto' | 'green' | 'red' | 'white';
+export type FlashColor = 'none' | 'green' | 'red' | 'white' | 'police';
+export type ImpactFlashMode = 'auto' | 'green' | 'red' | 'white' | 'police';
+
+export type SkullVariant = 'classic-phonk' | 'gta-police' | 'crimson-rage' | 'manga-contrast';
+export type SkullPosition = 'center' | 'split-line' | 'top' | 'bottom' | 'custom';
+export type SkullFramingMode = 'auto' | 'split' | 'fill';
+export type SkullAnimationPreset =
+  | 'zoom-impact'
+  | 'cinematic-drop'
+  | 'glitch-reveal'
+  | 'smooth-fade';
+
+export interface CustomSkullAsset {
+  id: string;
+  name: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+  createdAt: string;
+}
+
+export interface SkullConfig {
+  variant?: SkullVariant;
+  position?: SkullPosition;
+  xPct?: number; // 10 to 90 (default 50)
+  yPct?: number; // 10 to 90 (defaults from position)
+  scale?: number; // 0.3 to 2.2 (default 1.0)
+  rotation?: number; // -180 to 180 degrees (default 0)
+  opacity?: number; // 0.1 to 1.0 (default 1.0)
+  glow?: number; // 0 to 100 (default 45)
+  glowColor?: string; // 'auto' or #RRGGBB
+  shadow?: number; // 0 to 100 (default 60)
+  animationPreset?: SkullAnimationPreset; // default 'zoom-impact'
+  animationDurationSec?: number; // 0.25 to 1.80 (default 0.55)
+  freezeDurationSec?: number; // 1.2 to 4.0 (undefined/0 = auto)
+  dropBoost?: boolean; // boost phonk beat drop on skull freeze (default true)
+  customImageId?: string;
+  customImageName?: string;
+  customImageDataUrl?: string;
+}
 
 export interface SfxCue {
   id: string;
@@ -379,7 +417,7 @@ export interface AiEditDecision {
   emphasisWord?: string;
   overlayText?: string;
   sfxId?: SfxId;
-  flashColor?: 'auto' | 'green' | 'red' | 'white';
+  flashColor?: 'auto' | 'green' | 'red' | 'white' | 'police';
   impactShake?: boolean;
 }
 
@@ -432,6 +470,9 @@ export interface ClipCandidate {
   impactFlashMode?: ImpactFlashMode;
   endingEffect?: EndingEffect;
   endingEmoji?: string;
+  skullFraming?: SkullFramingMode;
+  skullConfig?: SkullConfig;
+  censorProfanity?: boolean;
   pinnedTag?: string;
   watermark?: WatermarkConfig;
   captionStyle: CaptionStyle;
@@ -508,6 +549,9 @@ export interface AiProviderStatus {
 export interface AnalysisSettings {
   videoMode?: VideoMode;
   autoEditStyle?: AiEditStyle;
+  skullFraming?: SkullFramingMode;
+  skullVariant?: SkullVariant;
+  censorProfanity?: boolean;
   targetDuration: TargetDuration;
   minDuration: number; // seconds, 0 = auto/no minimum
   maxDuration?: number; // seconds, 0 = auto/no maximum
@@ -584,6 +628,9 @@ export interface ClipPresetSettings {
   impactFlashMode?: ImpactFlashMode;
   endingEffect?: EndingEffect;
   endingEmoji?: string;
+  skullFraming?: SkullFramingMode;
+  skullConfig?: SkullConfig;
+  censorProfanity?: boolean;
   pinnedTag?: string;
   watermark?: WatermarkConfig;
   captionStyle: CaptionStyle;
@@ -630,6 +677,8 @@ export interface UserSavedData {
   settings?: AnalysisSettings;
   autoAnalyze?: boolean;
   selectedUploadPresetId?: string;
+  customSkulls?: CustomSkullAsset[];
+  activeCustomSkullId?: string;
   updatedAt?: string;
 }
 

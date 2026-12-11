@@ -26,6 +26,8 @@ import {
   AspectRatio,
   AuthUser,
   SavedClipPreset,
+  SkullFramingMode,
+  SkullVariant,
   TargetDuration,
   VideoMode,
   VideoProject,
@@ -305,15 +307,30 @@ export function UploadWorkspace({
                     <button
                       key={styleOpt.id}
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const nextActive = !active;
+                        const nextVideoMode: VideoMode = !nextActive
+                          ? settings.videoMode || 'standard'
+                          : styleOpt.id === 'phonk-skull'
+                          ? settings.videoMode === 'streamer' || settings.skullFraming === 'split'
+                            ? 'streamer'
+                            : settings.videoMode === 'gaming-hook'
+                            ? 'streamer'
+                            : settings.videoMode || 'streamer'
+                          : styleOpt.recommendedVideoMode;
                         onSettingsChange({
                           ...settings,
-                          autoEditStyle: active ? undefined : styleOpt.id,
-                          videoMode: active
-                            ? settings.videoMode
-                            : styleOpt.recommendedVideoMode,
-                        })
-                      }
+                          autoEditStyle: nextActive ? styleOpt.id : undefined,
+                          videoMode: nextVideoMode,
+                          ...(nextActive && styleOpt.id === 'phonk-skull'
+                            ? {
+                                skullFraming: settings.skullFraming || 'auto',
+                                skullVariant: settings.skullVariant || 'classic-phonk',
+                                censorProfanity: settings.censorProfanity ?? true,
+                              }
+                            : {}),
+                        });
+                      }}
                       className={`text-left rounded-xl border p-2.5 transition-colors cursor-pointer ${
                         active
                           ? 'bg-zinc-950 border-zinc-950 text-white'
@@ -338,6 +355,108 @@ export function UploadWorkspace({
                   );
                 })}
               </div>
+
+              {settings.autoEditStyle === 'phonk-skull' && (
+                <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-zinc-900">
+                      Skull Style Pack Options
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSettingsChange({
+                          ...settings,
+                          censorProfanity: !(settings.censorProfanity ?? true),
+                        })
+                      }
+                      className={`px-2 py-1 rounded-md text-[10px] font-semibold border cursor-pointer transition-colors ${
+                        settings.censorProfanity ?? true
+                          ? 'bg-zinc-950 text-white border-zinc-950'
+                          : 'bg-white text-zinc-600 border-zinc-300 hover:border-zinc-400'
+                      }`}
+                    >
+                      {(settings.censorProfanity ?? true) ? 'Bleep Censor ON' : 'Bleep Censor OFF'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <span className="block text-[10px] font-medium text-zinc-500">
+                        Skull Framing
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            { id: 'auto', label: 'Auto' },
+                            { id: 'split', label: 'Split Screen' },
+                            { id: 'fill', label: 'Full Screen' },
+                          ] as Array<{ id: SkullFramingMode; label: string }>
+                        ).map((fr) => {
+                          const cur = settings.skullFraming || 'auto';
+                          return (
+                            <button
+                              key={fr.id}
+                              type="button"
+                              onClick={() =>
+                                onSettingsChange({
+                                  ...settings,
+                                  skullFraming: fr.id,
+                                  videoMode: fr.id === 'split' ? 'streamer' : settings.videoMode,
+                                })
+                              }
+                              className={`py-1 px-1.5 rounded-md text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                                cur === fr.id
+                                  ? 'bg-zinc-950 text-white border-zinc-950'
+                                  : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              }`}
+                            >
+                              {fr.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="block text-[10px] font-medium text-zinc-500">
+                        Skull Variant
+                      </span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            { id: 'classic-phonk', label: 'Classic Phonk' },
+                            { id: 'gta-police', label: 'GTA Police' },
+                            { id: 'crimson-rage', label: 'Crimson Rage' },
+                            { id: 'manga-contrast', label: 'Manga Ink' },
+                          ] as Array<{ id: SkullVariant; label: string }>
+                        ).map((sv) => {
+                          const cur = settings.skullVariant || 'classic-phonk';
+                          return (
+                            <button
+                              key={sv.id}
+                              type="button"
+                              onClick={() =>
+                                onSettingsChange({
+                                  ...settings,
+                                  skullVariant: sv.id,
+                                })
+                              }
+                              className={`py-1 px-1.5 rounded-md text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                                cur === sv.id
+                                  ? 'bg-zinc-950 text-white border-zinc-950'
+                                  : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              }`}
+                            >
+                              {sv.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

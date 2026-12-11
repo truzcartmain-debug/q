@@ -53,7 +53,9 @@ import { snapClipToCompleteBoundaries } from "./src/lib/podcastStudio.ts";
 import {
   computeBackgroundMusicPlan,
   getEndingFreezeDurationSec,
+  getPhonkDropVolumeMultiplier,
 } from "./src/lib/backgroundMusic.ts";
+import { findProfanityAudioRanges, maskProfanityText } from "./src/lib/profanity.ts";
 import type {
   AiEditDecision,
   AiEditStyle,
@@ -63,6 +65,9 @@ import type {
   CinematicGlowConfig,
   GamingHookBannerConfig,
   NeonOutlineConfig,
+  SkullConfig,
+  SkullFramingMode,
+  SkullVariant,
   VideoMode,
 } from "./src/types.ts";
 
@@ -334,9 +339,12 @@ interface ClipCandidate {
   beatPulse?: boolean;
   impactShake?: boolean;
   impactFlash?: boolean;
-  impactFlashMode?: "auto" | "green" | "red" | "white";
+  impactFlashMode?: "auto" | "green" | "red" | "white" | "police";
   endingEffect?: "none" | "busted" | "wasted" | "tbc" | "skull";
   endingEmoji?: string;
+  skullFraming?: SkullFramingMode;
+  skullConfig?: SkullConfig;
+  censorProfanity?: boolean;
   pinnedTag?: string;
   watermark?: WatermarkConfig;
   captionStyle:
@@ -505,7 +513,7 @@ interface SfxCue {
   time: number;
   volume?: number;
   reason?: string;
-  flashColor?: "none" | "green" | "red" | "white";
+  flashColor?: "none" | "green" | "red" | "white" | "police";
 }
 
 const SFX_CATALOG_SERVER: Array<{
@@ -586,6 +594,9 @@ interface ProjectInternal {
   analysisSettings?: {
     videoMode?: VideoMode;
     autoEditStyle?: AiEditStyle;
+    skullFraming?: SkullFramingMode;
+    skullVariant?: SkullVariant;
+    censorProfanity?: boolean;
     targetDuration: "auto" | "7-17s" | "short" | "medium" | "long";
     minDuration?: number;
     maxDuration?: number;
@@ -1066,9 +1077,23 @@ function sanitizeAnalysisSettings(raw: unknown): ProjectInternal["analysisSettin
     s.autoEditStyle === "phonk-skull"
       ? s.autoEditStyle
       : undefined;
+  const skullFraming: SkullFramingMode | undefined =
+    s.skullFraming === "auto" || s.skullFraming === "split" || s.skullFraming === "fill"
+      ? s.skullFraming
+      : undefined;
+  const skullVariant: SkullVariant | undefined =
+    s.skullVariant === "classic-phonk" ||
+    s.skullVariant === "gta-police" ||
+    s.skullVariant === "crimson-rage" ||
+    s.skullVariant === "manga-contrast"
+      ? s.skullVariant
+      : undefined;
   return {
     videoMode: normalizeVideoMode(s.videoMode),
     autoEditStyle,
+    skullFraming,
+    skullVariant,
+    censorProfanity: typeof s.censorProfanity === "boolean" ? s.censorProfanity : undefined,
     targetDuration,
     minDuration,
     maxDuration: rawMaxDuration > 0 && rawMaxDuration < minDuration ? minDuration : rawMaxDuration,
@@ -1884,7 +1909,7 @@ function escapeAssText(text: string) {
   return text.replace(/\\/g, "\\\\").replace(/\{/g, "\\{").replace(/\}/g, "\\}");
 }
 
-function buildAssContent(opts: {
+export function buildAssContent(opts: {
   outW: number;
   outH: number;
   style:
@@ -1996,6 +2021,8 @@ function buildAssContent(opts: {
   splitRatio?: number;
   endingEffect?: "none" | "busted" | "wasted" | "tbc" | "skull";
   endingEmoji?: string;
+  skullConfig?: SkullConfig;
+  censorProfanity?: boolean;
   pinnedTag?: string;
   watermark?: WatermarkConfig;
   aiEditDecisions?: AiEditDecision[];
@@ -2073,6 +2100,8 @@ function buildAssContent(opts: {
     splitRatio,
     endingEffect = "none",
     endingEmoji = "",
+    skullConfig,
+    censorProfanity = false,
     pinnedTag = "",
     watermark,
     aiEditDecisions = [],
@@ -2147,11 +2176,11 @@ function buildAssContent(opts: {
     bold = -1;
     primaryColor = "&H00110D09"; // Dark ink
     highlightAss = "&H00167A2E"; // Deep green accent on white box
-    outlineColor = "&H00FFFFFF";
-    backColor = "&HEBF8FAFC"; // White opaque box
+    outlineColor = "&H0DF8FAFC"; // bg-white/95
+    backColor = "&H70000000";
     borderStyle = 3;
-    outline = Math.max(6, Math.round(10 * scaleFactor));
-    shadow = 0;
+    outline = Math.max(7, Math.round(12 * scaleFactor));
+    shadow = Math.max(2, Math.round(3 * scaleFactor));
   } else if (style === "neon") {
     fontName = "Noto Sans";
     bold = -1;
@@ -2167,10 +2196,10 @@ function buildAssContent(opts: {
     bold = 0;
     primaryColor = "&H00F8FAFC";
     highlightAss = "&H0035E6A3";
-    outlineColor = "&H00090D11";
-    backColor = "&HA0090D11";
+    outlineColor = "&H33000000"; // bg-black/80 in libass BorderStyle=3
+    backColor = "&H00000000";
     borderStyle = 3;
-    outline = Math.max(5, Math.round(8 * scaleFactor));
+    outline = Math.max(6, Math.round(10 * scaleFactor));
     shadow = 0;
   } else if (capAePalette) {
     fontName = "Noto Sans";
@@ -2178,15 +2207,17 @@ function buildAssContent(opts: {
     primaryColor = capAePalette.core;
     highlightAss = capAePalette.accent;
     outlineColor = "&H00000000";
-    backColor = "&HA8000000";
+    backColor = "&H00000000";
     borderStyle = 1;
     outline = 0;
-    shadow = Math.max(2, Math.round(3.4 * scaleFactor));
+    // Shadow is rendered behind the glow layers on Layer 0 so it never smears over white/crimson halo
+    shadow = 0;
   }
   const fontSize = Math.round(targetCssFontPx * getAssFontEmScale(fontName));
 
   // OnScreen Text Style parameters (text-sm sm:text-base = 16px on ClipPlayer desktop stage)
-  const osFontSize = Math.round(16 * stageToOut * getAssFontEmScale("Noto Sans"));
+  const osTargetCssPx = 16 * stageToOut;
+  const osFontSize = Math.round(osTargetCssPx * getAssFontEmScale("Noto Sans"));
   const osAlign = onScreenTextPosition === "lower-middle" ? 2 : 8;
   const osMarginV =
     onScreenTextPosition === "top"
@@ -2199,51 +2230,51 @@ function buildAssContent(opts: {
   let osOutlineCol = "&H00090D11";
   let osBackCol = "&HCC090D11";
   let osBorderStyle = 3;
-  let osOutline = Math.max(6, Math.round(11 * scaleFactor));
+  let osOutline = Math.max(6, Math.round(12 * scaleFactor));
   let osShadow = 0;
 
   if (onScreenTextStyle === "white-box") {
     osPrimary = "&H00000000";
     osOutlineCol = "&H00FFFFFF";
-    osBackCol = "&H00FFFFFF";
+    osBackCol = "&H80000000";
     osBorderStyle = 3;
-    osOutline = Math.max(6, Math.round(11 * scaleFactor));
-    osShadow = 0;
+    osOutline = Math.max(7, Math.round(12 * scaleFactor));
+    osShadow = Math.max(2, Math.round(3 * scaleFactor));
   } else if (onScreenTextStyle === "bold-white") {
     osPrimary = "&H00FFFFFF";
     osOutlineCol = "&H00090D11";
-    osBackCol = "&H80000000";
+    osBackCol = "&H90000000";
     osBorderStyle = 1;
-    osOutline = Math.max(3, Math.round(5 * scaleFactor));
-    osShadow = Math.max(2, Math.round(3 * scaleFactor));
+    osOutline = Math.max(3, Math.round(4.5 * scaleFactor));
+    osShadow = Math.max(2, Math.round(3.5 * scaleFactor));
   } else if (onScreenTextStyle === "lime-box") {
     osPrimary = "&H00090D11";
     osOutlineCol = "&H0035E6A3";
-    osBackCol = "&HF535E6A3";
+    osBackCol = "&H80000000";
     osBorderStyle = 3;
-    osOutline = Math.max(6, Math.round(11 * scaleFactor));
-    osShadow = 0;
+    osOutline = Math.max(7, Math.round(12 * scaleFactor));
+    osShadow = Math.max(2, Math.round(3 * scaleFactor));
   } else if (onScreenTextStyle === "minimal") {
     osPrimary = "&H00F8FAFC";
-    osOutlineCol = "&H402A170F";
-    osBackCol = "&H990F172A";
+    osOutlineCol = "&H402A170F"; // bg-slate-900/75 (#0F172A in BGR)
+    osBackCol = "&H00000000";
     osBorderStyle = 3;
-    osOutline = Math.max(5, Math.round(8 * scaleFactor));
+    osOutline = Math.max(5, Math.round(9 * scaleFactor));
     osShadow = 0;
   } else if (onScreenTextStyle === "banner") {
     osPrimary = "&H00FFFFFF";
-    osOutlineCol = "&H26110D09";
-    osBackCol = "&HCC090D11";
+    osOutlineCol = "&H26110D09"; // bg-[#090D11]/85
+    osBackCol = "&H80000000";
     osBorderStyle = 3;
-    osOutline = Math.max(6, Math.round(11 * scaleFactor));
-    osShadow = 0;
+    osOutline = Math.max(7, Math.round(12 * scaleFactor));
+    osShadow = Math.max(2, Math.round(3 * scaleFactor));
   } else if (osAePalette) {
     osPrimary = osAePalette.core;
     osOutlineCol = "&H00000000";
-    osBackCol = "&HA8000000";
+    osBackCol = "&H00000000";
     osBorderStyle = 1;
     osOutline = 0;
-    osShadow = Math.max(2, Math.round(3.4 * scaleFactor));
+    osShadow = 0;
   }
 
   const stampFontSize = Math.round(92 * scaleFactor);
@@ -2268,11 +2299,31 @@ function buildAssContent(opts: {
       ? 5
       : 3;
   const stampOutline = Math.max(4, Math.round(6 * scaleFactor));
-  const aeGlowBord = Math.max(8, Math.round(15 * scaleFactor));
-  const capGlowPrimary = capAePalette?.glowPrimary ?? "&H24FFFFFF";
-  const capGlowOutline = capAePalette?.glowOutline ?? "&H18FFFFFF";
-  const osGlowPrimary = osAePalette?.glowPrimary ?? "&H24FFFFFF";
-  const osGlowOutline = osAePalette?.glowOutline ?? "&H18FFFFFF";
+  const getAnimatedGlowColorAss = (s: string): string => {
+    if (s === "neon") return "&H24BFFB&";
+    if (s === "ae-crimson-halo" || s === "ae-ember-red") return "&H3B3BFF&";
+    if (s === "ae-white-halo" || s === "bold-white" || s === "white-box") return "&HFFFFFF&";
+    if (s === "clean") return "&H81B910&";
+    return "&H35E6A3&";
+  };
+  const pillMeta = (() => {
+    if (style === "reaction-pop" || style === "speed-viral") {
+      return { bg: "&H005EC522", text: "&H00110D09" }; // bg-green-500 text-slate-950
+    }
+    if (style === "ae-crimson-halo" || style === "ae-ember-red") {
+      return { bg: "&H004444EF", text: "&H00FFFFFF" }; // bg-red-500 text-white
+    }
+    if (capAePalette) {
+      return { bg: "&H00FFFFFF", text: "&H00110D09" }; // bg-white text-slate-950
+    }
+    if (style === "neon") {
+      return { bg: "&H0024BFFB", text: "&H00110D09" }; // bg-amber-400 text-slate-950
+    }
+    if (style === "clean") {
+      return { bg: "&H00699605", text: "&H00FFFFFF" }; // bg-emerald-600 text-white
+    }
+    return { bg: "&H0035E6A3", text: "&H00110D09" }; // bg-lime-400 text-slate-950
+  })();
 
   // For karaoke sweep, PrimaryColour is the swept (active) color and SecondaryColour is the unswept color
   const stylePrimary = animation === "karaoke" && mode === "phrase" ? highlightAss : primaryColor;
@@ -2294,9 +2345,10 @@ YCbCr Matrix: TV.709
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,${fontName},${fontSize},${stylePrimary},${styleSecondary},${outlineColor},${backColor},${bold},0,0,0,100,100,0,0,${borderStyle},${outline},${shadow},${alignment},${capMarginH},${capMarginH},${marginV},1
-Style: DefaultGlow,${fontName},${fontSize},${capGlowPrimary},&H000000FF,${capGlowOutline},&H00000000,-1,0,0,0,100,100,0,0,1,${aeGlowBord},0,${alignment},${capMarginH},${capMarginH},${marginV},1
+Style: DefaultGlow,${fontName},${fontSize},&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,${bold},0,0,0,100,100,0,0,1,0,0,${alignment},${capMarginH},${capMarginH},${marginV},1
+Style: DefaultPill,${fontName},${fontSize},${pillMeta.text},&H000000FF,${pillMeta.bg},&H00000000,-1,0,0,0,100,100,0,0,3,${Math.max(4, Math.round(6.5 * scaleFactor))},0,${alignment},${capMarginH},${capMarginH},${marginV},1
 Style: OnScreen,Noto Sans,${osFontSize},${osPrimary},&H000000FF,${osOutlineCol},${osBackCol},-1,0,0,0,100,100,0,0,${osBorderStyle},${osOutline},${osShadow},${osAlign},${osMarginH},${osMarginH},${osMarginV},1
-Style: OnScreenGlow,Noto Sans,${osFontSize},${osGlowPrimary},&H000000FF,${osGlowOutline},&H00000000,-1,0,0,0,100,100,0,0,1,${aeGlowBord},0,${osAlign},${osMarginH},${osMarginH},${osMarginV},1
+Style: OnScreenGlow,Noto Sans,${osFontSize},&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,${osAlign},${osMarginH},${osMarginH},${osMarginV},1
 Style: ViralStamp,Liberation Serif,${stampFontSize},&H00C87AF4,&H000000FF,&H00120B08,&H90000000,-1,0,0,0,100,100,2,0,1,${stampOutline},${Math.max(3, Math.round(4 * scaleFactor))},5,32,32,20,1
 Style: ViralStampTbc,Liberation Serif,${tbcStampFontSize},&H004DD3FC,&H000000FF,&H40000000,&H40000000,-1,0,0,0,100,100,3,0,3,${tbcStampOutline},0,5,32,32,20,1
 Style: PinnedTag,Noto Sans,${tagFontSize},&H00C87AF4,&H000000FF,&H00090D11,&H80000000,-1,0,0,0,100,100,1,0,1,${Math.max(3, Math.round(4 * scaleFactor))},2,2,32,32,${Math.round(outH * 0.055)},1
@@ -2329,13 +2381,253 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     end: number;
   }
 
-  function toGlowLayerText(text: string, blurVal = 20): string {
-    return text
-      .replace(/\\blur[0-9.]+/g, `\\blur${blurVal}`)
-      .replace(/\\1a&H00&/g, "\\1a&H16&")
-      .replace(/\\3a&H00&/g, "\\3a&H12&")
-      .replace(/\\1c&H3B3BFF&/g, "\\1c&H3B3BFF&\\3c&H3B3BFF&")
-      .replace(/\\c&H3B3BFF&/g, "\\c&H3B3BFF&\\3c&H3B3BFF&");
+  function wrapWordIndicesByWidth(wordsList: string[], maxWidthPx: number, cssFontPx: number): number[][] {
+    const lineIndices: number[][] = [];
+    let currentLine: number[] = [];
+    let currentWidth = 0;
+    const spaceWidth = cssFontPx * 0.28;
+    for (let i = 0; i < wordsList.length; i++) {
+      const w = wordsList[i];
+      const wEst = Array.from(w).reduce((acc, ch) => {
+        if (/[ilI1.,'!:;|]/.test(ch)) return acc + cssFontPx * 0.34;
+        if (/[MWmw@#%&]/.test(ch)) return acc + cssFontPx * 0.86;
+        if (/[A-Z]/.test(ch)) return acc + cssFontPx * 0.68;
+        return acc + cssFontPx * 0.56;
+      }, 0);
+      if (currentLine.length > 0 && currentWidth + spaceWidth + wEst > maxWidthPx) {
+        lineIndices.push(currentLine);
+        currentLine = [i];
+        currentWidth = wEst;
+      } else {
+        currentWidth = currentLine.length > 0 ? currentWidth + spaceWidth + wEst : wEst;
+        currentLine.push(i);
+      }
+    }
+    if (currentLine.length > 0) lineIndices.push(currentLine);
+    return lineIndices;
+  }
+
+  function wrapPlainAssText(raw: string, maxWidthPx: number, cssFontPx: number): string {
+    const wordsList = raw.trim().split(/\s+/).filter(Boolean);
+    if (wordsList.length <= 1) return escapeAssText(raw.trim());
+    const wrapped = wrapWordIndicesByWidth(wordsList, maxWidthPx, cssFontPx);
+    return wrapped.map((idxs) => idxs.map((idx) => escapeAssText(wordsList[idx])).join(" ")).join("\\N");
+  }
+
+  function joinWrappedWordFragments(
+    wordsList: string[],
+    wordFragments: string[],
+    maxWidthPx: number,
+    cssFontPx: number,
+    spaceSep = " "
+  ): string {
+    if (wordsList.length <= 1) return wordFragments.join(spaceSep);
+    const wrapped = wrapWordIndicesByWidth(wordsList, maxWidthPx, cssFontPx);
+    return wrapped.map((idxs) => idxs.map((idx) => wordFragments[idx]).join(spaceSep)).join("\\N");
+  }
+
+  function transformAssForOverlayLayer(
+    assText: string,
+    optsLayer: {
+      kind: "shadow" | "glow" | "core-strip";
+      fillAlphaHex: string;
+      bordAlphaHex: string;
+      blurPx: number;
+      forceColorAss?: string;
+    }
+  ): string {
+    const { kind, fillAlphaHex, bordAlphaHex, blurPx, forceColorAss } = optsLayer;
+    let out = assText
+      .replace(/\\1a&H00&/g, `\\1a&H${fillAlphaHex}&`)
+      .replace(/\\3a&H00&/g, `\\3a&H${bordAlphaHex}&`)
+      .replace(/\\4a&H00&/g, "\\4a&HFF&")
+      .replace(/\\alpha&H00&/g, `\\1a&H${fillAlphaHex}&\\3a&H${bordAlphaHex}&\\4a&HFF&`);
+
+    if (kind === "core-strip") {
+      return out.replace(/\\blur[0-9.]+/g, "\\blur0");
+    }
+
+    out = out.replace(/\\blur[0-9.]+/g, `\\blur${blurPx.toFixed(1)}`);
+
+    if (kind === "glow") {
+      // Unspoken glow-sweep words start muted (\1a&H40&\3a&H40&) with almost no glow until spoken
+      out = out
+        .replace(/\\1a&H40&/g, "\\1a&HE6&")
+        .replace(/\\3a&H40&/g, "\\3a&HE6&");
+    }
+
+    if (kind === "shadow") {
+      out = out.replace(/\\(?:1c|3c|4c|c)&H[0-9A-Fa-f]+&/g, "");
+    } else if (forceColorAss) {
+      out = out.replace(/\\(?:1c|3c|c)&H[0-9A-Fa-f]+&/g, "");
+    } else {
+      // Ensure outline color on AE glow layers mirrors fill color (crimson splits stay crimson!)
+      out = out
+        .replace(/\\1c(&H[0-9A-Fa-f]+&)/g, "\\1c$1\\3c$1")
+        .replace(/\\c(&H[0-9A-Fa-f]+&)/g, "\\1c$1\\3c$1");
+    }
+    return out;
+  }
+
+  function emitSoftGlowAndShadow(params: {
+    startSec: number;
+    endSec: number;
+    glowStyleName: string;
+    mainStyleName: string;
+    prefixTags: string;
+    formattedBody: string;
+    emitGlow: boolean;
+    emitDarkShadow: boolean;
+    forceGlowColorAss?: string;
+    isBoxBase?: boolean;
+    boxCoreColorAss?: string;
+    posXY?: { x: number; y: number } | null;
+    moveCoords?: { x1: number; y1: number; x2: number; y2: number; t1: number; t2: number; align: number } | null;
+  }) {
+    const {
+      startSec,
+      endSec,
+      glowStyleName,
+      mainStyleName,
+      prefixTags,
+      formattedBody,
+      emitGlow,
+      emitDarkShadow,
+      forceGlowColorAss,
+      isBoxBase = false,
+      boxCoreColorAss = "&H000000&",
+      posXY,
+      moveCoords,
+    } = params;
+    const sStr = formatAssTime(startSec);
+    const eStr = formatAssTime(endSec);
+
+    if (emitGlow && isBoxBase) {
+      // Box background styles (clean, serif, white-box, lime-box) need box on Layer 0,
+      // soft glow on Layers 1..3 inside the box, and crisp unboxed text on Layer 4.
+      const colOverride = forceGlowColorAss
+        ? `\\1c${forceGlowColorAss}\\3c${forceGlowColorAss}`
+        : "";
+      lines.push(
+        `Dialogue: 0,${sStr},${eStr},${mainStyleName},,0,0,0,,${prefixTags}${formattedBody}`
+      );
+      const boxPasses = [
+        {
+          layer: 1,
+          bord: (1.6 * scaleFactor).toFixed(1),
+          blur: Math.max(8, Math.min(34, 15 * scaleFactor)),
+          fillA: "92",
+          bordA: "88",
+        },
+        {
+          layer: 2,
+          bord: (0.65 * scaleFactor).toFixed(1),
+          blur: Math.max(4, Math.min(18, 7 * scaleFactor)),
+          fillA: "48",
+          bordA: "42",
+        },
+      ];
+      for (const p of boxPasses) {
+        const gBody = transformAssForOverlayLayer(formattedBody, {
+          kind: "glow",
+          fillAlphaHex: p.fillA,
+          bordAlphaHex: p.bordA,
+          blurPx: p.blur,
+          forceColorAss: forceGlowColorAss,
+        });
+        lines.push(
+          `Dialogue: ${p.layer},${sStr},${eStr},${glowStyleName},,0,0,0,,${prefixTags}{${colOverride}\\4a&HFF&\\1a&H${p.fillA}&\\3a&H${p.bordA}&\\bord${p.bord}\\shad0\\blur${p.blur.toFixed(1)}}${gBody}`
+        );
+      }
+      const coreText = transformAssForOverlayLayer(formattedBody, {
+        kind: "core-strip",
+        fillAlphaHex: "00",
+        bordAlphaHex: "FF",
+        blurPx: 0,
+      });
+      lines.push(
+        `Dialogue: 3,${sStr},${eStr},${glowStyleName},,0,0,0,,${prefixTags}{\\1c${boxCoreColorAss}\\3a&HFF&\\bord0\\shad0}${coreText}`
+      );
+      return;
+    }
+
+    if (emitDarkShadow) {
+      const shOffY = Math.max(3, Math.round(3.6 * stageToOut * 0.55));
+      const shBord = (1.3 * scaleFactor).toFixed(1);
+      const shBlur = Math.max(3.5, Math.min(20, 6.2 * scaleFactor)).toFixed(1);
+      let shPrefix = prefixTags;
+      if (moveCoords) {
+        shPrefix = shPrefix.replace(
+          /\\move\([^)]+\)/,
+          `\\move(${moveCoords.x1},${moveCoords.y1 + shOffY},${moveCoords.x2},${moveCoords.y2 + shOffY},${moveCoords.t1},${moveCoords.t2})`
+        );
+      } else if (posXY) {
+        shPrefix = shPrefix.replace(
+          /\\pos\([^)]+\)/,
+          `\\pos(${posXY.x},${posXY.y + shOffY})`
+        );
+      } else {
+        const fallbackAlign = mainStyleName === "OnScreen" ? osAlign : alignment;
+        const fallbackY = mainStyleName === "OnScreen" ? osTargetY : targetY;
+        shPrefix = `{\\an${fallbackAlign}\\pos(${centerX},${fallbackY + shOffY})}${shPrefix}`;
+      }
+      const shBody = transformAssForOverlayLayer(formattedBody, {
+        kind: "shadow",
+        fillAlphaHex: "1A",
+        bordAlphaHex: "1A",
+        blurPx: Number(shBlur),
+      });
+      lines.push(
+        `Dialogue: 0,${sStr},${eStr},${glowStyleName},,0,0,0,,${shPrefix}{\\1c&H000000&\\3c&H000000&\\4a&HFF&\\1a&H1A&\\3a&H1A&\\bord${shBord}\\shad0\\blur${shBlur}}${shBody}`
+      );
+    }
+
+    if (emitGlow) {
+      const colOverride = forceGlowColorAss
+        ? `\\1c${forceGlowColorAss}\\3c${forceGlowColorAss}`
+        : "";
+      // Wide ambient soft halo -> mid luminous bloom -> crisp inner core halo
+      const passes = [
+        {
+          layer: 1,
+          bord: (2.2 * scaleFactor).toFixed(1),
+          blur: Math.max(12, Math.min(46, 22 * scaleFactor)),
+          fillA: "A8", // ~34% opacity (CSS 0 0 54px rgba(...,0.34))
+          bordA: "9A",
+        },
+        {
+          layer: 2,
+          bord: (1.1 * scaleFactor).toFixed(1),
+          blur: Math.max(6, Math.min(26, 11 * scaleFactor)),
+          fillA: "5E", // ~63% opacity (CSS 0 0 24px rgba(...,0.65))
+          bordA: "54",
+        },
+        {
+          layer: 3,
+          bord: (0.45 * scaleFactor).toFixed(1),
+          blur: Math.max(2.5, Math.min(12, 4.2 * scaleFactor)),
+          fillA: "26", // ~85% opacity (CSS 0 0 8px rgba(...,0.9))
+          bordA: "20",
+        },
+      ];
+      for (const p of passes) {
+        const gBody = transformAssForOverlayLayer(formattedBody, {
+          kind: "glow",
+          fillAlphaHex: p.fillA,
+          bordAlphaHex: p.bordA,
+          blurPx: p.blur,
+          forceColorAss: forceGlowColorAss,
+        });
+        lines.push(
+          `Dialogue: ${p.layer},${sStr},${eStr},${glowStyleName},,0,0,0,,${prefixTags}{${colOverride}\\4a&HFF&\\1a&H${p.fillA}&\\3a&H${p.bordA}&\\bord${p.bord}\\shad0\\blur${p.blur.toFixed(1)}}${gBody}`
+        );
+      }
+    }
+
+    const coreLayer = emitGlow ? 4 : emitDarkShadow ? 1 : 0;
+    lines.push(
+      `Dialogue: ${coreLayer},${sStr},${eStr},${mainStyleName},,0,0,0,,${prefixTags}${formattedBody}`
+    );
   }
 
   function resolveBeatWordTimings(
@@ -2406,6 +2698,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   );
   const osPosTag = `{\\an5\\pos(${osPosX},${osPosY})}`;
 
+  const osMaxWidthPx = outW * 0.88;
   if (onScreenTextEnabled && Array.isArray(onScreenTexts)) {
     for (const item of onScreenTexts) {
       if (!item.text || !item.text.trim()) continue;
@@ -2415,16 +2708,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const osSpan = relEnd - relStart;
       if (osSpan < 0.1) continue;
       const cleanText = item.text.trim();
+      const osWords = cleanText.split(/\s+/).filter(Boolean);
 
-      let osFormatted = escapeAssText(cleanText);
+      let osFormatted = wrapPlainAssText(cleanText, osMaxWidthPx, osTargetCssPx);
+      let osPrefix = osPosTag;
+      let osMoveCoords: { x1: number; y1: number; x2: number; y2: number; t1: number; t2: number; align: number } | null = null;
       const osIsBox = osBorderStyle === 3;
       const emitOsGlow =
         Boolean(osAePalette) ||
+        onScreenTextAnimation === "glow" ||
         (!osIsBox &&
           (onScreenTextAnimation === "ae-ember-type" ||
             onScreenTextAnimation === "ae-crimson-split" ||
             onScreenTextAnimation === "ae-word-blur" ||
             onScreenTextAnimation === "ae-glow-drift"));
+      const emitOsDarkShadow = Boolean(osAePalette) || (!osIsBox && emitOsGlow);
       const osBaseHex = `${osPrimary.replace(/^&H00/, "&H")}&`;
       const osFinalHex =
         onScreenTextStyle === "ae-ember-red"
@@ -2438,125 +2736,117 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           : "&H3B3BFF&";
       const osOutlineTag = osAePalette || osIsBox ? "" : `\\3c${osOutlineCol}&`;
 
+      const formatOsCrimsonBody = (): string => {
+        const splitIdx = getServerCrimsonSplitIdx(osWords);
+        const wordFrags = osWords.map((w, wi) =>
+          wi >= splitIdx
+            ? `{\\1c&H3B3BFF&\\3c&H3B3BFF&}${escapeAssText(w)}`
+            : `{\\1c&HFFFFFF&\\3c&HFFFFFF&}${escapeAssText(w)}`
+        );
+        return joinWrappedWordFragments(osWords, wordFrags, osMaxWidthPx, osTargetCssPx);
+      };
+
       if (onScreenTextAnimation === "pop") {
-        osFormatted = `${osPosTag}{\\fscx76\\fscy76\\fad(60,60)\\t(0,95,\\fscx108\\fscy108)\\t(95,175,\\fscx100\\fscy100)}${osFormatted}`;
+        const body = onScreenTextStyle === "ae-crimson-halo" ? formatOsCrimsonBody() : osFormatted;
+        osFormatted = `{\\fscx76\\fscy76\\fad(60,60)\\t(0,95,\\fscx108\\fscy108)\\t(95,175,\\fscx100\\fscy100)}${body}`;
       } else if (onScreenTextAnimation === "slide-up") {
         const osOffset = Math.round(24 * scaleFactor);
-        osFormatted = `{\\an5\\fad(110,80)\\move(${osPosX},${osPosY + osOffset},${osPosX},${osPosY},0,150)}${osFormatted}`;
+        osPrefix = `{\\an5\\fad(110,80)\\move(${osPosX},${osPosY + osOffset},${osPosX},${osPosY},0,150)}`;
+        osMoveCoords = { x1: osPosX, y1: osPosY + osOffset, x2: osPosX, y2: osPosY, t1: 0, t2: 150, align: 5 };
+        if (onScreenTextStyle === "ae-crimson-halo") osFormatted = formatOsCrimsonBody();
       } else if (onScreenTextAnimation === "zoom-slam") {
-        osFormatted = `${osPosTag}{\\fscx142\\fscy142\\blur4\\alpha&HAA&\\t(0,95,\\fscx95\\fscy95\\blur0\\alpha&H00&)\\t(95,165,\\fscx100\\fscy100)}${osFormatted}`;
+        const body = onScreenTextStyle === "ae-crimson-halo" ? formatOsCrimsonBody() : osFormatted;
+        osFormatted = `{\\fscx142\\fscy142\\blur4\\alpha&HAA&\\t(0,95,\\fscx95\\fscy95\\blur0\\alpha&H00&)\\t(95,165,\\fscx100\\fscy100)}${body}`;
       } else if (onScreenTextAnimation === "glow") {
-        osFormatted = osIsBox
-          ? `${osPosTag}{\\fad(90,70)\\fscx96\\fscy96\\t(0,180,\\fscx100\\fscy100)}${osFormatted}`
-          : `${osPosTag}{\\fad(90,70)\\blur3\\t(0,220,\\blur0\\3c${highlightAss}&)}${osFormatted}`;
+        const body = onScreenTextStyle === "ae-crimson-halo" ? formatOsCrimsonBody() : osFormatted;
+        osFormatted = `{\\fad(90,70)\\fscx96\\fscy96\\t(0,180,\\fscx100\\fscy100)}${body}`;
       } else if (onScreenTextAnimation === "fade-in") {
-        osFormatted = `${osPosTag}{\\fad(320,160)}${osFormatted}`;
+        const body = onScreenTextStyle === "ae-crimson-halo" ? formatOsCrimsonBody() : osFormatted;
+        osFormatted = `{\\fad(320,160)}${body}`;
       } else if (onScreenTextAnimation === "ae-ember-type") {
-        const osWords = cleanText.split(/\s+/).filter(Boolean);
         const splitIdx =
           onScreenTextStyle === "ae-crimson-halo" ? getServerCrimsonSplitIdx(osWords) : osWords.length;
         let charIdx = 0;
-        osFormatted =
-          osPosTag +
-          osWords
-            .map((w, wi) => {
-              const wTargetCol =
-                onScreenTextStyle === "ae-ember-red" || wi >= splitIdx ? osCrimsonHex : osFinalHex;
-              return Array.from(w)
-                .map((ch) => {
-                  const cStart = Math.min(charIdx++, 40) * 22;
-                  const cEnd = cStart + 180;
-                  if (osIsBox) {
-                    return `{\\1a&HFF&\\1c${osCrimsonHex}\\t(${cStart},${cEnd},\\1a&H00&\\1c${wTargetCol})}${escapeAssText(ch)}`;
-                  }
-                  const start3c = osAePalette ? "\\3c&H3B3BFF&" : osOutlineTag;
-                  const end3c = osAePalette ? `\\3c${wTargetCol}` : osOutlineTag;
-                  return `{\\1a&HFF&\\3a&HFF&\\1c&H3B3BFF&${start3c}\\blur5.5\\t(${cStart},${cEnd},\\1a&H00&\\3a&H00&\\1c${wTargetCol}${end3c}\\blur0.2)}${escapeAssText(ch)}`;
-                })
-                .join("");
+        const wordFrags = osWords.map((w, wi) => {
+          const wTargetCol =
+            onScreenTextStyle === "ae-ember-red" || wi >= splitIdx ? osCrimsonHex : osFinalHex;
+          return Array.from(w)
+            .map((ch) => {
+              const cStart = Math.min(charIdx++, 40) * 22;
+              const cEnd = cStart + 180;
+              if (osIsBox) {
+                return `{\\1a&HFF&\\1c${osCrimsonHex}\\t(${cStart},${cEnd},\\1a&H00&\\1c${wTargetCol})}${escapeAssText(ch)}`;
+              }
+              const start3c = osAePalette ? "\\3c&H3B3BFF&" : osOutlineTag;
+              const end3c = osAePalette ? `\\3c${wTargetCol}` : osOutlineTag;
+              return `{\\1a&HFF&\\3a&HFF&\\1c&H3B3BFF&${start3c}\\blur5.5\\t(${cStart},${cEnd},\\1a&H00&\\3a&H00&\\1c${wTargetCol}${end3c}\\blur0.2)}${escapeAssText(ch)}`;
             })
-            .join(" ");
+            .join("");
+        });
+        osFormatted = joinWrappedWordFragments(osWords, wordFrags, osMaxWidthPx, osTargetCssPx);
       } else if (onScreenTextAnimation === "ae-crimson-split") {
-        const osWords = cleanText.split(/\s+/).filter(Boolean);
         const splitIdx = getServerCrimsonSplitIdx(osWords);
         const revealTotalMs = Math.min(820, Math.round(osSpan * 360));
-        osFormatted =
-          osPosTag +
-          osWords
-            .map((w, wi) => {
-              const stepMs = Math.round((wi / Math.max(1, osWords.length)) * revealTotalMs);
-              const isCrimson = onScreenTextStyle === "ae-ember-red" || wi >= splitIdx;
-              const targetCol = isCrimson ? osCrimsonHex : osFinalHex;
-              if (osIsBox) {
-                return `{\\1c${targetCol}\\1a&HFF&\\t(${stepMs},${stepMs + 165},\\1a&H00&)}${escapeAssText(w)}`;
-              }
-              const borderCol = osAePalette ? `\\3c${targetCol}` : osOutlineTag;
-              return `{\\1c${targetCol}${borderCol}\\1a&HFF&\\3a&HFF&\\blur6\\t(${stepMs},${stepMs + 165},\\1a&H00&\\3a&H00&\\blur0.2)}${escapeAssText(w)}`;
-            })
-            .join(" ");
+        const wordFrags = osWords.map((w, wi) => {
+          const stepMs = Math.round((wi / Math.max(1, osWords.length)) * revealTotalMs);
+          const isCrimson = onScreenTextStyle === "ae-ember-red" || wi >= splitIdx;
+          const targetCol = isCrimson ? osCrimsonHex : osFinalHex;
+          if (osIsBox) {
+            return `{\\1c${targetCol}\\1a&HFF&\\t(${stepMs},${stepMs + 165},\\1a&H00&)}${escapeAssText(w)}`;
+          }
+          const borderCol = osAePalette ? `\\3c${targetCol}` : osOutlineTag;
+          return `{\\1c${targetCol}${borderCol}\\1a&HFF&\\3a&HFF&\\blur6\\t(${stepMs},${stepMs + 165},\\1a&H00&\\3a&H00&\\blur0.2)}${escapeAssText(w)}`;
+        });
+        osFormatted = joinWrappedWordFragments(osWords, wordFrags, osMaxWidthPx, osTargetCssPx);
       } else if (onScreenTextAnimation === "ae-word-blur") {
-        const osWords = cleanText.split(/\s+/).filter(Boolean);
         const splitIdx =
           onScreenTextStyle === "ae-crimson-halo" ? getServerCrimsonSplitIdx(osWords) : osWords.length;
         const revealTotalMs = Math.min(850, Math.round(osSpan * 380));
-        osFormatted =
-          osPosTag +
-          osWords
-            .map((w, wi) => {
-              const stepMs = Math.round((wi / Math.max(1, osWords.length)) * revealTotalMs);
-              const isCrimson = onScreenTextStyle === "ae-ember-red" || wi >= splitIdx;
-              const targetCol = isCrimson ? osCrimsonHex : osFinalHex;
-              if (osIsBox) {
-                return `{\\1c${targetCol}\\1a&HFF&\\t(${stepMs},${stepMs + 150},\\1a&H00&)}${escapeAssText(w)}`;
-              }
-              const borderCol = osAePalette ? `\\3c${targetCol}` : osOutlineTag;
-              return `{\\1c${targetCol}${borderCol}\\1a&HFF&\\3a&HFF&\\blur6\\t(${stepMs},${stepMs + 150},\\1a&H00&\\3a&H00&\\blur0.2)}${escapeAssText(w)}`;
-            })
-            .join(" ");
+        const wordFrags = osWords.map((w, wi) => {
+          const stepMs = Math.round((wi / Math.max(1, osWords.length)) * revealTotalMs);
+          const isCrimson = onScreenTextStyle === "ae-ember-red" || wi >= splitIdx;
+          const targetCol = isCrimson ? osCrimsonHex : osFinalHex;
+          if (osIsBox) {
+            return `{\\1c${targetCol}\\1a&HFF&\\t(${stepMs},${stepMs + 150},\\1a&H00&)}${escapeAssText(w)}`;
+          }
+          const borderCol = osAePalette ? `\\3c${targetCol}` : osOutlineTag;
+          return `{\\1c${targetCol}${borderCol}\\1a&HFF&\\3a&HFF&\\blur6\\t(${stepMs},${stepMs + 150},\\1a&H00&\\3a&H00&\\blur0.2)}${escapeAssText(w)}`;
+        });
+        osFormatted = joinWrappedWordFragments(osWords, wordFrags, osMaxWidthPx, osTargetCssPx);
       } else if (onScreenTextAnimation === "ae-glow-drift") {
+        const body = onScreenTextStyle === "ae-crimson-halo" ? formatOsCrimsonBody() : osFormatted;
         osFormatted = osIsBox
-          ? `${osPosTag}{\\fad(280,140)\\fscx97\\fscy97\\t(0,360,0.4,\\fscx100\\fscy100)}${osFormatted}`
-          : `${osPosTag}{\\fad(280,140)\\fscx97\\fscy97\\blur5.5\\t(0,360,0.4,\\fscx100\\fscy100\\blur0.2)}${osFormatted}`;
+          ? `{\\fad(280,140)\\fscx97\\fscy97\\t(0,360,0.4,\\fscx100\\fscy100)}${body}`
+          : `{\\fad(280,140)\\fscx97\\fscy97\\blur5.5\\t(0,360,0.4,\\fscx100\\fscy100\\blur0.2)}${body}`;
       } else if (onScreenTextAnimation === "typewriter") {
-        const osWords = cleanText.split(/\s+/).filter(Boolean);
         const revealTotalMs = Math.min(1600, Math.round(osSpan * 450));
-        osFormatted =
-          osPosTag +
-          osWords
-            .map((w, wi) => {
-              const stepMs = Math.round((wi / Math.max(1, osWords.length)) * revealTotalMs);
-              return `{\\1a&HFF&\\3a&HFF&\\4a&HFF&\\t(${stepMs},${stepMs + 40},\\1a&H00&\\3a&H00&\\4a&H00&)}${escapeAssText(w)}`;
-            })
-            .join(" ");
-      } else {
-        if (onScreenTextStyle === "ae-crimson-halo") {
-          const osWords = cleanText.split(/\s+/).filter(Boolean);
-          const splitIdx = getServerCrimsonSplitIdx(osWords);
-          osFormatted =
-            osPosTag +
-            osWords
-              .map((w, wi) =>
-                wi >= splitIdx
-                  ? `{\\1c&H3B3BFF&\\3c&H3B3BFF&}${escapeAssText(w)}`
-                  : `{\\1c&HFFFFFF&\\3c&HFFFFFF&}${escapeAssText(w)}`
-              )
-              .join(" ");
-        } else {
-          osFormatted = `${osPosTag}${osFormatted}`;
-        }
+        const wordFrags = osWords.map((w, wi) => {
+          const stepMs = Math.round((wi / Math.max(1, osWords.length)) * revealTotalMs);
+          return `{\\1a&HFF&\\3a&HFF&\\4a&HFF&\\t(${stepMs},${stepMs + 40},\\1a&H00&\\3a&H00&\\4a&H00&)}${escapeAssText(w)}`;
+        });
+        osFormatted = joinWrappedWordFragments(osWords, wordFrags, osMaxWidthPx, osTargetCssPx);
+      } else if (onScreenTextStyle === "ae-crimson-halo") {
+        osFormatted = formatOsCrimsonBody();
       }
 
-      if (emitOsGlow) {
-        lines.push(
-          `Dialogue: 0,${formatAssTime(relStart)},${formatAssTime(relEnd)},OnScreenGlow,,0,0,0,,{\\bord${(aeGlowBord * 1.6).toFixed(1)}\\blur34}${toGlowLayerText(osFormatted, 34)}`
-        );
-        lines.push(
-          `Dialogue: 1,${formatAssTime(relStart)},${formatAssTime(relEnd)},OnScreenGlow,,0,0,0,,{\\blur18}${toGlowLayerText(osFormatted, 18)}`
-        );
-      }
-      lines.push(
-        `Dialogue: 2,${formatAssTime(relStart)},${formatAssTime(relEnd)},OnScreen,,0,0,0,,${osFormatted}`
-      );
+      emitSoftGlowAndShadow({
+        startSec: relStart,
+        endSec: relEnd,
+        glowStyleName: "OnScreenGlow",
+        mainStyleName: "OnScreen",
+        prefixTags: osPrefix,
+        formattedBody: osFormatted,
+        emitGlow: emitOsGlow,
+        emitDarkShadow: emitOsDarkShadow,
+        forceGlowColorAss:
+          onScreenTextAnimation === "glow" && !osAePalette
+            ? getAnimatedGlowColorAss(onScreenTextStyle)
+            : undefined,
+        isBoxBase: osIsBox,
+        boxCoreColorAss: osBaseHex,
+        posXY: osMoveCoords ? null : { x: osPosX, y: osPosY },
+        moveCoords: osMoveCoords,
+      });
     }
   }
 
@@ -2710,12 +3000,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   }
 
   if (endingEffect && endingEffect !== "none" && totalClipDur >= 2.2) {
-    const endingFreezeDur = getEndingFreezeDurationSec(endingEffect, totalClipDur);
+    const endingFreezeDur = getEndingFreezeDurationSec(
+      endingEffect,
+      totalClipDur,
+      skullConfig?.freezeDurationSec
+    );
     const fxStart = Math.max(0.2, totalClipDur - Math.max(0.5, endingFreezeDur));
     const hasEmoji = Boolean(endingEmoji && endingEmoji.trim());
     if (endingEffect === "skull") {
       if (hasEmoji) {
-        const emojiY = Math.round(outH * 0.65);
+        const minDim = Math.min(outW, outH);
+        const skScale = clamp(Number(skullConfig?.scale ?? 1), 0.6, 1.6);
+        const skPos = skullConfig?.position || "center";
+        const skullMainH = Math.round(clamp(minDim * 0.32 * skScale, 32, minDim * 0.78));
+        const skullCy =
+          skPos === "split-line"
+            ? Math.round(outH * (typeof splitRatio === "number" ? clamp(splitRatio, 0.25, 0.75) : 0.44))
+            : skPos === "top"
+            ? Math.round(outH * 0.24)
+            : skPos === "bottom"
+            ? Math.round(outH * 0.76)
+            : Math.round(outH * 0.5);
+        const emojiY = Math.min(outH - Math.round(64 * scaleFactor), Math.round(skullCy + skullMainH * 0.5 + 48 * scaleFactor));
         lines.push(
           `Dialogue: 3,${formatAssTime(fxStart)},${formatAssTime(totalClipDur)},ViralStamp,,0,0,0,,{\\fnNoto Color Emoji\\fs${Math.round(82 * scaleFactor)}\\bord0\\shad0\\pos(${centerX},${emojiY})\\fscx70\\fscy70\\t(0,140,\\fscx110\\fscy110)\\t(140,220,\\fscx100\\fscy100)}${escapeAssText(endingEmoji.trim())}`
         );
@@ -2839,9 +3145,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             const y1 = Math.round(outH * em.yPct);
             const x2 = x1 + driftX;
             const y2 = Math.max(10, y1 - driftPx);
-            const sz = Math.max(2, Math.round(em.sz * Math.min(outW, outH) / 720));
+            const sz = Math.max(3, Math.round(em.sz * Math.min(outW, outH) / 680));
+            const r = (sz * 0.55).toFixed(2);
+            const k = (sz * 0.55 * 0.55228).toFixed(2);
+            const circlePath = `m 0 -${r} b ${k} -${r} ${r} -${k} ${r} 0 b ${r} ${k} ${k} ${r} 0 ${r} b -${k} ${r} -${r} ${k} -${r} 0 b -${r} -${k} -${k} -${r} 0 -${r}`;
             lines.push(
-              `Dialogue: 0,${formatAssTime(s)},${formatAssTime(e)},NeonBase,,0,0,0,,{\\an5\\move(${x1},${y1},${x2},${y2})\\fad(320,420)\\p1\\bord0\\shad0\\blur3\\1c${em.col}\\1a&H${emberAlphaHex}&}m 0 0 l ${sz} 0 ${sz} ${sz} 0 ${sz}`
+              `Dialogue: 0,${formatAssTime(s)},${formatAssTime(e)},NeonBase,,0,0,0,,{\\an5\\move(${x1},${y1},${x2},${y2})\\fad(320,420)\\p1\\bord0\\shad0\\blur2.4\\1c${em.col}\\1a&H${emberAlphaHex}&}${circlePath}{\\p0}`
             );
           }
         }
@@ -2852,7 +3161,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     const reactionPalette = ["&H005EE522", "&H004444EF", "&H0015CCFA", "&H00F8BD38"];
     let beatPaletteIdx = 0;
     let cgBeatIdx = 0;
-    for (const beat of captions) {
+    for (const rawBeat of captions) {
+      const beat: CaptionBeat = censorProfanity
+        ? {
+            ...rawBeat,
+            text: maskProfanityText(rawBeat.text),
+            words: rawBeat.words?.map((w) => ({ ...w, word: maskProfanityText(w.word) })),
+          }
+        : rawBeat;
       const adjStart = beat.start + offset;
       const adjEnd = beat.end + offset;
       if (adjEnd <= clipStart || adjStart >= clipEnd) continue;
@@ -2860,6 +3176,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const relEnd = Math.min(clipEnd - clipStart, adjEnd - clipStart);
       const beatDurSec = relEnd - relStart;
       if (beatDurSec < 0.06) continue;
+
+      const getDualLineFontTags = (ff: string, fw: string): string => {
+        if (fw === "semibold") {
+          if (ff === "Poppins") return "\\fnPoppins SemiBold\\b0";
+          if (ff === "Barlow Condensed") return "\\fnBarlow Condensed SemiBold\\b0";
+        }
+        const b = fw === "medium" ? 0 : 1;
+        return `\\fn${ff}\\b${b}`;
+      };
 
       if (animation === "neon-outline") {
         const neonCfg = resolveNeonOutlineConfig(neonOutlineConfig);
@@ -2893,13 +3218,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             : customSplitY ?? Math.round(outH / 2);
 
         const topY = groupCenterY - metrics.totalHeight / 2;
-        const y1 = Math.round(topY + metrics.l1BlockHeight / 2);
-        const y2 = Math.round(
+        const y1 = topY + metrics.l1BlockHeight / 2;
+        const y2 =
           topY +
-            metrics.l1BlockHeight +
-            (metrics.l1BlockHeight > 0 && metrics.l2BlockHeight > 0 ? metrics.lineSpacingPx : 0) +
-            metrics.l2BlockHeight / 2
-        );
+          metrics.l1BlockHeight +
+          (metrics.l1BlockHeight > 0 && metrics.l2BlockHeight > 0 ? metrics.lineSpacingPx : 0) +
+          metrics.l2BlockHeight / 2;
 
         const toAssColorTag = (hex: string) => `${hexToAssBgr(hex, 0).replace(/^&H00/, "&H")}&`;
         const alphaByteHex = (op01: number) =>
@@ -2908,7 +3232,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             .padStart(2, "0")
             .toUpperCase();
 
-        const boldTag = neonCfg.fontWeight === "medium" ? 0 : 1;
+        const fontTags = getDualLineFontTags(neonCfg.fontFamily, neonCfg.fontWeight);
         const c1Ass = toAssColorTag(neonCfg.textColor);
         const c2Ass = toAssColorTag(neonCfg.outlineColor);
 
@@ -2930,90 +3254,110 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           const nChars = Math.max(1, allChars.length);
           const phaseSpan = Math.max(0.05, phaseEndSec - phaseStartSec);
 
-          const buildCharTimedText = (layerKind: "wide" | "inner" | "core"): string => {
-            let charIdx = 0;
+          const buildSubCharTimedText = (
+            sub: string,
+            startCharIdx: number,
+            layerKind: "shadow" | "wide" | "inner" | "core"
+          ): string => {
+            let charIdx = startCharIdx;
             const glowPrimaryOp =
               layerKind === "wide"
-                ? clamp(0.62 * neonCfg.glowIntensity, 0.12, 0.9)
-                : clamp(0.84 * neonCfg.glowIntensity, 0.18, 0.96);
+                ? clamp(0.46 * neonCfg.glowIntensity, 0.1, 0.72)
+                : clamp(0.86 * neonCfg.glowIntensity, 0.18, 0.96);
             const glowBorderOp =
               layerKind === "wide"
-                ? clamp((isSolid ? 0.68 : 0.78) * neonCfg.glowIntensity, 0.15, 0.92)
+                ? clamp((isSolid ? 0.52 : 0.62) * neonCfg.glowIntensity, 0.12, 0.78)
                 : clamp((isSolid ? 0.88 : 0.94) * neonCfg.glowIntensity, 0.2, 0.98);
             const glow1aHex = alphaByteHex(glowPrimaryOp);
             const glow3aHex = alphaByteHex(glowBorderOp);
 
-            return subLines
-              .map((sub) =>
-                Array.from(sub)
-                  .map((ch) => {
-                    const idx = charIdx++;
-                    const startFrac = neonCfg.progressiveReveal ? (idx / nChars) * 0.68 : 0;
-                    const endFrac = neonCfg.progressiveReveal ? startFrac + 0.34 : 1.0;
+            return Array.from(sub)
+              .map((ch) => {
+                const idx = charIdx++;
+                const startFrac = neonCfg.progressiveReveal ? (idx / nChars) * 0.68 : 0;
+                const endFrac = neonCfg.progressiveReveal ? startFrac + 0.34 : 1.0;
 
-                    const cStartMs = Math.max(
-                      0,
-                      Math.round((phaseStartSec + startFrac * phaseSpan - clipOffsetIntoBeat) * 1000)
-                    );
-                    const cEndMs = Math.max(
-                      cStartMs + 25,
-                      Math.round((phaseStartSec + endFrac * phaseSpan - clipOffsetIntoBeat) * 1000)
-                    );
-                    const exitStartMs = Math.max(
-                      cEndMs + 10,
-                      Math.round((tl.eStart - clipOffsetIntoBeat) * 1000)
-                    );
-                    const exitEndMs = Math.max(
-                      exitStartMs + 40,
-                      Math.round((tl.eEnd - clipOffsetIntoBeat) * 1000)
-                    );
+                const cStartMs = Math.max(
+                  0,
+                  Math.round((phaseStartSec + startFrac * phaseSpan - clipOffsetIntoBeat) * 1000)
+                );
+                const cEndMs = Math.max(
+                  cStartMs + 25,
+                  Math.round((phaseStartSec + endFrac * phaseSpan - clipOffsetIntoBeat) * 1000)
+                );
+                const exitStartMs = Math.max(
+                  cEndMs + 10,
+                  Math.round((tl.eStart - clipOffsetIntoBeat) * 1000)
+                );
+                const exitEndMs = Math.max(
+                  exitStartMs + 40,
+                  Math.round((tl.eEnd - clipOffsetIntoBeat) * 1000)
+                );
 
-                    const escapedCh = escapeAssText(ch);
-                    if (layerKind !== "core") {
-                      if (isSolid) {
-                        return `{\\1a&HFF&\\3a&HFF&\\t(${cStartMs},${cEndMs},\\1a&H${glow1aHex}&\\3a&H${glow3aHex}&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&\\3a&HFF&)}${escapedCh}`;
-                      }
-                      // Hollow glow: keep interior strictly transparent (\1a&HFF&)
-                      return `{\\1a&HFF&\\3a&HFF&\\t(${cStartMs},${cEndMs},\\3a&H${glow3aHex}&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedCh}`;
-                    }
+                const escapedCh = escapeAssText(ch);
+                if (layerKind === "shadow") {
+                  if (isSolid) {
+                    return `{\\1a&HFF&\\3a&HFF&\\t(${cStartMs},${cEndMs},\\1a&H34&\\3a&H42&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&\\3a&HFF&)}${escapedCh}`;
+                  }
+                  return `{\\1a&HFF&\\3a&HFF&\\t(${cStartMs},${cEndMs},\\3a&H40&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedCh}`;
+                }
+                if (layerKind !== "core") {
+                  if (isSolid) {
+                    return `{\\1a&HFF&\\3a&HFF&\\t(${cStartMs},${cEndMs},\\1a&H${glow1aHex}&\\3a&H${glow3aHex}&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&\\3a&HFF&)}${escapedCh}`;
+                  }
+                  // Hollow glow: keep interior strictly transparent (\1a&HFF&)
+                  return `{\\1a&HFF&\\3a&HFF&\\t(${cStartMs},${cEndMs},\\3a&H${glow3aHex}&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedCh}`;
+                }
 
-                    if (isSolid) {
-                      return `{\\1a&HFF&\\t(${cStartMs},${cEndMs},\\1a&H00&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&)}${escapedCh}`;
-                    }
-                    // Hollow core stroke: interior strictly transparent (\1a&HFF&)
-                    return `{\\1a&HFF&\\3a&HFF&\\t(${cStartMs},${cEndMs},\\3a&H00&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedCh}`;
-                  })
-                  .join("")
-              )
-              .join("\\N");
+                if (isSolid) {
+                  return `{\\1a&HFF&\\t(${cStartMs},${cEndMs},\\1a&H00&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&)}${escapedCh}`;
+                }
+                // Hollow core stroke: interior strictly transparent (\1a&HFF&)
+                return `{\\1a&HFF&\\3a&HFF&\\t(${cStartMs},${cEndMs},\\3a&H00&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedCh}`;
+              })
+              .join("");
           };
 
           const neonAssFontPx = fontPx * getAssFontEmScale(neonCfg.fontFamily);
-          const baseTags = `\\an5\\q2\\pos(${centerX},${yPos})\\fn${neonCfg.fontFamily}\\b${boldTag}\\fs${neonAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${colorAss}\\3c${colorAss}\\shad0`;
+          const lineH = fontPx * 1.12;
+          const blockTopY = yPos - (subLines.length * lineH) / 2;
           const hasGlow =
             neonCfg.neonGlow && neonCfg.glowIntensity > 0.01 && metrics.glowRadiusPx > 0.1;
 
-          if (hasGlow) {
-            const wideBord = isSolid
-              ? Math.max(4.0, metrics.glowRadiusPx * 0.72)
-              : Math.max(metrics.strokePx + 3.0, metrics.strokePx + metrics.glowRadiusPx * 0.55);
-            const wideBlur = Math.max(6.0, Math.min(42.0, metrics.glowRadiusPx * 1.65));
-            const innerBord = isSolid
-              ? Math.max(2.0, metrics.glowRadiusPx * 0.34)
-              : Math.max(metrics.strokePx + 1.4, metrics.strokePx + metrics.glowRadiusPx * 0.26);
-            const innerBlur = Math.max(2.5, Math.min(20.0, metrics.glowRadiusPx * 0.72));
-            lines.push(
-              `Dialogue: 0,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${wideBord.toFixed(2)}\\blur${wideBlur.toFixed(1)}}${buildCharTimedText("wide")}`
-            );
-            lines.push(
-              `Dialogue: 1,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${innerBord.toFixed(2)}\\blur${innerBlur.toFixed(1)}}${buildCharTimedText("inner")}`
-            );
-          }
+          let charCursor = 0;
+          subLines.forEach((sub, sIdx) => {
+            const subCenterY = Math.round(blockTopY + (sIdx + 0.5) * lineH);
+            const baseTags = `\\an5\\q2\\pos(${centerX},${subCenterY})${fontTags}\\fs${neonAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${colorAss}\\3c${colorAss}\\shad0`;
 
-          const mainBord = isSolid ? 0 : metrics.strokePx;
-          lines.push(
-            `Dialogue: ${hasGlow ? 2 : 0},${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${mainBord.toFixed(2)}}${buildCharTimedText("core")}`
-          );
+            if (hasGlow) {
+              const sOffY = Math.max(2, Math.round(3 * metrics.resScale));
+              const shadowTags = `\\an5\\q2\\pos(${centerX},${subCenterY + sOffY})${fontTags}\\fs${neonAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c&H000000&\\3c&H000000&\\bord${Math.max(1.0, (isSolid ? 1.2 : metrics.strokePx + 0.8) * metrics.resScale).toFixed(2)}\\blur${Math.max(4.0, Math.min(18.0, 8.0 * metrics.resScale)).toFixed(1)}\\shad0`;
+              lines.push(
+                `Dialogue: 0,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${shadowTags}}${buildSubCharTimedText(sub, charCursor, "shadow")}`
+              );
+
+              const wideBord = isSolid
+                ? Math.max(1.6, metrics.glowRadiusPx * 0.2)
+                : Math.max(metrics.strokePx + 1.4, metrics.strokePx + metrics.glowRadiusPx * 0.18);
+              const wideBlur = Math.max(8.0, Math.min(46.0, metrics.glowRadiusPx * 1.85));
+              const innerBord = isSolid
+                ? Math.max(0.7, metrics.glowRadiusPx * 0.08)
+                : Math.max(metrics.strokePx + 0.6, metrics.strokePx + metrics.glowRadiusPx * 0.08);
+              const innerBlur = Math.max(3.0, Math.min(18.0, metrics.glowRadiusPx * 0.65));
+              lines.push(
+                `Dialogue: 1,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${wideBord.toFixed(2)}\\blur${wideBlur.toFixed(1)}}${buildSubCharTimedText(sub, charCursor, "wide")}`
+              );
+              lines.push(
+                `Dialogue: 2,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${innerBord.toFixed(2)}\\blur${innerBlur.toFixed(1)}}${buildSubCharTimedText(sub, charCursor, "inner")}`
+              );
+            }
+
+            const mainBord = isSolid ? 0 : metrics.strokePx;
+            lines.push(
+              `Dialogue: ${hasGlow ? 3 : 0},${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${mainBord.toFixed(2)}}${buildSubCharTimedText(sub, charCursor, "core")}`
+            );
+            charCursor += Array.from(sub).length;
+          });
         };
 
         if (metrics.l1Lines.length > 0) {
@@ -3085,13 +3429,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             : customSplitY ?? Math.round(outH / 2);
 
         const topY = groupCenterY - metrics.totalHeight / 2;
-        const y1 = Math.round(topY + metrics.l1BlockHeight / 2);
-        const y2 = Math.round(
+        const y1 = topY + metrics.l1BlockHeight / 2;
+        const y2 =
           topY +
-            metrics.l1BlockHeight +
-            (metrics.l1BlockHeight > 0 && metrics.l2BlockHeight > 0 ? metrics.lineSpacingPx : 0) +
-            metrics.l2BlockHeight / 2
-        );
+          metrics.l1BlockHeight +
+          (metrics.l1BlockHeight > 0 && metrics.l2BlockHeight > 0 ? metrics.lineSpacingPx : 0) +
+          metrics.l2BlockHeight / 2;
 
         const toAssColorTag = (hex: string) => `${hexToAssBgr(hex, 0).replace(/^&H00/, "&H")}&`;
         const alphaByteHex = (op01: number) =>
@@ -3100,7 +3443,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             .padStart(2, "0")
             .toUpperCase();
 
-        const boldTag = neonCfg.fontWeight === "medium" ? 0 : 1;
+        const fontTags = getDualLineFontTags(neonCfg.fontFamily, neonCfg.fontWeight);
         const c1Ass = toAssColorTag(neonCfg.textColor);
         const c2Ass = toAssColorTag(neonCfg.outlineColor);
 
@@ -3116,107 +3459,115 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           const { subLines, wordWindows, yPos, fontPx, letterPx, isSolid, colorAss } = params;
           if (subLines.length === 0) return;
 
-          const buildWordTimedText = (layerKind: "wide" | "inner" | "shadow" | "core"): string => {
-            let wordIdx = 0;
+          const buildSubWordTimedText = (
+            sub: string,
+            startWordIdx: number,
+            layerKind: "wide" | "inner" | "shadow" | "core"
+          ): string => {
+            let wordIdx = startWordIdx;
             const glowPeakOp =
               layerKind === "wide"
-                ? clamp(0.68 * neonCfg.glowIntensity, 0.15, 0.9)
+                ? clamp(0.52 * neonCfg.glowIntensity, 0.12, 0.78)
                 : clamp(0.92 * neonCfg.glowIntensity, 0.2, 0.98);
             const glowHoldOp =
               layerKind === "wide"
-                ? clamp(0.54 * neonCfg.glowIntensity, 0.12, 0.82)
-                : clamp(0.78 * neonCfg.glowIntensity, 0.16, 0.92);
+                ? clamp(0.42 * neonCfg.glowIntensity, 0.1, 0.7)
+                : clamp(0.8 * neonCfg.glowIntensity, 0.16, 0.92);
             const glowBorderPeakOp =
               layerKind === "wide"
-                ? clamp((isSolid ? 0.76 : 0.82) * neonCfg.glowIntensity, 0.18, 0.95)
+                ? clamp((isSolid ? 0.58 : 0.68) * neonCfg.glowIntensity, 0.15, 0.84)
                 : clamp((isSolid ? 0.94 : 0.96) * neonCfg.glowIntensity, 0.22, 0.98);
             const glowBorderHoldOp =
               layerKind === "wide"
-                ? clamp((isSolid ? 0.6 : 0.68) * neonCfg.glowIntensity, 0.14, 0.88)
+                ? clamp((isSolid ? 0.48 : 0.56) * neonCfg.glowIntensity, 0.12, 0.76)
                 : clamp((isSolid ? 0.84 : 0.88) * neonCfg.glowIntensity, 0.18, 0.94);
             const g1Peak = alphaByteHex(glowPeakOp);
             const g1Hold = alphaByteHex(glowHoldOp);
             const g3Peak = alphaByteHex(glowBorderPeakOp);
             const g3Hold = alphaByteHex(glowBorderHoldOp);
 
-            return subLines
-              .map((sub) => {
-                const tokens = sub.trim().split(/\s+/).filter(Boolean);
-                return tokens
-                  .map((tok) => {
-                    const win = wordWindows[wordIdx++];
-                    const sSec = win ? win.startSec : 0.02;
-                    const eSec = win ? win.endSec : 0.24;
-                    const wStartMs = Math.max(0, Math.round((sSec - clipOffsetIntoBeat) * 1000));
-                    const wEndMs = Math.max(
-                      wStartMs + 35,
-                      Math.round((eSec - clipOffsetIntoBeat) * 1000)
-                    );
-                    const wPeakMs = Math.round(wStartMs + (wEndMs - wStartMs) * 0.62);
-                    const exitStartMs = Math.max(
-                      wEndMs + 10,
-                      Math.round((tl.exitStart - clipOffsetIntoBeat) * 1000)
-                    );
-                    const exitEndMs = Math.max(
-                      exitStartMs + 40,
-                      Math.round((tl.exitEnd - clipOffsetIntoBeat) * 1000)
-                    );
-                    const escapedW = escapeAssText(tok);
+            const tokens = sub.trim().split(/\s+/).filter(Boolean);
+            return tokens
+              .map((tok) => {
+                const win = wordWindows[wordIdx++];
+                const sSec = win ? win.startSec : 0.02;
+                const eSec = win ? win.endSec : 0.24;
+                const wStartMs = Math.max(0, Math.round((sSec - clipOffsetIntoBeat) * 1000));
+                const wEndMs = Math.max(
+                  wStartMs + 35,
+                  Math.round((eSec - clipOffsetIntoBeat) * 1000)
+                );
+                const wPeakMs = Math.round(wStartMs + (wEndMs - wStartMs) * 0.62);
+                const exitStartMs = Math.max(
+                  wEndMs + 10,
+                  Math.round((tl.exitStart - clipOffsetIntoBeat) * 1000)
+                );
+                const exitEndMs = Math.max(
+                  exitStartMs + 40,
+                  Math.round((tl.exitEnd - clipOffsetIntoBeat) * 1000)
+                );
+                const escapedW = escapeAssText(tok);
 
-                    if (layerKind === "shadow") {
-                      return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},\\1a&H14&\\3a&H1C&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
-                    }
+                if (layerKind === "shadow") {
+                  return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},\\1a&H14&\\3a&H1C&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
+                }
 
-                    if (layerKind === "wide" || layerKind === "inner") {
-                      if (isSolid) {
-                        return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wPeakMs},\\1a&H${g1Peak}&\\3a&H${g3Peak}&)\\t(${wPeakMs},${wEndMs},\\1a&H${g1Hold}&\\3a&H${g3Hold}&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
-                      }
-                      return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wPeakMs},\\3a&H${g3Peak}&)\\t(${wPeakMs},${wEndMs},\\3a&H${g3Hold}&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedW}`;
-                    }
+                if (layerKind === "wide" || layerKind === "inner") {
+                  if (isSolid) {
+                    return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wPeakMs},\\1a&H${g1Peak}&\\3a&H${g3Peak}&)\\t(${wPeakMs},${wEndMs},\\1a&H${g1Hold}&\\3a&H${g3Hold}&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
+                  }
+                  return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wPeakMs},\\3a&H${g3Peak}&)\\t(${wPeakMs},${wEndMs},\\3a&H${g3Hold}&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedW}`;
+                }
 
-                    if (isSolid) {
-                      return `{\\1a&HFF&\\t(${wStartMs},${wEndMs},\\1a&H00&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&)}${escapedW}`;
-                    }
-                    return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},\\3a&H00&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedW}`;
-                  })
-                  .join(" ");
+                if (isSolid) {
+                  return `{\\1a&HFF&\\t(${wStartMs},${wEndMs},\\1a&H00&)\\t(${exitStartMs},${exitEndMs},\\1a&HFF&)}${escapedW}`;
+                }
+                return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},\\3a&H00&)\\t(${exitStartMs},${exitEndMs},\\3a&HFF&)}${escapedW}`;
               })
-              .join("\\N");
+              .join(" ");
           };
 
           const cinAssFontPx = fontPx * getAssFontEmScale(neonCfg.fontFamily);
-          const baseTags = `\\an5\\q2\\pos(${centerX},${yPos})\\fn${neonCfg.fontFamily}\\b${boldTag}\\fs${cinAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${colorAss}\\3c${colorAss}\\shad0`;
+          const lineH = fontPx * 1.08;
+          const blockTopY = yPos - (subLines.length * lineH) / 2;
           const hasGlow =
             neonCfg.neonGlow && neonCfg.glowIntensity > 0.01 && metrics.glowRadiusPx > 0.1;
 
-          // Deep dark backdrop shadow behind text + glow
-          const sOffY = Math.max(2, Math.round(metrics.glowRadiusPx * 0.18));
-          const shadowTags = `\\an5\\q2\\pos(${centerX},${yPos + sOffY})\\fn${neonCfg.fontFamily}\\b${boldTag}\\fs${cinAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c&H000000&\\3c&H000000&\\bord${Math.max(1.8, metrics.glowRadiusPx * 0.14).toFixed(2)}\\blur${Math.max(5.0, metrics.glowRadiusPx * 0.55).toFixed(1)}\\shad0`;
-          lines.push(
-            `Dialogue: 1,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${shadowTags}}${buildWordTimedText("shadow")}`
-          );
+          let wordCursor = 0;
+          subLines.forEach((sub, sIdx) => {
+            const subCenterY = Math.round(blockTopY + (sIdx + 0.5) * lineH);
+            const baseTags = `\\an5\\q2\\pos(${centerX},${subCenterY})${fontTags}\\fs${cinAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${colorAss}\\3c${colorAss}\\shad0`;
 
-          if (hasGlow) {
-            const wideBord = isSolid
-              ? Math.max(4.5, metrics.glowRadiusPx * 0.78)
-              : Math.max(metrics.strokePx + 3.2, metrics.strokePx + metrics.glowRadiusPx * 0.58);
-            const wideBlur = Math.max(6.5, Math.min(46.0, metrics.glowRadiusPx * 1.75));
-            const innerBord = isSolid
-              ? Math.max(2.2, metrics.glowRadiusPx * 0.36)
-              : Math.max(metrics.strokePx + 1.5, metrics.strokePx + metrics.glowRadiusPx * 0.28);
-            const innerBlur = Math.max(2.5, Math.min(20.0, metrics.glowRadiusPx * 0.72));
+            // Deep dark backdrop shadow behind text + glow
+            const sOffY = Math.max(2, Math.round(metrics.glowRadiusPx * 0.18));
+            const shadowTags = `\\an5\\q2\\pos(${centerX},${subCenterY + sOffY})${fontTags}\\fs${cinAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c&H000000&\\3c&H000000&\\bord${Math.max(1.4, metrics.glowRadiusPx * 0.09).toFixed(2)}\\blur${Math.max(5.5, metrics.glowRadiusPx * 0.65).toFixed(1)}\\shad0`;
             lines.push(
-              `Dialogue: 2,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${wideBord.toFixed(2)}\\blur${wideBlur.toFixed(1)}}${buildWordTimedText("wide")}`
+              `Dialogue: 1,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${shadowTags}}${buildSubWordTimedText(sub, wordCursor, "shadow")}`
             );
-            lines.push(
-              `Dialogue: 3,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${innerBord.toFixed(2)}\\blur${innerBlur.toFixed(1)}}${buildWordTimedText("inner")}`
-            );
-          }
 
-          const mainBord = isSolid ? 0 : metrics.strokePx;
-          lines.push(
-            `Dialogue: 4,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${mainBord.toFixed(2)}}${buildWordTimedText("core")}`
-          );
+            if (hasGlow) {
+              const wideBord = isSolid
+                ? Math.max(1.8, metrics.glowRadiusPx * 0.22)
+                : Math.max(metrics.strokePx + 1.4, metrics.strokePx + metrics.glowRadiusPx * 0.2);
+              const wideBlur = Math.max(9.0, Math.min(50.0, metrics.glowRadiusPx * 1.95));
+              const innerBord = isSolid
+                ? Math.max(0.75, metrics.glowRadiusPx * 0.085)
+                : Math.max(metrics.strokePx + 0.6, metrics.strokePx + metrics.glowRadiusPx * 0.085);
+              const innerBlur = Math.max(3.2, Math.min(20.0, metrics.glowRadiusPx * 0.7));
+              lines.push(
+                `Dialogue: 2,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${wideBord.toFixed(2)}\\blur${wideBlur.toFixed(1)}}${buildSubWordTimedText(sub, wordCursor, "wide")}`
+              );
+              lines.push(
+                `Dialogue: 3,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${innerBord.toFixed(2)}\\blur${innerBlur.toFixed(1)}}${buildSubWordTimedText(sub, wordCursor, "inner")}`
+              );
+            }
+
+            const mainBord = isSolid ? 0 : metrics.strokePx;
+            lines.push(
+              `Dialogue: 4,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${baseTags}\\bord${mainBord.toFixed(2)}}${buildSubWordTimedText(sub, wordCursor, "core")}`
+            );
+            wordCursor += sub.trim().split(/\s+/).filter(Boolean).length;
+          });
         };
 
         if (metrics.l1Lines.length > 0) {
@@ -3285,13 +3636,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             : customSplitY ?? Math.round(outH / 2);
 
         const topY = groupCenterY - metrics.totalHeight / 2;
-        const y1 = Math.round(topY + metrics.l1BlockHeight / 2);
-        const y2 = Math.round(
+        const y1 = topY + metrics.l1BlockHeight / 2;
+        const y2 =
           topY +
-            metrics.l1BlockHeight +
-            (metrics.l1BlockHeight > 0 && metrics.l2BlockHeight > 0 ? metrics.lineSpacingPx : 0) +
-            metrics.l2BlockHeight / 2
-        );
+          metrics.l1BlockHeight +
+          (metrics.l1BlockHeight > 0 && metrics.l2BlockHeight > 0 ? metrics.lineSpacingPx : 0) +
+          metrics.l2BlockHeight / 2;
 
         const toAssColorTag = (hex: string) => `${hexToAssBgr(hex, 0).replace(/^&H00/, "&H")}&`;
         const alphaByteHex = (op01: number) =>
@@ -3300,7 +3650,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             .padStart(2, "0")
             .toUpperCase();
 
-        const boldTag = cgCfg.fontWeight === "medium" ? 0 : 1;
         const accelStr =
           cgCfg.animationTiming === "linear"
             ? "1"
@@ -3314,7 +3663,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         const strokeColorAss = toAssColorTag(cgCfg.strokeColor);
         const strokeTargetAlphaHex = alphaByteHex(cgCfg.strokeOpacity);
         const shadowColorAss = toAssColorTag(cgCfg.shadowColor);
-        const shadowAlphaHex = alphaByteHex(cgCfg.shadowOpacity);
 
         const emitCinematicGlowAssLine = (params: {
           lineNum: 1 | 2;
@@ -3340,10 +3688,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           } = params;
           if (subLines.length === 0) return;
 
+          const fontTags = getDualLineFontTags(fontFamily, cgCfg.fontWeight);
           const glowAss = toAssColorTag(glowColorHex);
           const lineColorAss = toAssColorTag(lineColorHex);
 
-          const buildTimedWords = (
+          const buildSubTimedWords = (
+            sub: string,
+            startWordIdx: number,
             layerKind:
               | "ambient-shadow"
               | "cloud-glow"
@@ -3354,64 +3705,60 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             targetOp01: number,
             targetBorderOp01 = 0
           ): string => {
-            let wordIdx = 0;
+            let wordIdx = startWordIdx;
             const fillHex = alphaByteHex(targetOp01);
             const bordHex = alphaByteHex(targetBorderOp01);
-            return subLines
-              .map((sub) => {
-                const tokens = sub.trim().split(/\s+/).filter(Boolean);
-                return tokens
-                  .map((tok) => {
-                    const globalIdx = wordIdx;
-                    const win = wordWindows[wordIdx++];
-                    const sSec = win ? win.startSec : 0.02;
-                    const eSec = win ? win.endSec : 0.24;
-                    const gSec = win ? win.glowEndSec : eSec;
-                    const wStartMs = Math.max(0, Math.round((sSec - clipOffsetIntoBeat) * 1000));
-                    const isShadowOrCore =
-                      layerKind === "core" ||
-                      layerKind === "contact-shadow" ||
-                      layerKind === "ambient-shadow";
-                    const wEndMs = Math.max(
-                      wStartMs + 35,
-                      Math.round(((isShadowOrCore ? eSec : gSec) - clipOffsetIntoBeat) * 1000)
-                    );
-                    const exitStartMs = Math.max(
-                      wEndMs + 10,
-                      Math.round((tl.exitStart - clipOffsetIntoBeat) * 1000)
-                    );
-                    const exitEndMs = Math.max(
-                      exitStartMs + 40,
-                      Math.round((tl.exitEnd - clipOffsetIntoBeat) * 1000)
-                    );
-                    const escapedW = escapeAssText(tok);
-                    const wordKey = buildCinematicGlowWordKey(beat.id, lineNum, globalIdx);
-                    const wordOverrideHex = cgCfg.wordColors[wordKey];
-                    const wordCoreColorTag = wordOverrideHex
-                      ? `\\1c${toAssColorTag(wordOverrideHex)}`
-                      : "";
+            const tokens = sub.trim().split(/\s+/).filter(Boolean);
+            return tokens
+              .map((tok) => {
+                const globalIdx = wordIdx;
+                const win = wordWindows[wordIdx++];
+                const sSec = win ? win.startSec : 0.02;
+                const eSec = win ? win.endSec : 0.24;
+                const gSec = win ? win.glowEndSec : eSec;
+                const wStartMs = Math.max(0, Math.round((sSec - clipOffsetIntoBeat) * 1000));
+                const isShadowOrCore =
+                  layerKind === "core" ||
+                  layerKind === "contact-shadow" ||
+                  layerKind === "ambient-shadow";
+                const wEndMs = Math.max(
+                  wStartMs + 35,
+                  Math.round(((isShadowOrCore ? eSec : gSec) - clipOffsetIntoBeat) * 1000)
+                );
+                const exitStartMs = Math.max(
+                  wEndMs + 10,
+                  Math.round((tl.exitStart - clipOffsetIntoBeat) * 1000)
+                );
+                const exitEndMs = Math.max(
+                  exitStartMs + 40,
+                  Math.round((tl.exitEnd - clipOffsetIntoBeat) * 1000)
+                );
+                const escapedW = escapeAssText(tok);
+                const wordKey = buildCinematicGlowWordKey(beat.id, lineNum, globalIdx);
+                const wordOverrideHex = cgCfg.wordColors[wordKey];
+                const wordCoreColorTag = wordOverrideHex
+                  ? `\\1c${toAssColorTag(wordOverrideHex)}`
+                  : "";
 
-                    if (
-                      layerKind === "cloud-glow" ||
-                      layerKind === "outer-glow" ||
-                      layerKind === "inner-glow"
-                    ) {
-                      const glowWordTag = wordOverrideHex
-                        ? `\\1c${toAssColorTag(wordOverrideHex)}\\3c${toAssColorTag(wordOverrideHex)}`
-                        : "";
-                      return `{${glowWordTag}\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},${accelStr},\\1a&H${fillHex}&\\3a&H${bordHex}&)\\t(${exitStartMs},${exitEndMs},${accelStr},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
-                    }
-                    if (layerKind === "ambient-shadow" || layerKind === "contact-shadow") {
-                      return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},${accelStr},\\1a&H${fillHex}&\\3a&H${bordHex}&)\\t(${exitStartMs},${exitEndMs},${accelStr},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
-                    }
-                    if (hasStroke) {
-                      return `{${wordCoreColorTag}\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},${accelStr},\\1a&H00&\\3a&H${strokeTargetAlphaHex}&)\\t(${exitStartMs},${exitEndMs},${accelStr},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
-                    }
-                    return `{${wordCoreColorTag}\\1a&HFF&\\t(${wStartMs},${wEndMs},${accelStr},\\1a&H00&)\\t(${exitStartMs},${exitEndMs},${accelStr},\\1a&HFF&)}${escapedW}`;
-                  })
-                  .join(" ");
+                if (
+                  layerKind === "cloud-glow" ||
+                  layerKind === "outer-glow" ||
+                  layerKind === "inner-glow"
+                ) {
+                  const glowWordTag = wordOverrideHex
+                    ? `\\1c${toAssColorTag(wordOverrideHex)}\\3c${toAssColorTag(wordOverrideHex)}`
+                    : "";
+                  return `{${glowWordTag}\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},${accelStr},\\1a&H${fillHex}&\\3a&H${bordHex}&)\\t(${exitStartMs},${exitEndMs},${accelStr},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
+                }
+                if (layerKind === "ambient-shadow" || layerKind === "contact-shadow") {
+                  return `{\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},${accelStr},\\1a&H${fillHex}&\\3a&H${bordHex}&)\\t(${exitStartMs},${exitEndMs},${accelStr},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
+                }
+                if (hasStroke) {
+                  return `{${wordCoreColorTag}\\1a&HFF&\\3a&HFF&\\t(${wStartMs},${wEndMs},${accelStr},\\1a&H00&\\3a&H${strokeTargetAlphaHex}&)\\t(${exitStartMs},${exitEndMs},${accelStr},\\1a&HFF&\\3a&HFF&)}${escapedW}`;
+                }
+                return `{${wordCoreColorTag}\\1a&HFF&\\t(${wStartMs},${wEndMs},${accelStr},\\1a&H00&)\\t(${exitStartMs},${exitEndMs},${accelStr},\\1a&HFF&)}${escapedW}`;
               })
-              .join("\\N");
+              .join(" ");
           };
 
           const hasGlow =
@@ -3422,82 +3769,85 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           const hasShadow = cgCfg.shadowEnabled && cgCfg.shadowOpacity > 0.01;
 
           const cgAssFontPx = fontPx * getAssFontEmScale(fontFamily);
+          const lineH = fontPx * 1.08;
+          const blockTopY = yPos - (subLines.length * lineH) / 2;
 
-          // 1. Wide dark ambient backdrop shadow + crisp offset drop shadow BEHIND glow so bright footage stays high-contrast without muddying the text core
-          if (hasShadow) {
-            const sx = Math.round(centerX + metrics.shadowOffsetXPx);
-            const sy = Math.round(yPos + metrics.shadowOffsetYPx);
-            const ambientSBord = Math.max(2.6, metrics.refScale * 2.8 + metrics.shadowBlurPx * 0.25);
-            const ambientSBlur = Math.max(4.5, Math.min(34, metrics.shadowBlurPx * 1.25 + 3.0));
-            const ambientBase = `\\an5\\q2\\pos(${sx},${sy})\\fn${fontFamily}\\b${boldTag}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${shadowColorAss}\\3c${shadowColorAss}\\bord${ambientSBord.toFixed(2)}\\shad0\\blur${ambientSBlur.toFixed(1)}`;
-            const ambOp = clamp(cgCfg.shadowOpacity * 0.94, 0.1, 0.98);
+          let wordCursor = 0;
+          subLines.forEach((sub, sIdx) => {
+            const subCenterY = Math.round(blockTopY + (sIdx + 0.5) * lineH);
+
+            // 1. Clean behind-text directional & ambient dark contrast shadow matching ClipPlayer CSS
+            if (hasShadow) {
+              const sx = Math.round(centerX + metrics.shadowOffsetXPx);
+              const sy = Math.round(subCenterY + metrics.shadowOffsetYPx * 1.25);
+              const ambientSBord = Math.max(1.4, metrics.refScale * 1.8);
+              const ambientSBlur = Math.max(5.0, Math.min(36, metrics.shadowBlurPx * 1.45 + 3.0));
+              const ambientBase = `\\an5\\q2\\pos(${sx},${sy})${fontTags}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${shadowColorAss}\\3c${shadowColorAss}\\bord${ambientSBord.toFixed(2)}\\shad0\\blur${ambientSBlur.toFixed(1)}`;
+              const ambOp = clamp(cgCfg.shadowOpacity * 0.86, 0.1, 0.96);
+              lines.push(
+                `Dialogue: 0,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${ambientBase}}${buildSubTimedWords(sub, wordCursor, "ambient-shadow", ambOp, ambOp * 0.9)}`
+              );
+
+              const csx = Math.round(centerX + metrics.shadowOffsetXPx * 0.7);
+              const csy = Math.round(subCenterY + Math.max(2.2 * metrics.refScale, metrics.shadowOffsetYPx * 0.85));
+              const cSBord = Math.max(0.7, 1.0 * metrics.refScale);
+              const cSBlur = Math.max(1.8, Math.min(10, metrics.shadowBlurPx * 0.35));
+              const contactBase = `\\an5\\q2\\pos(${csx},${csy})${fontTags}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${shadowColorAss}\\3c${shadowColorAss}\\bord${cSBord.toFixed(2)}\\shad0\\blur${cSBlur.toFixed(1)}`;
+              lines.push(
+                `Dialogue: 1,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${contactBase}}${buildSubTimedWords(sub, wordCursor, "contact-shadow", cgCfg.shadowOpacity, cgCfg.shadowOpacity * 0.94)}`
+              );
+            }
+
+            // 2. Three-pass soft optical radial halo matching CSS multi-stop text-shadow (no white/yellow dimming, no chunky opaque borders)
+            if (hasGlow) {
+              const gScale = clamp(cgCfg.glowIntensity * cgCfg.glowOpacity, 0, 3.0);
+
+              const cloudBord = Math.max(
+                1.0,
+                (metrics.glowRadiusPx * 0.08 + metrics.glowBlurPx * 0.04) * cgCfg.glowSpread
+              );
+              const cloudBlur = Math.max(10.0, Math.min(58, metrics.glowBlurPx * 2.1 + 8));
+
+              const outerBord = Math.max(
+                0.6,
+                (metrics.glowRadiusPx * 0.045 + metrics.glowBlurPx * 0.02) * cgCfg.glowSpread
+              );
+              const outerBlur = Math.max(5.0, Math.min(34, metrics.glowBlurPx * 1.15 + 4));
+
+              const innerBord = Math.max(
+                0.25,
+                (metrics.glowRadiusPx * 0.018 + metrics.glowBlurPx * 0.01) * cgCfg.glowSpread
+              );
+              const innerBlur = Math.max(2.2, Math.min(14, metrics.glowBlurPx * 0.45 + 1.5));
+
+              const cloudFillOp = clamp(0.34 * gScale, 0.08, 0.56);
+              const cloudBordOp = clamp(0.42 * gScale, 0.1, 0.64);
+              const outerFillOp = clamp(0.68 * gScale, 0.16, 0.88);
+              const outerBordOp = clamp(0.74 * gScale, 0.18, 0.92);
+              const innerFillOp = clamp(0.9 * gScale, 0.24, 0.96);
+              const innerBordOp = clamp(0.94 * gScale, 0.26, 0.98);
+
+              const glowBase = `\\an5\\q2\\pos(${centerX},${subCenterY})${fontTags}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${glowAss}\\3c${glowAss}\\shad0`;
+              lines.push(
+                `Dialogue: 2,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${glowBase}\\bord${cloudBord.toFixed(2)}\\blur${cloudBlur.toFixed(1)}}${buildSubTimedWords(sub, wordCursor, "cloud-glow", cloudFillOp, cloudBordOp)}`
+              );
+              lines.push(
+                `Dialogue: 3,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${glowBase}\\bord${outerBord.toFixed(2)}\\blur${outerBlur.toFixed(1)}}${buildSubTimedWords(sub, wordCursor, "outer-glow", outerFillOp, outerBordOp)}`
+              );
+              lines.push(
+                `Dialogue: 4,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${glowBase}\\bord${innerBord.toFixed(2)}\\blur${innerBlur.toFixed(1)}}${buildSubTimedWords(sub, wordCursor, "inner-glow", innerFillOp, innerBordOp)}`
+              );
+            }
+
+            const coreBord = hasStroke ? metrics.strokePx : 0;
+            const coreStrokeTags = hasStroke ? `\\3c${strokeColorAss}` : `\\3c${lineColorAss}`;
+            const coreBase = `\\an5\\q2\\pos(${centerX},${subCenterY})${fontTags}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${lineColorAss}${coreStrokeTags}\\shad0\\bord${coreBord.toFixed(2)}\\blur0.2`;
             lines.push(
-              `Dialogue: 0,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${ambientBase}}${buildTimedWords("ambient-shadow", ambOp, ambOp * 0.94)}`
+              `Dialogue: 5,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${coreBase}}${buildSubTimedWords(sub, wordCursor, "core", 1.0, hasStroke ? cgCfg.strokeOpacity : 0)}`
             );
 
-            const csx = Math.round(centerX + metrics.shadowOffsetXPx * 0.95);
-            const csy = Math.round(yPos + Math.max(3.2 * metrics.refScale, metrics.shadowOffsetYPx * 1.1));
-            const cSBord = Math.max(1.0, 1.35 * metrics.refScale);
-            const cSBlur = Math.max(1.8, Math.min(10, metrics.shadowBlurPx * 0.34));
-            const contactBase = `\\an5\\q2\\pos(${csx},${csy})\\fn${fontFamily}\\b${boldTag}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${shadowColorAss}\\3c${shadowColorAss}\\bord${cSBord.toFixed(2)}\\shad0\\blur${cSBlur.toFixed(1)}`;
-            lines.push(
-              `Dialogue: 1,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${contactBase}}${buildTimedWords("contact-shadow", cgCfg.shadowOpacity, cgCfg.shadowOpacity * 0.96)}`
-            );
-          }
-
-          // 2. Three-pass inverse-square radial bloom matching After Effects / CapCut optical glow in reference video
-          if (hasGlow) {
-            const gScale = clamp(cgCfg.glowIntensity * cgCfg.glowOpacity, 0, 3.0);
-            const hexClean = glowColorHex.replace("#", "");
-            const gR = parseInt(hexClean.slice(0, 2) || "ff", 16) || 0;
-            const gG = parseInt(hexClean.slice(2, 4) || "ff", 16) || 0;
-            const gB = parseInt(hexClean.slice(4, 6) || "ff", 16) || 0;
-            const glowLum = 0.299 * gR + 0.587 * gG + 0.114 * gB;
-            const lumScale = glowLum > 220 ? 0.68 : 1.0;
-
-            const cloudBord = Math.max(
-              3.4,
-              (metrics.glowRadiusPx * 0.48 + metrics.glowBlurPx * 0.22) * cgCfg.glowSpread
-            );
-            const cloudBlur = Math.max(8.0, Math.min(54, metrics.glowBlurPx * 1.9 + 8));
-
-            const outerBord = Math.max(
-              2.2,
-              (metrics.glowRadiusPx * 0.26 + metrics.glowBlurPx * 0.11) * cgCfg.glowSpread
-            );
-            const outerBlur = Math.max(4.5, Math.min(32, metrics.glowBlurPx * 1.05 + 4));
-
-            const innerBord = Math.max(
-              1.0,
-              (metrics.glowRadiusPx * 0.09 + metrics.glowBlurPx * 0.04) * cgCfg.glowSpread
-            );
-            const innerBlur = Math.max(2.0, Math.min(14, metrics.glowBlurPx * 0.42 + 1.5));
-
-            const cloudFillOp = clamp(0.18 * gScale * lumScale, 0.05, 0.44);
-            const cloudBordOp = clamp(0.34 * gScale * lumScale, 0.09, 0.62);
-            const outerFillOp = clamp(0.36 * gScale * lumScale, 0.1, 0.64);
-            const outerBordOp = clamp(0.62 * gScale * lumScale, 0.16, 0.84);
-            const innerFillOp = clamp(0.76 * gScale, 0.2, 0.94);
-            const innerBordOp = clamp(0.9 * gScale, 0.24, 0.98);
-
-            const glowBase = `\\an5\\q2\\pos(${centerX},${yPos})\\fn${fontFamily}\\b${boldTag}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${glowAss}\\3c${glowAss}\\shad0`;
-            lines.push(
-              `Dialogue: 2,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${glowBase}\\bord${cloudBord.toFixed(2)}\\blur${cloudBlur.toFixed(1)}}${buildTimedWords("cloud-glow", cloudFillOp, cloudBordOp)}`
-            );
-            lines.push(
-              `Dialogue: 3,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${glowBase}\\bord${outerBord.toFixed(2)}\\blur${outerBlur.toFixed(1)}}${buildTimedWords("outer-glow", outerFillOp, outerBordOp)}`
-            );
-            lines.push(
-              `Dialogue: 4,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${glowBase}\\bord${innerBord.toFixed(2)}\\blur${innerBlur.toFixed(1)}}${buildTimedWords("inner-glow", innerFillOp, innerBordOp)}`
-            );
-          }
-
-          const coreBord = hasStroke ? metrics.strokePx : 0;
-          const coreStrokeTags = hasStroke ? `\\3c${strokeColorAss}` : `\\3c${lineColorAss}`;
-          const coreBase = `\\an5\\q2\\pos(${centerX},${yPos})\\fn${fontFamily}\\b${boldTag}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${lineColorAss}${coreStrokeTags}\\shad0\\bord${coreBord.toFixed(2)}\\blur0.3`;
-          lines.push(
-            `Dialogue: 5,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${coreBase}}${buildTimedWords("core", 1.0, hasStroke ? cgCfg.strokeOpacity : 0)}`
-          );
+            wordCursor += sub.trim().split(/\s+/).filter(Boolean).length;
+          });
         };
 
         if (metrics.l1Lines.length > 0) {
@@ -3580,6 +3930,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const capBaseHex = `${primaryColor.replace(/^&H00/, "&H")}&`;
       const capCrimsonHex = style === "clean" ? "&H1C1CE6&" : "&H3B3BFF&";
       const capOutlineTag = capAePalette || capIsBox ? "" : `\\3c${outlineColor}&`;
+      const capMaxWidthPx = outW * 0.86;
+      const needsManualWrap = customSplitY !== null || animation === "slide-up";
 
       if (mode === "single-word") {
         for (let i = 0; i < wordTimings.length; i++) {
@@ -3601,34 +3953,48 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           const wordTargetColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
           const italicTag = speedMeta?.italic ? "\\i1" : "";
           let formattedWord = escapeAssText(wt.text);
+          let wordMoveCoords: { x1: number; y1: number; x2: number; y2: number; t1: number; t2: number; align: number } | null = null;
+          let singleWordSplitPrefix =
+            customSplitY !== null && animation !== "slide-up"
+              ? `{\\pos(${centerX},${targetY})}`
+              : "";
+
           if (speedMeta || isEmph) {
             formattedWord = `{${italicTag}\\c${wordTargetColor}&}${formattedWord}{\\c${primaryColor}&\\i0}`;
           }
-          if (animation === "word-pop" || animation === "pop" || animation === "bounce" || animation === "word-pill") {
-            const pillCol = animation === "word-pill" ? wordTargetColor : "";
-            const extraColor = pillCol ? `\\c${pillCol}&` : speedMeta ? `\\c${wordTargetColor}&` : "";
+          if (animation === "word-pill") {
+            formattedWord = `{${italicTag}\\fscx86\\fscy86\\t(0,55,\\fscx108\\fscy108)\\t(55,125,\\fscx100\\fscy100)}${escapeAssText(wt.text)}`;
+          } else if (animation === "word-pop" || animation === "pop" || animation === "bounce") {
+            const extraColor = speedMeta || isEmph ? `\\c${wordTargetColor}&` : "";
             formattedWord = `{${italicTag}${extraColor}\\fscx80\\fscy80\\t(0,55,\\fscx112\\fscy112)\\t(55,125,\\fscx100\\fscy100)}${escapeAssText(wt.text)}`;
           } else if (animation === "zoom-slam") {
-            formattedWord = `{${italicTag}${speedMeta ? `\\c${wordTargetColor}&` : ""}\\fscx142\\fscy142\\blur3\\alpha&H88&\\t(0,75,\\fscx96\\fscy96\\blur0\\alpha&H00&)\\t(75,130,\\fscx100\\fscy100)}${escapeAssText(wt.text)}`;
+            formattedWord = `{${italicTag}${speedMeta || isEmph ? `\\c${wordTargetColor}&` : ""}\\fscx142\\fscy142\\blur3\\alpha&H88&\\t(0,75,\\fscx96\\fscy96\\blur0\\alpha&H00&)\\t(75,130,\\fscx100\\fscy100)}${escapeAssText(wt.text)}`;
           } else if (animation === "blur-slam") {
-            formattedWord = `{${italicTag}${speedMeta ? `\\c${wordTargetColor}&` : ""}\\fscx138\\fscy138\\blur8\\alpha&H88&\\t(0,85,\\fscx96\\fscy96\\blur0\\alpha&H00&)\\t(85,150,\\fscx100\\fscy100)}${escapeAssText(wt.text)}`;
+            formattedWord = `{${italicTag}${speedMeta || isEmph ? `\\c${wordTargetColor}&` : ""}\\fscx138\\fscy138\\blur8\\alpha&H88&\\t(0,85,\\fscx96\\fscy96\\blur0\\alpha&H00&)\\t(85,150,\\fscx100\\fscy100)}${escapeAssText(wt.text)}`;
           } else if (animation === "focus-blur") {
             formattedWord = `{${italicTag}\\blur6\\alpha&H88&\\t(0,85,\\blur0\\alpha&H00&\\c${wordTargetColor}&)}${escapeAssText(wt.text)}`;
           } else if (animation === "glow-sweep" || animation === "glow") {
-            formattedWord = capIsBox
-              ? `{${italicTag}\\c${wordTargetColor}&\\fscx100\\fscy100\\t(0,90,\\fscx106\\fscy106)\\t(90,150,\\fscx100\\fscy100)}${escapeAssText(wt.text)}`
-              : `{${italicTag}\\c${wordTargetColor}&\\3c${wordTargetColor}&\\blur3\\t(0,90,\\blur1\\fscx106\\fscy106)\\t(90,150,\\fscx100\\fscy100\\3c${outlineColor}&\\blur0)}${escapeAssText(wt.text)}`;
+            const glowCol =
+              style === "ae-crimson-halo" || style === "ae-ember-red"
+                ? capCrimsonHex
+                : capAePalette
+                ? capBaseHex
+                : `\\c${wordTargetColor}&`;
+            const colTag = glowCol.startsWith("\\") ? glowCol : `\\1c${glowCol}`;
+            formattedWord = `{${italicTag}${colTag}\\fscx95\\fscy95\\t(0,90,\\fscx107\\fscy107)\\t(90,150,\\fscx100\\fscy100)}${escapeAssText(wt.text)}`;
           } else if (animation === "flip-in") {
-            formattedWord = `{${italicTag}${speedMeta ? `\\c${wordTargetColor}&` : ""}\\fscy45\\alpha&HAA&\\t(0,75,\\fscy108\\alpha&H00&)\\t(75,135,\\fscy100)}${escapeAssText(wt.text)}`;
+            formattedWord = `{${italicTag}${speedMeta || isEmph ? `\\c${wordTargetColor}&` : ""}\\fscy45\\alpha&HAA&\\t(0,75,\\fscy108\\alpha&H00&)\\t(75,135,\\fscy100)}${escapeAssText(wt.text)}`;
           } else if (animation === "slide-up") {
             const yOffset = Math.round(20 * scaleFactor);
-            formattedWord = `{${italicTag}${speedMeta ? `\\c${wordTargetColor}&` : ""}\\an${alignment}\\fad(40,20)\\move(${centerX},${targetY + yOffset},${centerX},${targetY},0,95)}${escapeAssText(wt.text)}`;
+            singleWordSplitPrefix = `{\\an${alignment}\\fad(40,20)\\move(${centerX},${targetY + yOffset},${centerX},${targetY},0,95)}`;
+            wordMoveCoords = { x1: centerX, y1: targetY + yOffset, x2: centerX, y2: targetY, t1: 0, t2: 95, align: alignment };
+            formattedWord = `{${italicTag}${speedMeta || isEmph ? `\\c${wordTargetColor}&` : ""}}${escapeAssText(wt.text)}`;
           } else if (animation === "karaoke") {
             formattedWord = `{${italicTag}\\c${wordTargetColor}&}${escapeAssText(wt.text)}`;
           } else if (animation === "typewriter") {
-            formattedWord = `{${italicTag}${speedMeta ? `\\c${wordTargetColor}&` : ""}\\fad(35,0)}${escapeAssText(wt.text)}`;
+            formattedWord = `{${italicTag}${speedMeta || isEmph ? `\\c${wordTargetColor}&` : ""}\\fad(35,0)}${escapeAssText(wt.text)}`;
           } else if (animation === "fade-in") {
-            formattedWord = `{${italicTag}${speedMeta ? `\\c${wordTargetColor}&` : ""}\\fad(180,90)}${escapeAssText(wt.text)}`;
+            formattedWord = `{${italicTag}${speedMeta || isEmph ? `\\c${wordTargetColor}&` : ""}\\fad(180,90)}${escapeAssText(wt.text)}`;
           } else if (animation === "ae-ember-type") {
             const chars = Array.from(wt.text);
             const targetCol =
@@ -3680,315 +4046,355 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
               : `{${italicTag}${speedMeta ? `\\c${wordTargetColor}&` : ""}\\fad(160,80)\\fscx97\\fscy97\\blur5\\t(0,220,0.4,\\fscx100\\fscy100\\blur0.2)}${escapeAssText(wt.text)}`;
           }
           const singleWordBoostPrefix = capEmphasisFsTag ? `{${capEmphasisFsTag}}` : "";
-          const singleWordSplitPrefix =
-            customSplitY !== null && animation !== "slide-up"
-              ? `{\\pos(${centerX},${targetY})}`
-              : "";
+          const swPrefix = `${singleWordSplitPrefix}${singleWordBoostPrefix}`;
+          const isSinglePill = animation === "word-pill";
           const emitWordGlow =
-            Boolean(capAePalette) ||
-            (!capIsBox &&
-              (animation === "ae-ember-type" ||
-                animation === "ae-crimson-split" ||
-                animation === "ae-word-blur" ||
-                animation === "ae-glow-drift"));
-          if (emitWordGlow) {
-            lines.push(
-              `Dialogue: 0,${formatAssTime(wStart)},${formatAssTime(wEnd)},DefaultGlow,,0,0,0,,{\\bord${(aeGlowBord * 1.65).toFixed(1)}\\blur34}${singleWordSplitPrefix}${singleWordBoostPrefix}${toGlowLayerText(formattedWord, 34)}`
-            );
-            lines.push(
-              `Dialogue: 1,${formatAssTime(wStart)},${formatAssTime(wEnd)},DefaultGlow,,0,0,0,,{\\blur18}${singleWordSplitPrefix}${singleWordBoostPrefix}${toGlowLayerText(formattedWord, 18)}`
-            );
-          }
-          lines.push(
-            `Dialogue: ${emitWordGlow ? 2 : 0},${formatAssTime(wStart)},${formatAssTime(wEnd)},Default,,0,0,0,,${singleWordSplitPrefix}${singleWordBoostPrefix}${formattedWord}`
-          );
+            !isSinglePill &&
+            (Boolean(capAePalette) ||
+              animation === "glow" ||
+              animation === "glow-sweep" ||
+              (!capIsBox &&
+                (animation === "ae-ember-type" ||
+                  animation === "ae-crimson-split" ||
+                  animation === "ae-word-blur" ||
+                  animation === "ae-glow-drift")));
+          const emitWordShadow =
+            !isSinglePill &&
+            (Boolean(capAePalette) ||
+              (!capIsBox &&
+                (animation === "ae-ember-type" ||
+                  animation === "ae-crimson-split" ||
+                  animation === "ae-word-blur" ||
+                  animation === "ae-glow-drift")));
+          const wordGlowColorOverride =
+            (animation === "glow" || animation === "glow-sweep") && !capAePalette
+              ? getAnimatedGlowColorAss(style)
+              : undefined;
+          emitSoftGlowAndShadow({
+            startSec: wStart,
+            endSec: wEnd,
+            glowStyleName: "DefaultGlow",
+            mainStyleName: isSinglePill ? "DefaultPill" : "Default",
+            prefixTags: swPrefix,
+            formattedBody: formattedWord,
+            emitGlow: emitWordGlow,
+            emitDarkShadow: emitWordShadow,
+            forceGlowColorAss: wordGlowColorOverride,
+            isBoxBase: capIsBox && !isSinglePill,
+            boxCoreColorAss: `${wordTargetColor.replace(/^&H00/, "&H")}&`,
+            posXY:
+              !wordMoveCoords && customSplitY !== null ? { x: centerX, y: targetY } : null,
+            moveCoords: wordMoveCoords,
+          });
           lastSingleWordEnd = wEnd;
         }
         continue;
       }
 
       let formatted = "";
+      let phraseMoveCoords: { x1: number; y1: number; x2: number; y2: number; t1: number; t2: number; align: number } | null = null;
+      let phraseMovePrefix = "";
 
       if (animation === "word-pop") {
-        formatted = wordTimings
-          .map((wt, wi) => {
-            const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-            const isEmph = Boolean(
-              emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
-            );
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const restColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
-            const hitColor = speedMeta ? speedMeta.color : beatHighlightAss;
-            const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
-            const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
-            const wDurMs = Math.max(60, Math.round((wt.end - wt.start) * 1000));
-            const wSnapMs = wStartMs + Math.min(48, Math.max(20, Math.floor(wDurMs * 0.35)));
-            const wEndMs = wStartMs + wDurMs;
-            const basePrefix = speedMeta || isEmph ? `\\c${restColor}&` : "";
-            return `{${italicTag}${basePrefix}\\t(${wStartMs},${wSnapMs},\\fscx115\\fscy115\\c${hitColor}&)\\t(${wSnapMs},${wEndMs},\\fscx100\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
-          })
-          .join(" ");
+        const wordFrags = wordTimings.map((wt, wi) => {
+          const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+          const isEmph = Boolean(
+            emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
+          );
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const restColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
+          const hitColor = speedMeta ? speedMeta.color : beatHighlightAss;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
+          const wDurMs = Math.max(60, Math.round((wt.end - wt.start) * 1000));
+          const wSnapMs = wStartMs + Math.min(48, Math.max(20, Math.floor(wDurMs * 0.35)));
+          const wEndMs = wStartMs + wDurMs;
+          const basePrefix = `\\fscx100\\fscy100\\c${restColor}&`;
+          return `{${italicTag}${basePrefix}\\t(${wStartMs},${wSnapMs},\\fscx115\\fscy115\\c${hitColor}&)\\t(${wSnapMs},${wEndMs},\\fscx100\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+          : wordFrags.join(" ");
       } else if (animation === "word-pill") {
-        const punchBord = Math.max(outline + 3, Math.round((outline + 4) * 1.15));
-        formatted = wordTimings
-          .map((wt, wi) => {
-            const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-            const isEmph = Boolean(
-              emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
-            );
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const restColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
-            const hitColor = speedMeta ? speedMeta.color : beatHighlightAss;
-            const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
-            const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
-            const wDurMs = Math.max(60, Math.round((wt.end - wt.start) * 1000));
-            const wSnapMs = wStartMs + Math.min(48, Math.max(20, Math.floor(wDurMs * 0.35)));
-            const wEndMs = wStartMs + wDurMs;
-            const basePrefix = speedMeta || isEmph ? `\\c${restColor}&` : "";
-            return `{${italicTag}${basePrefix}\\t(${wStartMs},${wSnapMs},\\fscx114\\fscy114\\bord${punchBord}\\c${hitColor}&\\3c${outlineColor}&)\\t(${wSnapMs},${wEndMs},\\fscx100\\fscy100\\bord${outline}\\c${restColor}&)}${escapeAssText(wt.text)}`;
-          })
-          .join(" ");
+        const baseFrags = wordTimings.map((wt, wi) => {
+          const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+          const isEmph = Boolean(
+            emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
+          );
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const restColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
+          const wEndMs = wStartMs + Math.max(60, Math.round((wt.end - wt.start) * 1000));
+          // Explicitly reset \1a,\3a,\c at word start so active word's hidden alpha never leaks onto subsequent words
+          return `{${italicTag}\\1a&H00&\\3a&H00&\\c${restColor}&\\t(${wStartMs},${wStartMs + 1},\\1a&HFF&\\3a&HFF&)\\t(${wEndMs},${wEndMs + 1},\\1a&H00&\\3a&H00&)}${escapeAssText(wt.text)}`;
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, baseFrags, capMaxWidthPx, targetCssFontPx)
+          : baseFrags.join(" ");
       } else if (animation === "focus-blur") {
-        formatted = wordTimings
-          .map((wt, wi) => {
-            const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-            const isEmph = Boolean(
-              emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
-            );
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const restColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
-            const hitColor = speedMeta ? speedMeta.color : beatHighlightAss;
-            const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
-            const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
-            const wDurMs = Math.max(50, Math.round((wt.end - wt.start) * 1000));
-            const wRevealMs = wStartMs + Math.min(75, Math.max(25, Math.floor(wDurMs * 0.45)));
-            const wEndMs = wStartMs + wDurMs;
-            return `{${italicTag}\\blur7\\alpha&H80&\\t(${wStartMs},${wRevealMs},\\blur0\\alpha&H00&\\fscx107\\fscy107\\c${hitColor}&)\\t(${wRevealMs},${wEndMs},\\fscx100\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
-          })
-          .join(" ");
+        const wordFrags = wordTimings.map((wt, wi) => {
+          const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+          const isEmph = Boolean(
+            emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
+          );
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const restColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
+          const hitColor = speedMeta ? speedMeta.color : beatHighlightAss;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
+          const wDurMs = Math.max(50, Math.round((wt.end - wt.start) * 1000));
+          const wRevealMs = wStartMs + Math.min(75, Math.max(25, Math.floor(wDurMs * 0.45)));
+          const wEndMs = wStartMs + wDurMs;
+          return `{${italicTag}\\fscx100\\fscy100\\c${restColor}&\\blur7\\alpha&H80&\\t(${wStartMs},${wRevealMs},\\blur0\\alpha&H00&\\fscx107\\fscy107\\c${hitColor}&)\\t(${wRevealMs},${wEndMs},\\fscx100\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+          : wordFrags.join(" ");
       } else if (animation === "glow-sweep") {
-        formatted = wordTimings
-          .map((wt, wi) => {
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const restColor = speedMeta ? speedMeta.color : beatHighlightAss;
-            const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
-            const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
-            const wDurMs = Math.max(60, Math.round((wt.end - wt.start) * 1000));
-            const wSnapMs = wStartMs + Math.min(55, Math.max(20, Math.floor(wDurMs * 0.4)));
-            const wEndMs = wStartMs + wDurMs;
-            if (capIsBox) {
-              return `{${italicTag}\\t(${wStartMs},${wSnapMs},\\fscx108\\fscy108\\c${restColor}&)\\t(${wSnapMs},${wEndMs},\\fscx100\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
-            }
-            return `{${italicTag}\\t(${wStartMs},${wSnapMs},\\fscx108\\fscy108\\c${restColor}&\\3c${restColor}&\\blur3)\\t(${wSnapMs},${wEndMs},\\fscx100\\fscy100\\c${restColor}&\\3c${outlineColor}&\\blur0)}${escapeAssText(wt.text)}`;
-          })
-          .join(" ");
+        const wordFrags = wordTimings.map((wt, wi) => {
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const restColor = speedMeta ? speedMeta.color : beatHighlightAss;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
+          const wDurMs = Math.max(60, Math.round((wt.end - wt.start) * 1000));
+          const wSnapMs = wStartMs + Math.min(55, Math.max(20, Math.floor(wDurMs * 0.4)));
+          const wEndMs = wStartMs + wDurMs;
+          const baseCol = capAePalette ? capBaseHex : `${primaryColor.replace(/^&H00/, "&H")}&`;
+          const targetCol = capAePalette ? capBaseHex : `${restColor.replace(/^&H00/, "&H")}&`;
+          // Unspoken words start slightly dimmed (\1a&H40&\3a&H40& -> muted glow on halo layers), then ignite at wStartMs
+          return `{${italicTag}\\fscx100\\fscy100\\1c${baseCol}\\1a&H40&\\3a&H40&\\t(${wStartMs},${wSnapMs},\\fscx107\\fscy107\\1c${targetCol}\\1a&H00&\\3a&H00&)\\t(${wSnapMs},${wEndMs},\\fscx100\\fscy100)}${escapeAssText(wt.text)}`;
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+          : wordFrags.join(" ");
       } else if (animation === "flip-in") {
-        formatted = wordTimings
-          .map((wt, wi) => {
-            const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-            const isEmph = Boolean(
-              emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
-            );
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const restColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
-            const hitColor = speedMeta ? speedMeta.color : beatHighlightAss;
-            const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
-            const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
-            const wDurMs = Math.max(55, Math.round((wt.end - wt.start) * 1000));
-            const wSnapMs = wStartMs + Math.min(60, Math.max(25, Math.floor(wDurMs * 0.42)));
-            const wEndMs = wStartMs + wDurMs;
-            return `{${italicTag}\\fscy35\\1a&HFF&\\3a&HFF&\\4a&HFF&\\t(${wStartMs},${wSnapMs},\\fscy108\\1a&H00&\\3a&H00&\\4a&H00&\\c${hitColor}&)\\t(${wSnapMs},${wEndMs},\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
-          })
-          .join(" ");
+        const wordFrags = wordTimings.map((wt, wi) => {
+          const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+          const isEmph = Boolean(
+            emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
+          );
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const restColor = speedMeta ? speedMeta.color : isEmph ? beatHighlightAss : primaryColor;
+          const hitColor = speedMeta ? speedMeta.color : beatHighlightAss;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
+          const wDurMs = Math.max(55, Math.round((wt.end - wt.start) * 1000));
+          const wSnapMs = wStartMs + Math.min(60, Math.max(25, Math.floor(wDurMs * 0.42)));
+          const wEndMs = wStartMs + wDurMs;
+          return `{${italicTag}\\fscy35\\1a&HFF&\\3a&HFF&\\4a&HFF&\\t(${wStartMs},${wSnapMs},\\fscy108\\1a&H00&\\3a&H00&\\4a&H00&\\c${hitColor}&)\\t(${wSnapMs},${wEndMs},\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+          : wordFrags.join(" ");
       } else if (animation === "karaoke") {
         let cursorCs = 0;
-        formatted = wordTimings
-          .map((wt, idx) => {
-            const wStartCs = Math.max(cursorCs, Math.round((wt.start - effectiveRelStart) * 100));
-            const gapCs = wStartCs - cursorCs;
-            const wDurCs = Math.max(4, Math.round((wt.end - wt.start) * 100));
-            cursorCs = wStartCs + wDurCs;
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, idx, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const prefix = idx > 0 ? (gapCs >= 2 ? `{\\k${gapCs}} ` : " ") : (gapCs >= 2 ? `{\\k${gapCs}}` : "");
-            const colorTag = speedMeta ? `\\c${speedMeta.color}&${speedMeta.italic ? "\\i1" : "\\i0"}` : "";
-            return `${prefix}{${colorTag}\\kf${wDurCs}}${escapeAssText(wt.text)}`;
-          })
-          .join("");
+        const wordFrags = wordTimings.map((wt, idx) => {
+          const wStartCs = Math.max(cursorCs, Math.round((wt.start - effectiveRelStart) * 100));
+          const gapCs = wStartCs - cursorCs;
+          const wDurCs = Math.max(4, Math.round((wt.end - wt.start) * 100));
+          cursorCs = wStartCs + wDurCs;
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, idx, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const prefix = idx > 0 ? (gapCs >= 2 ? `{\\k${gapCs}} ` : " ") : (gapCs >= 2 ? `{\\k${gapCs}}` : "");
+          const colorTag = speedMeta ? `\\c${speedMeta.color}&${speedMeta.italic ? "\\i1" : "\\i0"}` : "";
+          return `${prefix}{${colorTag}\\kf${wDurCs}}${escapeAssText(wt.text)}`;
+        });
+        if (needsManualWrap) {
+          const wrapped = wrapWordIndicesByWidth(words, capMaxWidthPx, targetCssFontPx);
+          formatted = wrapped
+            .map((idxs, li) =>
+              idxs
+                .map((wi, posInLine) => {
+                  const f = wordFrags[wi];
+                  return li > 0 && posInLine === 0 ? f.replace(/^(\{\\k\d+\})?\s+/, "$1") : f;
+                })
+                .join("")
+            )
+            .join("\\N");
+        } else {
+          formatted = wordFrags.join("");
+        }
       } else if (animation === "typewriter") {
-        formatted = wordTimings
-          .map((wt, wi) => {
-            const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-            const isEmph = Boolean(
-              emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
-            );
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
-            const wDurMs = Math.max(30, Math.round((wt.end - wt.start) * 1000));
-            const wRevealMs = wStartMs + Math.min(35, Math.max(15, Math.floor(wDurMs * 0.45)));
-            const colorTag = speedMeta
-              ? `${speedMeta.italic ? "\\i1" : "\\i0"}\\c${speedMeta.color}&`
-              : isEmph
-              ? `\\c${beatHighlightAss}&`
-              : "";
-            return `{${colorTag}\\1a&HFF&\\3a&HFF&\\4a&HFF&\\t(${wStartMs},${wRevealMs},\\1a&H00&\\3a&H00&\\4a&H00&)}${escapeAssText(wt.text)}`;
-          })
-          .join(" ");
+        const wordFrags = wordTimings.map((wt, wi) => {
+          const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+          const isEmph = Boolean(
+            emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
+          );
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
+          const wDurMs = Math.max(30, Math.round((wt.end - wt.start) * 1000));
+          const wRevealMs = wStartMs + Math.min(35, Math.max(15, Math.floor(wDurMs * 0.45)));
+          const colorTag = speedMeta
+            ? `${speedMeta.italic ? "\\i1" : "\\i0"}\\c${speedMeta.color}&`
+            : isEmph
+            ? `\\c${beatHighlightAss}&`
+            : `\\c${primaryColor}&`;
+          return `{${colorTag}\\1a&HFF&\\3a&HFF&\\4a&HFF&\\t(${wStartMs},${wRevealMs},\\1a&H00&\\3a&H00&\\4a&H00&)}${escapeAssText(wt.text)}`;
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+          : wordFrags.join(" ");
       } else if (animation === "ae-ember-type") {
         let charIdx = 0;
         const splitIdx =
           style === "ae-crimson-halo"
             ? getServerCrimsonSplitIdx(wordTimings.map((w) => w.text), emphasisLower)
             : wordTimings.length;
-        formatted = wordTimings
-          .map((wt, wi) => {
-            const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-            const isEmph = Boolean(
-              emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
-            );
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const isCrimsonClause = style === "ae-crimson-halo" && wi >= splitIdx;
-            const targetCol = speedMeta
-              ? `${speedMeta.color.replace(/^&H00/, "&H")}&`
-              : style === "ae-ember-red" || isCrimsonClause || isEmph
-              ? capCrimsonHex
-              : capBaseHex;
-            const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
-            const chars = Array.from(wt.text);
-            return chars
-              .map((ch) => {
-                const cStart = Math.min(charIdx++, 42) * 22;
-                const cEnd = cStart + 170;
-                if (capIsBox) {
-                  return `{${italicTag}\\1a&HFF&\\1c${capCrimsonHex}\\t(${cStart},${cEnd},\\1a&H00&\\1c${targetCol})}${escapeAssText(ch)}`;
-                }
-                const start3c = capAePalette ? "\\3c&H3B3BFF&" : capOutlineTag;
-                const end3c = capAePalette ? `\\3c${targetCol}` : capOutlineTag;
-                return `{${italicTag}\\1a&HFF&\\3a&HFF&\\1c&H3B3BFF&${start3c}\\blur5.5\\t(${cStart},${cEnd},\\1a&H00&\\3a&H00&\\1c${targetCol}${end3c}\\blur0.2)}${escapeAssText(ch)}`;
-              })
-              .join("");
-          })
-          .join(" ");
+        const wordFrags = wordTimings.map((wt, wi) => {
+          const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+          const isEmph = Boolean(
+            emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
+          );
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const isCrimsonClause = style === "ae-crimson-halo" && wi >= splitIdx;
+          const targetCol = speedMeta
+            ? `${speedMeta.color.replace(/^&H00/, "&H")}&`
+            : style === "ae-ember-red" || isCrimsonClause || isEmph
+            ? capCrimsonHex
+            : capBaseHex;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const chars = Array.from(wt.text);
+          return chars
+            .map((ch) => {
+              const cStart = Math.min(charIdx++, 42) * 22;
+              const cEnd = cStart + 170;
+              if (capIsBox) {
+                return `{${italicTag}\\1a&HFF&\\1c${capCrimsonHex}\\t(${cStart},${cEnd},\\1a&H00&\\1c${targetCol})}${escapeAssText(ch)}`;
+              }
+              const start3c = capAePalette ? "\\3c&H3B3BFF&" : capOutlineTag;
+              const end3c = capAePalette ? `\\3c${targetCol}` : capOutlineTag;
+              return `{${italicTag}\\1a&HFF&\\3a&HFF&\\1c&H3B3BFF&${start3c}\\blur5.5\\t(${cStart},${cEnd},\\1a&H00&\\3a&H00&\\1c${targetCol}${end3c}\\blur0.2)}${escapeAssText(ch)}`;
+            })
+            .join("");
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+          : wordFrags.join(" ");
       } else if (animation === "ae-crimson-split") {
         const splitIdx = getServerCrimsonSplitIdx(wordTimings.map((w) => w.text), emphasisLower);
-        formatted = wordTimings
-          .map((wt, wi) => {
-            const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-            const isEmph = Boolean(
-              emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
-            );
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const isCrimson = style === "ae-ember-red" || wi >= splitIdx || isEmph;
-            const targetCol = speedMeta
-              ? `${speedMeta.color.replace(/^&H00/, "&H")}&`
-              : isCrimson
-              ? capCrimsonHex
-              : capBaseHex;
-            const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
-            const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
-            const wRevealMs = wStartMs + 165;
-            if (capIsBox) {
-              return `{${italicTag}\\1c${targetCol}\\1a&HFF&\\t(${wStartMs},${wRevealMs},\\1a&H00&)}${escapeAssText(wt.text)}`;
-            }
-            const borderCol = capAePalette ? `\\3c${targetCol}` : capOutlineTag;
-            return `{${italicTag}\\1c${targetCol}${borderCol}\\1a&HFF&\\3a&HFF&\\blur6\\t(${wStartMs},${wRevealMs},\\1a&H00&\\3a&H00&\\blur0.2)}${escapeAssText(wt.text)}`;
-          })
-          .join(" ");
+        const wordFrags = wordTimings.map((wt, wi) => {
+          const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+          const isEmph = Boolean(
+            emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
+          );
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const isCrimson = style === "ae-ember-red" || wi >= splitIdx || isEmph;
+          const targetCol = speedMeta
+            ? `${speedMeta.color.replace(/^&H00/, "&H")}&`
+            : isCrimson
+            ? capCrimsonHex
+            : capBaseHex;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
+          const wRevealMs = wStartMs + 165;
+          if (capIsBox) {
+            return `{${italicTag}\\1c${targetCol}\\1a&HFF&\\t(${wStartMs},${wRevealMs},\\1a&H00&)}${escapeAssText(wt.text)}`;
+          }
+          const borderCol = capAePalette ? `\\3c${targetCol}` : capOutlineTag;
+          return `{${italicTag}\\1c${targetCol}${borderCol}\\1a&HFF&\\3a&HFF&\\blur6\\t(${wStartMs},${wRevealMs},\\1a&H00&\\3a&H00&\\blur0.2)}${escapeAssText(wt.text)}`;
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+          : wordFrags.join(" ");
       } else if (animation === "ae-word-blur") {
         const splitIdx =
           style === "ae-crimson-halo"
             ? getServerCrimsonSplitIdx(wordTimings.map((w) => w.text), emphasisLower)
             : wordTimings.length;
-        formatted = wordTimings
-          .map((wt, wi) => {
+        const wordFrags = wordTimings.map((wt, wi) => {
+          const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+          const isEmph = Boolean(
+            emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
+          );
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const isCrimson = style === "ae-ember-red" || wi >= splitIdx || isEmph;
+          const targetCol = speedMeta
+            ? `${speedMeta.color.replace(/^&H00/, "&H")}&`
+            : isCrimson
+            ? capCrimsonHex
+            : capBaseHex;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
+          const wRevealMs = wStartMs + 150;
+          if (capIsBox) {
+            return `{${italicTag}\\1c${targetCol}\\1a&HFF&\\t(${wStartMs},${wRevealMs},\\1a&H00&)}${escapeAssText(wt.text)}`;
+          }
+          const borderCol = capAePalette ? `\\3c${targetCol}` : capOutlineTag;
+          return `{${italicTag}\\1c${targetCol}${borderCol}\\1a&HFF&\\3a&HFF&\\blur6\\t(${wStartMs},${wRevealMs},\\1a&H00&\\3a&H00&\\blur0.2)}${escapeAssText(wt.text)}`;
+        });
+        formatted = needsManualWrap
+          ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+          : wordFrags.join(" ");
+      } else {
+        if (isSpeedStyle) {
+          const wordFrags = wordTimings.map((wt, wi) => {
+            const speedMeta = getSpeedViralAssStyle(
+              wt.text,
+              wi,
+              curBeatIdx,
+              wordTimings.length,
+              emphasisLower,
+              rawText
+            );
+            const italicTag = speedMeta.italic ? "\\i1" : "\\i0";
+            return `{${italicTag}\\c${speedMeta.color}&}${escapeAssText(wt.text)}`;
+          });
+          formatted = needsManualWrap
+            ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+            : wordFrags.join(" ");
+        } else if (style === "ae-crimson-halo") {
+          const splitIdx = getServerCrimsonSplitIdx(wordTimings.map((w) => w.text), emphasisLower);
+          const wordFrags = wordTimings.map((wt, wi) => {
             const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
             const isEmph = Boolean(
               emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
             );
-            const speedMeta = isSpeedStyle
-              ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
-              : null;
-            const isCrimson = style === "ae-ember-red" || wi >= splitIdx || isEmph;
-            const targetCol = speedMeta
-              ? `${speedMeta.color.replace(/^&H00/, "&H")}&`
-              : isCrimson
-              ? capCrimsonHex
-              : capBaseHex;
-            const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
-            const wStartMs = Math.max(0, Math.round((wt.start - effectiveRelStart) * 1000));
-            const wRevealMs = wStartMs + 150;
-            if (capIsBox) {
-              return `{${italicTag}\\1c${targetCol}\\1a&HFF&\\t(${wStartMs},${wRevealMs},\\1a&H00&)}${escapeAssText(wt.text)}`;
-            }
-            const borderCol = capAePalette ? `\\3c${targetCol}` : capOutlineTag;
-            return `{${italicTag}\\1c${targetCol}${borderCol}\\1a&HFF&\\3a&HFF&\\blur6\\t(${wStartMs},${wRevealMs},\\1a&H00&\\3a&H00&\\blur0.2)}${escapeAssText(wt.text)}`;
-          })
-          .join(" ");
-      } else {
-        if (isSpeedStyle) {
-          formatted = wordTimings
-            .map((wt, wi) => {
-              const speedMeta = getSpeedViralAssStyle(
-                wt.text,
-                wi,
-                curBeatIdx,
-                wordTimings.length,
-                emphasisLower,
-                rawText
-              );
-              const italicTag = speedMeta.italic ? "\\i1" : "\\i0";
-              return `{${italicTag}\\c${speedMeta.color}&}${escapeAssText(wt.text)}`;
-            })
-            .join(" ");
-        } else if (style === "ae-crimson-halo") {
-          const splitIdx = getServerCrimsonSplitIdx(wordTimings.map((w) => w.text), emphasisLower);
-          formatted = wordTimings
-            .map((wt, wi) => {
-              const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-              const isEmph = Boolean(
-                emphasisLower && (cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower))
-              );
-              const col = wi >= splitIdx || isEmph ? "&H3B3BFF&" : "&HFFFFFF&";
-              return `{\\1c${col}\\3c${col}}${escapeAssText(wt.text)}`;
-            })
-            .join(" ");
+            const col = wi >= splitIdx || isEmph ? "&H3B3BFF&" : "&HFFFFFF&";
+            return `{\\1c${col}\\3c${col}}${escapeAssText(wt.text)}`;
+          });
+          formatted = needsManualWrap
+            ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+            : wordFrags.join(" ");
+        } else if (emphasisLower) {
+          const wordFrags = wordTimings.map((wt) => {
+            const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
+            const isEmph = cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower);
+            const escapedW = escapeAssText(wt.text);
+            return isEmph ? `{\\c${beatHighlightAss}&}${escapedW}{\\c${primaryColor}&}` : escapedW;
+          });
+          formatted = needsManualWrap
+            ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
+            : wordFrags.join(" ");
         } else {
-          if (emphasisLower) {
-            formatted = wordTimings
-              .map((wt) => {
-                const cleanW = wt.text.replace(/[^a-z0-9']/gi, "").toLowerCase();
-                const isEmph = cleanW === emphasisLower || wt.text.toLowerCase().includes(emphasisLower);
-                const escapedW = escapeAssText(wt.text);
-                return isEmph ? `{\\c${beatHighlightAss}&}${escapedW}{\\c${primaryColor}&}` : escapedW;
-              })
-              .join(" ");
-          } else {
-            formatted = escapeAssText(rawText);
-          }
+          formatted = needsManualWrap
+            ? wrapPlainAssText(rawText, capMaxWidthPx, targetCssFontPx)
+            : escapeAssText(rawText);
         }
+
         if (animation === "pop") {
           formatted = `{\\fscx76\\fscy76\\fad(60,60)\\t(0,95,\\fscx108\\fscy108)\\t(95,175,\\fscx100\\fscy100)}${formatted}`;
         } else if (animation === "glow") {
-          formatted = capIsBox
-            ? `{\\fad(90,70)\\fscx96\\fscy96\\t(0,180,\\fscx100\\fscy100)}${formatted}`
-            : `{\\fad(90,70)\\blur3\\t(0,220,\\blur0\\3c${highlightAss}&)}${formatted}`;
+          formatted = `{\\fad(90,70)\\fscx96\\fscy96\\t(0,180,\\fscx100\\fscy100)}${formatted}`;
         } else if (animation === "zoom-slam") {
           formatted = `{\\fscx142\\fscy142\\blur4\\alpha&H99&\\t(0,95,\\fscx95\\fscy95\\blur0\\alpha&H00&)\\t(95,165,\\fscx100\\fscy100)}${formatted}`;
         } else if (animation === "blur-slam") {
@@ -3997,7 +4403,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           formatted = `{\\fscx74\\fscy74\\t(0,110,\\fscx109\\fscy109)\\t(110,200,\\fscx100\\fscy100)}${formatted}`;
         } else if (animation === "slide-up") {
           const yOffset = Math.round(24 * scaleFactor);
-          formatted = `{\\an${alignment}\\fad(80,40)\\move(${centerX},${targetY + yOffset},${centerX},${targetY},0,150)}${formatted}`;
+          phraseMovePrefix = `{\\an${alignment}\\fad(80,40)\\move(${centerX},${targetY + yOffset},${centerX},${targetY},0,150)}`;
+          phraseMoveCoords = { x1: centerX, y1: targetY + yOffset, x2: centerX, y2: targetY, t1: 0, t2: 150, align: alignment };
         } else if (animation === "fade-in") {
           formatted = `{\\fad(260,120)}${formatted}`;
         } else if (animation === "ae-glow-drift") {
@@ -4008,30 +4415,81 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       }
 
       const splitPosPrefix =
-        customSplitY !== null && animation !== "slide-up"
+        phraseMovePrefix
+          ? phraseMovePrefix
+          : customSplitY !== null
           ? `{\\pos(${centerX},${targetY})}`
           : "";
       const phraseBoostPrefix = capEmphasisFsTag ? `{${capEmphasisFsTag}}` : "";
-      const finalFormatted = formatted;
+      const phPrefix = `${splitPosPrefix}${phraseBoostPrefix}`;
       const emitPhraseGlow =
+        Boolean(capAePalette) ||
+        animation === "glow" ||
+        animation === "glow-sweep" ||
+        (!capIsBox &&
+          (animation === "ae-ember-type" ||
+            animation === "ae-crimson-split" ||
+            animation === "ae-word-blur" ||
+            animation === "ae-glow-drift"));
+      const emitPhraseShadow =
         Boolean(capAePalette) ||
         (!capIsBox &&
           (animation === "ae-ember-type" ||
             animation === "ae-crimson-split" ||
             animation === "ae-word-blur" ||
             animation === "ae-glow-drift"));
+      const phraseGlowColorOverride =
+        (animation === "glow" || animation === "glow-sweep") && !capAePalette
+          ? getAnimatedGlowColorAss(style)
+          : undefined;
 
-      if (emitPhraseGlow) {
-        lines.push(
-          `Dialogue: 0,${formatAssTime(effectiveRelStart)},${formatAssTime(effectiveRelEnd)},DefaultGlow,,0,0,0,,{\\bord${(aeGlowBord * 1.65).toFixed(1)}\\blur34}${splitPosPrefix}${phraseBoostPrefix}${toGlowLayerText(finalFormatted, 34)}`
-        );
-        lines.push(
-          `Dialogue: 1,${formatAssTime(effectiveRelStart)},${formatAssTime(effectiveRelEnd)},DefaultGlow,,0,0,0,,{\\blur18}${splitPosPrefix}${phraseBoostPrefix}${toGlowLayerText(finalFormatted, 18)}`
-        );
+      emitSoftGlowAndShadow({
+        startSec: effectiveRelStart,
+        endSec: effectiveRelEnd,
+        glowStyleName: "DefaultGlow",
+        mainStyleName: "Default",
+        prefixTags: phPrefix,
+        formattedBody: formatted,
+        emitGlow: emitPhraseGlow,
+        emitDarkShadow: emitPhraseShadow,
+        forceGlowColorAss: phraseGlowColorOverride,
+        isBoxBase: capIsBox,
+        boxCoreColorAss: capBaseHex,
+        posXY:
+          !phraseMoveCoords && customSplitY !== null ? { x: centerX, y: targetY } : null,
+        moveCoords: phraseMoveCoords,
+      });
+
+      if (animation === "word-pill") {
+        // Overlay active pill box behind the spoken word only using DefaultPill events timed to each word
+        const pillWrappedIndices = needsManualWrap
+          ? wrapWordIndicesByWidth(words, capMaxWidthPx, targetCssFontPx)
+          : [words.map((_, wi) => wi)];
+        for (let wi = 0; wi < wordTimings.length; wi++) {
+          const wt = wordTimings[wi];
+          const wStartAbs = wt.start;
+          const wEndAbs = wt.end;
+          if (wEndAbs - wStartAbs < 0.04) continue;
+          const speedMeta = isSpeedStyle
+            ? getSpeedViralAssStyle(wt.text, wi, curBeatIdx, wordTimings.length, emphasisLower, rawText)
+            : null;
+          const italicTag = speedMeta?.italic ? "\\i1" : "\\i0";
+          const pillBody = pillWrappedIndices
+            .map((lineIdxs) =>
+              lineIdxs
+                .map((idx) =>
+                  idx === wi
+                    ? `{${italicTag}\\1a&H00&\\3a&H00&\\fscx88\\fscy88\\t(0,48,\\fscx108\\fscy108)\\t(48,110,\\fscx100\\fscy100)}${escapeAssText(wordTimings[idx].text)}`
+                    : `{\\1a&HFF&\\3a&HFF&}${escapeAssText(wordTimings[idx].text)}`
+                )
+                .join("{\\1a&HFF&\\3a&HFF&} ")
+            )
+            .join("\\N");
+          lines.push(
+            `Dialogue: 5,${formatAssTime(wStartAbs)},${formatAssTime(wEndAbs)},DefaultPill,,0,0,0,,${phPrefix}${pillBody}`
+          );
+        }
       }
-      lines.push(
-        `Dialogue: ${emitPhraseGlow ? 2 : 0},${formatAssTime(effectiveRelStart)},${formatAssTime(effectiveRelEnd)},Default,,0,0,0,,${splitPosPrefix}${phraseBoostPrefix}${finalFormatted}`
-      );
     }
   }
 
@@ -4372,7 +4830,7 @@ function buildCssRgbStageFilters(
   return parts;
 }
 
-function buildViralFxFilters(opts: {
+export function buildViralFxFilters(opts: {
   outW: number;
   outH: number;
   fps: number;
@@ -4387,9 +4845,10 @@ function buildViralFxFilters(opts: {
   beatPulse: boolean;
   impactShake: boolean;
   impactFlash?: boolean;
-  impactFlashMode?: "auto" | "green" | "red" | "white";
-  sfxFlashEvents?: Array<{ time: number; color: "green" | "red" | "white" }>;
+  impactFlashMode?: "auto" | "green" | "red" | "white" | "police";
+  sfxFlashEvents?: Array<{ time: number; color: "green" | "red" | "white" | "police" }>;
   endingEffect: "none" | "busted" | "wasted" | "tbc" | "skull";
+  skullConfig?: SkullConfig;
   pulseTimes: number[];
   aiEditStyle?: AiEditStyle;
   aiEditDecisions?: AiEditDecision[];
@@ -4414,6 +4873,7 @@ function buildViralFxFilters(opts: {
     impactFlashMode = "auto",
     sfxFlashEvents = [],
     endingEffect,
+    skullConfig,
     pulseTimes: rawPulseTimes,
     aiEditStyle,
     aiEditDecisions = [],
@@ -4423,7 +4883,12 @@ function buildViralFxFilters(opts: {
   const isPhonkSkullStyle = aiEditStyle === "phonk-skull";
   const safeFps = Math.round(clamp(fps || 30, 24, 60));
 
-  const endingFreezeDur = getEndingFreezeDurationSec(endingEffect, clipDur);
+  const endingFreezeDur = getEndingFreezeDurationSec(
+    endingEffect,
+    clipDur,
+    skullConfig?.freezeDurationSec
+  );
+  const skullVariant: SkullVariant = skullConfig?.variant || "classic-phonk";
   const hasEndingFx = endingEffect !== "none" && endingFreezeDur > 0 && clipDur >= 2.2;
   const isSkullEnding = endingEffect === "skull" && hasEndingFx;
   const fxStartSec = hasEndingFx ? Math.max(0.2, clipDur - endingFreezeDur) : clipDur;
@@ -4464,7 +4929,7 @@ function buildViralFxFilters(opts: {
   const glitchWindows: Array<{ s: number; e: number }> = [];
   const blurWindows: Array<{ s: number; e: number }> = [];
   const fadeBlackWindows: Array<{ s: number; e: number }> = [];
-  const decisionFlashEvents: Array<{ start: number; end: number; color: "green" | "red" | "gold" | "white" }> = [];
+  const decisionFlashEvents: Array<{ start: number; end: number; color: "green" | "red" | "gold" | "white" | "police" }> = [];
   const shakeAllowed = !isPhonkSkullStyle || Boolean(impactShake);
 
   for (const { d, s, e } of enabledDecisions) {
@@ -4498,7 +4963,7 @@ function buildViralFxFilters(opts: {
       if (d.flashColor) {
         decisionFlashEvents.push({
           start: s,
-          end: Math.min(e, s + 0.24),
+          end: Math.min(e, s + (d.flashColor === "police" ? 0.48 : 0.24)),
           color: d.flashColor === "auto" ? (isPhonkSkullStyle ? "white" : "gold") : d.flashColor,
         });
       }
@@ -4517,7 +4982,7 @@ function buildViralFxFilters(opts: {
       }
     } else if (d.type === "transition") {
       const tType = d.transitionType || "flash-cut";
-      const tDur = Math.max(0.12, Math.min(e - s, 0.34));
+      const tDur = Math.max(0.12, Math.min(e - s, d.flashColor === "police" ? 0.56 : 0.34));
       const tEnd = s + tDur;
       if (tType === "whip-zoom" && !isPodcastEdit) {
         stageZoomTerms.push(
@@ -4533,6 +4998,8 @@ function buildViralFxFilters(opts: {
               ? "green"
               : d.flashColor === "red"
               ? "red"
+              : d.flashColor === "police"
+              ? "police"
               : d.flashColor === "white" || isPhonkSkullStyle
               ? "white"
               : "gold",
@@ -4740,11 +5207,36 @@ function buildViralFxFilters(opts: {
     }
 
     if (hasEndingFx) {
+      const skullRgbContrast = isSkullEnding
+        ? skullVariant === "manga-contrast"
+          ? 1.65
+          : skullVariant === "crimson-rage"
+          ? 1.42
+          : skullVariant === "gta-police"
+          ? 1.38
+          : 1.34
+        : 1.22;
+      const skullRgbBright = isSkullEnding
+        ? skullVariant === "manga-contrast"
+          ? 0.72
+          : skullVariant === "crimson-rage"
+          ? 0.74
+          : 0.76
+        : 0.82;
+      const skullRgbSat = isSkullEnding
+        ? skullVariant === "manga-contrast"
+          ? 0.05
+          : skullVariant === "crimson-rage"
+          ? 0.32
+          : skullVariant === "gta-police"
+          ? 0.24
+          : 0.16
+        : 0.18;
       filters.push(
         ...buildCssRgbStageFilters({
-          contrast: isSkullEnding ? 1.34 : 1.22,
-          brightness: isSkullEnding ? 0.76 : 0.82,
-          saturate: isSkullEnding ? 0.16 : 0.18,
+          contrast: skullRgbContrast,
+          brightness: skullRgbBright,
+          saturate: skullRgbSat,
           sepia: 0,
           hueRotateDeg: 0,
           enableExpr: `gte(t\\,${fxStartStr})`,
@@ -4761,16 +5253,18 @@ function buildViralFxFilters(opts: {
     filters.push(`unsharp=3:3:${sliderUnsharpLuma.toFixed(2)}:3:3:0.0${sharpEnable}`);
   }
 
-  // Impact, SFX & Auto-Edit Flashes (separating warm-white exposure flashes from colored flashes)
-  const allFlashEvents: Array<{ start: number; end: number; color: "green" | "red" | "gold" | "white" }> = [];
+  // Impact, SFX & Auto-Edit Flashes (separating warm-white exposure flashes from colored & police strobe flashes)
+  const allFlashEvents: Array<{ start: number; end: number; color: "green" | "red" | "gold" | "white" | "police" }> = [];
   const colorFlashCenters: number[] = [];
   const whiteFlashCenters: number[] = [];
 
   if (impactFlash && pulseTimes.length > 0) {
     pulseTimes.forEach((pt, idx) => {
       if (hasEndingFx && pt >= fxStartSec) return;
-      const col: "green" | "red" | "gold" | "white" =
-        impactFlashMode === "white" || isPhonkSkullStyle
+      const col: "green" | "red" | "gold" | "white" | "police" =
+        impactFlashMode === "police"
+          ? "police"
+          : impactFlashMode === "white" || (isPhonkSkullStyle && impactFlashMode === "auto")
           ? "white"
           : impactFlashMode === "green"
           ? "green"
@@ -4779,13 +5273,20 @@ function buildViralFxFilters(opts: {
           : "gold";
       if (col === "white") whiteFlashCenters.push(pt + 0.04);
       else colorFlashCenters.push(pt + 0.04);
-      allFlashEvents.push({ start: pt, end: pt + 0.24, color: col });
+      allFlashEvents.push({
+        start: pt,
+        end: pt + (col === "police" ? 0.42 : 0.24),
+        color: col,
+      });
     });
   }
 
   for (const ev of sfxFlashEvents) {
     const start = Math.max(0, ev.time - 0.02);
-    const end = Math.min(hasEndingFx ? Math.max(0, fxStartSec) : clipDur, ev.time + 0.26);
+    const end = Math.min(
+      hasEndingFx ? Math.max(0, fxStartSec) : clipDur,
+      ev.time + (ev.color === "police" ? 0.48 : 0.26)
+    );
     if (end <= start) continue;
     if (ev.color === "white") whiteFlashCenters.push(ev.time + 0.03);
     else colorFlashCenters.push(ev.time + 0.03);
@@ -4799,11 +5300,18 @@ function buildViralFxFilters(opts: {
     allFlashEvents.push(ev);
   }
 
-  // Crisp entry white exposure flash when skull freeze drops
+  // Crisp entry white exposure flash (or police strobe for GTA Police variant) when skull freeze drops
   if (isSkullEnding) {
-    const entryEnd = Math.min(clipDur, fxStartSec + 0.24);
+    const entryEnd = Math.min(
+      clipDur,
+      fxStartSec + (skullVariant === "gta-police" ? 0.65 : 0.24)
+    );
     whiteFlashCenters.push(fxStartSec + 0.02);
-    allFlashEvents.push({ start: fxStartSec, end: entryEnd, color: "white" });
+    allFlashEvents.push({
+      start: fxStartSec,
+      end: entryEnd,
+      color: skullVariant === "gta-police" ? "police" : "white",
+    });
   }
 
   if (whiteFlashCenters.length > 0) {
@@ -4813,7 +5321,7 @@ function buildViralFxFilters(opts: {
       .join("+");
     const wEnv = `min(1\\,${wTerms})`;
     filters.push(
-      `eq=brightness='0.32*${wEnv}':gamma='1-0.22*${wEnv}':saturation='1-0.08*${wEnv}':eval=frame`
+      `eq=brightness='0.36*${wEnv}':gamma='1+0.24*${wEnv}':saturation='1-0.08*${wEnv}':eval=frame`
     );
   }
 
@@ -4824,29 +5332,42 @@ function buildViralFxFilters(opts: {
       .join("+");
     const flashEnv = `min(1\\,${flashTerms})`;
     filters.push(
-      `eq=gamma='1-0.18*${flashEnv}':saturation='1+0.24*${flashEnv}':eval=frame`
+      `eq=gamma='1+0.16*${flashEnv}':saturation='1+0.24*${flashEnv}':eval=frame`
     );
   }
 
   if (allFlashEvents.length > 0) {
     for (const ev of allFlashEvents.slice(0, 18)) {
+      if (ev.color === "police") {
+        // Alternating red & blue police siren strobe matching ClipPlayer.tsx
+        const stepSec = 0.075;
+        let pIdx = 0;
+        for (let t0 = ev.start; t0 < ev.end - 0.015 && pIdx < 8; t0 += stepSec, pIdx++) {
+          const t1 = Math.min(ev.end, t0 + stepSec);
+          const hex = pIdx % 2 === 0 ? "0xEF4444@0.30" : "0x3B82F6@0.30";
+          filters.push(
+            `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=${hex}:t=fill:enable='between(t,${t0.toFixed(2)},${t1.toFixed(2)})'`
+          );
+        }
+        continue;
+      }
       const mid = Math.min(ev.end, ev.start + 0.09);
       const peakHex =
         ev.color === "white"
-          ? "0xFFF8E1@0.42"
+          ? "0xFFF8E1@0.28"
           : ev.color === "green"
-          ? "0x4ADE80@0.20"
+          ? "0x4ADE80@0.17"
           : ev.color === "red"
-          ? "0xF87171@0.22"
-          : "0xFFD447@0.18";
+          ? "0xF87171@0.18"
+          : "0xFFD447@0.16";
       const tailHex =
         ev.color === "white"
-          ? "0xFFF4D2@0.16"
+          ? "0xFFF4D2@0.11"
           : ev.color === "green"
-          ? "0x22C55E@0.09"
+          ? "0x22C55E@0.07"
           : ev.color === "red"
-          ? "0xEF4444@0.10"
-          : "0xF97316@0.08";
+          ? "0xEF4444@0.08"
+          : "0xF97316@0.06";
       filters.push(
         `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=${peakHex}:t=fill:enable='between(t,${ev.start.toFixed(2)},${mid.toFixed(2)})'`
       );
@@ -4889,14 +5410,20 @@ function buildViralFxFilters(opts: {
 
   if (hasEndingFx) {
     if (isSkullEnding) {
+      const skullTintHex =
+        skullVariant === "crimson-rage"
+          ? "0x7F1D1D@0.26"
+          : skullVariant === "manga-contrast"
+          ? "0x020408@0.38"
+          : "0x05070B@0.32";
       filters.push(
         `vignette=angle=${(Math.PI / 3.2).toFixed(3)}:enable='gte(t,${fxStartStr})'`,
-        `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0x05070B@0.32:t=fill:enable='gte(t,${fxStartStr})'`
+        `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=${skullTintHex}:t=fill:enable='gte(t,${fxStartStr})'`
       );
       if (endingFreezeDur > 0.9) {
-        const fadeStartSec = Math.max(fxStartSec + 0.35, clipDur - 0.85);
+        const fadeStartSec = fxStartSec + Math.max(0.4, endingFreezeDur - 0.85);
         filters.push(
-          `eq=brightness='-0.46*min(1\\,max(0\\,(t-${fadeStartSec.toFixed(2)})/0.85))':eval=frame`
+          `eq=brightness='-0.58*min(1\\,max(0\\,(t-${fadeStartSec.toFixed(2)})/0.85))':eval=frame`
         );
       }
     } else {
@@ -4908,9 +5435,9 @@ function buildViralFxFilters(opts: {
   if (cinematicSmokeBackdrop > 0.05) {
     const bInt = clamp(cinematicSmokeBackdrop, 0.2, 1.0);
     filters.push(
-      `eq=brightness=${(-0.18 * bInt).toFixed(3)}:contrast=${(1 + 0.14 * bInt).toFixed(3)}:saturation=${(1 + 0.08 * bInt).toFixed(3)}`,
+      `eq=brightness=${(-0.24 * bInt).toFixed(3)}:contrast=${(1 + 0.14 * bInt).toFixed(3)}:saturation=${(1 + 0.08 * bInt).toFixed(3)}`,
       `colorbalance=rs=${(0.18 * bInt).toFixed(3)}:gs=${(0.03 * bInt).toFixed(3)}:bs=${(-0.14 * bInt).toFixed(3)}:rm=${(0.09 * bInt).toFixed(3)}:bm=${(-0.08 * bInt).toFixed(3)}`,
-      `vignette=angle=${(Math.PI / (3.1 - 0.7 * bInt)).toFixed(3)}`
+      `vignette=angle=${(Math.PI / (2.9 - 0.65 * bInt)).toFixed(3)}`
     );
   }
 
@@ -4922,6 +5449,9 @@ async function analyzeVideoOffline(
   settings: {
     videoMode?: VideoMode;
     autoEditStyle?: AiEditStyle;
+    skullFraming?: SkullFramingMode;
+    skullVariant?: SkullVariant;
+    censorProfanity?: boolean;
     targetDuration: "auto" | "7-17s" | "short" | "medium" | "long";
     minDuration: number;
     maxDuration?: number;
@@ -5148,7 +5678,11 @@ async function analyzeVideoOffline(
   if (settings.autoEditStyle && clips.length > 0 && settings.autoApplyAiEdits !== false) {
     for (const clip of clips) {
       try {
-        const autoEdited = await runAiAutoEditForClip(project, clip, settings.autoEditStyle);
+        const autoEdited = await runAiAutoEditForClip(project, clip, settings.autoEditStyle, {
+          skullFraming: settings.skullFraming,
+          skullVariant: settings.skullVariant,
+          censorProfanity: settings.censorProfanity,
+        });
         Object.assign(clip, autoEdited.updatedFields);
       } catch {
         // Ignore offline auto-edit fallback error
@@ -5168,6 +5702,9 @@ async function analyzeWithGemini(
   settings: {
     videoMode?: VideoMode;
     autoEditStyle?: AiEditStyle;
+    skullFraming?: SkullFramingMode;
+    skullVariant?: SkullVariant;
+    censorProfanity?: boolean;
     targetDuration: "auto" | "7-17s" | "short" | "medium" | "long";
     minDuration: number;
     maxDuration?: number;
@@ -5216,6 +5753,9 @@ async function analyzeWithGeminiInner(
   settings: {
     videoMode?: VideoMode;
     autoEditStyle?: AiEditStyle;
+    skullFraming?: SkullFramingMode;
+    skullVariant?: SkullVariant;
+    censorProfanity?: boolean;
     targetDuration: "auto" | "7-17s" | "short" | "medium" | "long";
     minDuration: number;
     maxDuration?: number;
@@ -6068,7 +6608,11 @@ Instructions:
         if (!quotaStopped && settings.autoEditStyle) {
           onStage?.(`Building AI Auto-Edit timeline (${settings.autoEditStyle})...`);
           try {
-            const autoEdited = await runAiAutoEditForClip(project, clip, settings.autoEditStyle);
+            const autoEdited = await runAiAutoEditForClip(project, clip, settings.autoEditStyle, {
+              skullFraming: settings.skullFraming,
+              skullVariant: settings.skullVariant,
+              censorProfanity: settings.censorProfanity,
+            });
             Object.assign(clip, autoEdited.updatedFields);
           } catch (err) {
             if (isQuotaError(err)) {
@@ -8047,7 +8591,12 @@ async function extractClipVisualAndAudioSignals(
 async function runAiAutoEditForClip(
   project: ProjectInternal,
   clip: ClipCandidate,
-  style: AiEditStyle
+  style: AiEditStyle,
+  opts?: {
+    skullFraming?: SkullFramingMode;
+    skullVariant?: SkullVariant;
+    censorProfanity?: boolean;
+  }
 ): Promise<{
   updatedFields: Partial<ClipCandidate>;
   summary: string;
@@ -8058,6 +8607,30 @@ async function runAiAutoEditForClip(
   const safeEnd = clamp(Number(clip.endTime) || project.duration, safeStart + 1, project.duration);
   const clipDur = Math.max(1, safeEnd - safeStart);
 
+  const resolvedSkullFraming: SkullFramingMode =
+    opts?.skullFraming || clip.skullFraming || project.analysisSettings?.skullFraming || "auto";
+  const resolvedSkullVariant: SkullVariant =
+    opts?.skullVariant ||
+    clip.skullConfig?.variant ||
+    project.analysisSettings?.skullVariant ||
+    "classic-phonk";
+  const resolvedCensorProfanity: boolean =
+    typeof opts?.censorProfanity === "boolean"
+      ? opts.censorProfanity
+      : typeof clip.censorProfanity === "boolean"
+      ? clip.censorProfanity
+      : project.analysisSettings?.censorProfanity ?? (style === "phonk-skull");
+
+  const resolvedSkullConfig: SkullConfig = {
+    variant: resolvedSkullVariant,
+    position:
+      clip.skullConfig?.position ||
+      (resolvedSkullFraming === "split" ? "split-line" : "center"),
+    scale: clip.skullConfig?.scale ?? 1,
+    freezeDurationSec: clip.skullConfig?.freezeDurationSec ?? 2.6,
+    dropBoost: clip.skullConfig?.dropBoost !== false,
+  };
+
   const buildLocalAutoEditFromSignals = (
     signals: ClipMultimodalSignals,
     reasonTag: string
@@ -8067,19 +8640,27 @@ async function runAiAutoEditForClip(
     const cut = signals.sceneCuts[0];
     const calm = signals.calmWindows[0];
     const isPhonkStyle = style === "phonk-skull";
-    const skullFreezeDur = isPhonkStyle ? getEndingFreezeDurationSec("skull", clipDur) : 0;
+    const skullFreezeDur = isPhonkStyle
+      ? getEndingFreezeDurationSec("skull", clipDur, resolvedSkullConfig.freezeDurationSec)
+      : 0;
     const fxCutoff = isPhonkStyle && skullFreezeDur > 0 ? safeEnd - skullFreezeDur : safeEnd;
+    const localPhonkSplit =
+      isPhonkStyle &&
+      (resolvedSkullFraming === "split" ||
+        (resolvedSkullFraming === "auto" &&
+          (clip.cropMode === "split" || project.videoMode === "streamer")));
+    const localUseSplit = style === "streamer-reaction" || localPhonkSplit;
 
     decisions.push({
       id: `aed_loc_${Date.now().toString(36)}_0`,
-      type: style === "streamer-reaction" ? "split-screen" : "crop",
+      type: localUseSplit ? "split-screen" : "crop",
       startTime: Number(safeStart.toFixed(2)),
       endTime: Number(Math.min(fxCutoff, safeStart + Math.min(3.5, clipDur * 0.35)).toFixed(2)),
-      label: style === "streamer-reaction" ? "Split Frame Setup" : "Speaker Center Frame",
+      label: localUseSplit ? "Split Frame Setup" : "Speaker Center Frame",
       reason: `${reasonTag} framing from clip style`,
       signal: "speech",
       enabled: true,
-      cropMode: style === "streamer-reaction" ? "split" : "fill",
+      cropMode: localUseSplit ? "split" : "fill",
       splitRatio: 0.42,
       targetX: 0.5,
       targetY: 0.42,
@@ -8240,14 +8821,21 @@ async function runAiAutoEditForClip(
         time: dec.startTime,
         volume: dec.sfxId === "boom" ? 0.92 : 0.82,
         reason: dec.label,
-        flashColor: dec.flashColor === "white" ? "white" : "none",
+        flashColor:
+          dec.flashColor === "police"
+            ? "police"
+            : dec.flashColor === "white"
+            ? "white"
+            : "none",
       });
     }
 
     const updatedFields: Partial<ClipCandidate> = {
       aiEditStyle: style,
       aiEditDecisions: decisions,
-      cropMode: style === "streamer-reaction" ? "split" : "fill",
+      cropMode: localUseSplit ? "split" : "fill",
+      splitDivider: localUseSplit ? false : clip.splitDivider,
+      splitRatio: localUseSplit ? clip.splitRatio ?? 0.42 : clip.splitRatio,
       captionStyle:
         style === "streamer-reaction" || isPhonkStyle
           ? "speed-viral"
@@ -8260,7 +8848,7 @@ async function runAiAutoEditForClip(
           : style === "gaming-highlights"
           ? "zoom-slam"
           : "word-pop",
-      captionPosition: isPhonkStyle || style === "streamer-reaction" ? "middle" : "bottom",
+      captionPosition: isPhonkStyle || localUseSplit ? "middle" : "bottom",
       colorGrade:
         style === "streamer-reaction" || isPhonkStyle
           ? "speed-crisp"
@@ -8274,9 +8862,20 @@ async function runAiAutoEditForClip(
       beatPulse: !isPhonkStyle && style !== "viral-podcast",
       impactShake: !isPhonkStyle && style !== "viral-podcast",
       impactFlash: isPhonkStyle ? true : style !== "viral-podcast",
-      impactFlashMode: isPhonkStyle ? "white" : "auto",
+      impactFlashMode: isPhonkStyle
+        ? resolvedSkullVariant === "gta-police"
+          ? "police"
+          : "white"
+        : "auto",
       endingEffect: isPhonkStyle ? "skull" : clip.endingEffect || "none",
       endingEmoji: isPhonkStyle ? "" : clip.endingEmoji || "",
+      ...(isPhonkStyle
+        ? {
+            skullFraming: resolvedSkullFraming,
+            skullConfig: resolvedSkullConfig,
+            censorProfanity: resolvedCensorProfanity,
+          }
+        : {}),
       backgroundMusicEnabled: isPhonkStyle ? true : clip.backgroundMusicEnabled,
       backgroundMusicTrack: isPhonkStyle ? "joyful-chess" : clip.backgroundMusicTrack,
       backgroundMusicVolume: isPhonkStyle ? 0.42 : clip.backgroundMusicVolume,
@@ -8332,14 +8931,18 @@ async function runAiAutoEditForClip(
 
   const styleBlueprint =
     style === "phonk-skull"
-      ? `TARGET STYLE: PHONK SKULL EDIT (deeply modeled on Chess/IShowSpeed Phonk reference edit with "joyful - chess (super slowed)" synced to 1:53):
-- Set base cropMode="fill" with focusX/focusY tracking the main subject/reaction cleanly.
+      ? `TARGET STYLE: PHONK SKULL EDIT (viral GTA/IShowSpeed Phonk Skull style with "joyful - chess (super slowed)" synced to 1:53):
+- FRAMING MODE PREFERENCE: "${resolvedSkullFraming}" (Variant: "${resolvedSkullVariant}").
+  - If keyframes show a streamer facecam + gameplay AND preference is "auto" or "split" (or preference is "split"): set base cropMode="split", splitDivider=false, splitRatio between 0.38 and 0.44, with accurate facecamRegion (top pane) and gameplayRegion (bottom pane). Otherwise if preference is "fill" or no facecam exists, set base cropMode="fill" tracking the main subject.
+  - During the single biggest reaction/comedic turn while in split-screen, optionally emit ONE "punch-in" decision switching cropMode="fill" onto the facecam (targetX=facecam.x, targetY=facecam.y, zoomScale=1.24, impactShake=false) for 1.4-2.2s!
 - Configure captionStyle="speed-viral" (bold white uppercase + glowing neon green/yellow/cyan/red emphasis keywords), captionAnimation="blur-slam", captionPosition="middle", captionSize="md", captionMode="phrase".
 - Configure colorGrade="speed-crisp", sharpness=68, ccBrightness=2, ccContrast=14, ccSaturation=14.
 - CRITICAL MOTION & FLASH RULES: set beatPulse=false, impactShake=false (ZERO camera shake anywhere!), impactFlash=true, endingEffect="skull".
-- Place crisp white exposure "transition" cuts (transitionType="flash-cut", flashColor="white") anchored to real sceneCuts & key comedic turns (no camera shake, impactShake=false).
-- Place 1-2 gentle shake-free "punch-in" zooms (impactShake=false, zoomScale 1.15-1.26, flashColor="white") on the funniest/highest-energy speech spikes, plus "caption-emphasis" on key punchlines and at least one "unchanged" calm hold during dialogue setup.
-- Sync SFX cleanly: "camera-flash" on white flashes, "metal-gear-alert"/"shocked"/"bruh" on punchlines, and "boom" right at the final skull freeze-frame drop (${(safeEnd - getEndingFreezeDurationSec("skull", clipDur)).toFixed(2)}s).`
+- Place crisp white exposure "transition" cuts (transitionType="flash-cut", flashColor="white") anchored to real sceneCuts & key comedic turns (no camera shake).
+- DETECT GTA/POLICE/ARREST/CHASE/TASER CUES ("get on the ground", "40,000 volts", "police", "cops", sirens, chase panic): trigger a "transition" with transitionType="flash-cut", flashColor="police" (alternating red/blue police siren strobe!), attach "metal-gear-alert" or "shocked" SFX, and add a punchy 2-3 word "overlay" callout (e.g. "40,000 VOLTS", "BUSTED").
+- DETECT COMEDIC REGRET / TONE SWITCH-UPS ("i feel bad", "i'm sorry", "give it back", deadpan reversal): emit an "unchanged" calm hold decision so dialogue breathes cleanly, optionally paired with a funny 2-3 word "overlay" ("INSTANT REGRET", "BRO SWITCHED UP") and "bruh" or "awkward-moment" SFX.
+- Place 1-2 shake-free "punch-in" zooms (impactShake=false, zoomScale 1.15-1.26, flashColor="white") on highest-energy screams/punchlines, plus "caption-emphasis" on key punchlines.
+- Sync SFX cleanly: "camera-flash" on white flashes, "metal-gear-alert"/"shocked"/"bruh" on reveals, and "boom" right at the final skull freeze-frame drop (${(safeEnd - getEndingFreezeDurationSec("skull", clipDur, resolvedSkullConfig.freezeDurationSec)).toFixed(2)}s).`
       : style === "streamer-reaction"
       ? `TARGET STYLE: STREAMER REACTION (inspired by IShowSpeed GTA 6 reference viral editing):
 - Inspect keyframes to detect whether BOTH a streamer facecam and gameplay/content exist in the frame.
@@ -8785,7 +9388,8 @@ CRITICAL INSTRUCTIONS:
         d.flashColor === "auto" ||
         d.flashColor === "green" ||
         d.flashColor === "red" ||
-        d.flashColor === "white"
+        d.flashColor === "white" ||
+        d.flashColor === "police"
       ) {
         dec.flashColor = d.flashColor;
       } else if (
@@ -8794,7 +9398,7 @@ CRITICAL INSTRUCTIONS:
         dec.transitionType !== "cut" &&
         dec.transitionType !== "fade-black"
       ) {
-        dec.flashColor = "white";
+        dec.flashColor = resolvedSkullVariant === "gta-police" ? "police" : "white";
       }
       if (style === "phonk-skull") {
         dec.impactShake = false;
@@ -8950,7 +9554,10 @@ CRITICAL INSTRUCTIONS:
       volume: 0.85,
       reason: dec.label,
       flashColor:
-        dec.flashColor === "green" || dec.flashColor === "red" || dec.flashColor === "white"
+        dec.flashColor === "green" ||
+        dec.flashColor === "red" ||
+        dec.flashColor === "white" ||
+        dec.flashColor === "police"
           ? dec.flashColor
           : dec.sfxId === "ding"
           ? "green"
@@ -8964,7 +9571,11 @@ CRITICAL INSTRUCTIONS:
 
   const isPhonkStyle = style === "phonk-skull";
   if (isPhonkStyle && clipDur >= 2.2) {
-    const freezeDur = getEndingFreezeDurationSec("skull", clipDur);
+    const freezeDur = getEndingFreezeDurationSec(
+      "skull",
+      clipDur,
+      resolvedSkullConfig.freezeDurationSec
+    );
     const dropAbsTime = Number(Math.max(safeStart + 0.2, safeEnd - freezeDur).toFixed(2));
     if (!decisionSfxCues.some((prev) => Math.abs(prev.time - dropAbsTime) < 0.85)) {
       decisionSfxCues.push({
@@ -8973,16 +9584,28 @@ CRITICAL INSTRUCTIONS:
         time: dropAbsTime,
         volume: 0.92,
         reason: "Skull freeze-frame drop",
-        flashColor: "white",
+        flashColor: resolvedSkullVariant === "gta-police" ? "police" : "white",
       });
     }
   }
+
+  const phonkResolvedCrop: ClipCandidate["cropMode"] =
+    resolvedSkullFraming === "split"
+      ? "split"
+      : resolvedSkullFraming === "fill"
+      ? "fill"
+      : hasFacecam ||
+        effectiveCropMode === "split" ||
+        clip.cropMode === "split" ||
+        project.videoMode === "streamer"
+      ? "split"
+      : "fill";
 
   const updatedFields: Partial<ClipCandidate> = {
     aiEditStyle: style,
     aiVideoUnderstanding: videoUnderstanding,
     aiEditDecisions: decisions,
-    cropMode: isPhonkStyle ? "fill" : effectiveCropMode,
+    cropMode: isPhonkStyle ? phonkResolvedCrop : effectiveCropMode,
     focusX: Number(
       clamp(
         Number(cfg.focusX ?? videoUnderstanding.speakerRegions?.[0]?.x ?? gameplayRegion.x ?? 0.5),
@@ -8996,7 +9619,7 @@ CRITICAL INSTRUCTIONS:
     splitDivider:
       typeof cfg.splitDivider === "boolean"
         ? cfg.splitDivider
-        : style !== "streamer-reaction",
+        : style !== "streamer-reaction" && !isPhonkStyle,
     splitTopCrop: facecamRegion || clip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
     splitBottomCrop: gameplayRegion || clip.splitBottomCrop || { x: 0.5, y: 0.65, zoom: 1 },
     colorGrade: validGrades.has(String(cfg.colorGrade))
@@ -9050,7 +9673,11 @@ CRITICAL INSTRUCTIONS:
         : typeof cfg.impactFlash === "boolean"
         ? cfg.impactFlash
         : style !== "viral-podcast",
-    impactFlashMode: isPhonkStyle ? "white" : clip.impactFlashMode || "auto",
+    impactFlashMode: isPhonkStyle
+      ? resolvedSkullVariant === "gta-police"
+        ? "police"
+        : "white"
+      : clip.impactFlashMode || "auto",
     captionStyle: validCapStyles.has(String(cfg.captionStyle))
       ? (cfg.captionStyle as ClipCandidate["captionStyle"])
       : style === "streamer-reaction" || isPhonkStyle
@@ -9067,7 +9694,7 @@ CRITICAL INSTRUCTIONS:
       : "word-pop",
     captionPosition: validCapPos.has(String(cfg.captionPosition))
       ? (cfg.captionPosition as ClipCandidate["captionPosition"])
-      : isPhonkStyle || effectiveCropMode === "split"
+      : isPhonkStyle || phonkResolvedCrop === "split" || effectiveCropMode === "split"
       ? "middle"
       : "bottom",
     captionSize: validCapSizes.has(String(cfg.captionSize))
@@ -9106,6 +9733,18 @@ CRITICAL INSTRUCTIONS:
       : typeof cfg.endingEmoji === "string" && cfg.endingEmoji.trim()
       ? cfg.endingEmoji.trim().slice(0, 8)
       : clip.endingEmoji || "",
+    ...(isPhonkStyle
+      ? {
+          skullFraming: resolvedSkullFraming,
+          skullConfig: {
+            ...resolvedSkullConfig,
+            position:
+              clip.skullConfig?.position ||
+              (phonkResolvedCrop === "split" ? "split-line" : "center"),
+          },
+          censorProfanity: resolvedCensorProfanity,
+        }
+      : {}),
     backgroundMusicEnabled: isPhonkStyle ? true : clip.backgroundMusicEnabled,
     backgroundMusicTrack: isPhonkStyle ? "joyful-chess" : clip.backgroundMusicTrack,
     backgroundMusicVolume: isPhonkStyle ? 0.42 : clip.backgroundMusicVolume,
@@ -10368,9 +11007,30 @@ async function startServer() {
     const autoApplyAiEdits = req.body?.autoApplyAiEdits !== false;
     const autoSfx = req.body?.autoSfx !== false;
 
+    const skullFraming: SkullFramingMode | undefined =
+      req.body?.skullFraming === "auto" ||
+      req.body?.skullFraming === "split" ||
+      req.body?.skullFraming === "fill"
+        ? req.body.skullFraming
+        : project.analysisSettings?.skullFraming;
+    const skullVariant: SkullVariant | undefined =
+      req.body?.skullVariant === "classic-phonk" ||
+      req.body?.skullVariant === "gta-police" ||
+      req.body?.skullVariant === "crimson-rage" ||
+      req.body?.skullVariant === "manga-contrast"
+        ? req.body.skullVariant
+        : project.analysisSettings?.skullVariant;
+    const censorProfanity: boolean | undefined =
+      typeof req.body?.censorProfanity === "boolean"
+        ? req.body.censorProfanity
+        : project.analysisSettings?.censorProfanity;
+
     const settings = {
       videoMode,
       autoEditStyle,
+      skullFraming,
+      skullVariant,
+      censorProfanity,
       targetDuration,
       minDuration,
       maxDuration,
@@ -11470,7 +12130,14 @@ Rules:
     };
 
     try {
-      const result = await runAiAutoEditForClip(project, baseClip, style);
+      const result = await runAiAutoEditForClip(project, baseClip, style, {
+        skullFraming: payloadClip.skullFraming,
+        skullVariant: payloadClip.skullConfig?.variant,
+        censorProfanity:
+          typeof payloadClip.censorProfanity === "boolean"
+            ? payloadClip.censorProfanity
+            : existing?.censorProfanity,
+      });
       if (existing) {
         Object.assign(existing, result.updatedFields);
         saveProjects();
@@ -11532,6 +12199,9 @@ Rules:
       impactFlashMode = "auto",
       endingEffect = "none",
       endingEmoji = "",
+      skullFraming,
+      skullConfig,
+      censorProfanity = false,
       pinnedTag = "",
       watermark,
       captionStyle = "hormozi",
@@ -11586,9 +12256,12 @@ Rules:
       beatPulse?: boolean;
       impactShake?: boolean;
       impactFlash?: boolean;
-      impactFlashMode?: "auto" | "green" | "red" | "white";
+      impactFlashMode?: "auto" | "green" | "red" | "white" | "police";
       endingEffect?: "none" | "busted" | "wasted" | "tbc" | "skull";
       endingEmoji?: string;
+      skullFraming?: SkullFramingMode;
+      skullConfig?: SkullConfig;
+      censorProfanity?: boolean;
       pinnedTag?: string;
       watermark?: WatermarkConfig;
       captionStyle?:
@@ -11836,6 +12509,8 @@ Rules:
           splitRatio: cropMode === "split" ? safeSplitRatio : undefined,
           endingEffect,
           endingEmoji,
+          skullConfig,
+          censorProfanity: Boolean(censorProfanity),
           pinnedTag,
           watermark: safeWatermark,
           aiEditDecisions,
@@ -11978,12 +12653,17 @@ Rules:
         typeof import.meta.dirname === "string" ? import.meta.dirname : process.cwd(),
         "public/assets/ending-skull.png"
       );
-      const endingFreezeDurExport = getEndingFreezeDurationSec(endingEffect, clipDur);
+      const endingFreezeDurExport = getEndingFreezeDurationSec(
+        endingEffect,
+        clipDur,
+        skullConfig?.freezeDurationSec
+      );
       const useSkullOverlay =
         endingEffect === "skull" &&
         endingFreezeDurExport > 0 &&
         clipDur >= 2.2 &&
         fs.existsSync(skullAssetPath);
+      void skullFraming;
 
       const musicPlan =
         backgroundMusicEnabled && backgroundMusicTrack && backgroundMusicTrack !== "none"
@@ -12044,21 +12724,22 @@ Rules:
         }
       }
 
-      const sfxFlashEvents: Array<{ time: number; color: "green" | "red" | "white" }> =
+      const sfxFlashEvents: Array<{ time: number; color: "green" | "red" | "white" | "police" }> =
         sfxEnabled && Array.isArray(sfxCues)
           ? sfxCues
               .map((cue) => {
                 if (
                   cue?.flashColor !== "green" &&
                   cue?.flashColor !== "red" &&
-                  cue?.flashColor !== "white"
+                  cue?.flashColor !== "white" &&
+                  cue?.flashColor !== "police"
                 )
                   return null;
                 const relSec = Number(cue.time) - safeStart;
                 if (!Number.isFinite(relSec) || relSec < -0.1 || relSec > clipDur - 0.02) return null;
                 return { time: Math.max(0, relSec), color: cue.flashColor };
               })
-              .filter((x): x is { time: number; color: "green" | "red" | "white" } => Boolean(x))
+              .filter((x): x is { time: number; color: "green" | "red" | "white" | "police" } => Boolean(x))
               .slice(0, 12)
           : [];
 
@@ -12088,11 +12769,13 @@ Rules:
         impactFlashMode:
           impactFlashMode === "green" ||
           impactFlashMode === "red" ||
-          impactFlashMode === "white"
+          impactFlashMode === "white" ||
+          impactFlashMode === "police"
             ? impactFlashMode
             : "auto",
         sfxFlashEvents,
         endingEffect,
+        skullConfig,
         pulseTimes,
         aiEditStyle,
         aiEditDecisions,
@@ -12218,12 +12901,34 @@ Rules:
         const fxStartStr = fxStartSec.toFixed(2);
         const fadeOutPart =
           endingFreezeDurExport > 0.9
-            ? `,fade=t=out:st=${Math.max(fxStartSec + 0.35, clipDur - 0.85).toFixed(2)}:d=1.05:alpha=1`
+            ? `,fade=t=out:st=${(fxStartSec + Math.max(0.4, endingFreezeDurExport - 0.85)).toFixed(2)}:d=1.18:alpha=1`
             : "";
         const minDim = Math.min(outW, outH);
-        const ghostSize = even(clamp(Math.round(minDim * 0.56), 48, Math.round(minDim * 0.85)));
-        const mainSize = even(clamp(Math.round(minDim * 0.32), 32, Math.round(minDim * 0.65)));
-        return `;[${skullInputIdx}:v]fps=${targetExportFps},setpts=PTS-STARTPTS,split=2[sk_g_raw][sk_m_raw];[sk_g_raw]scale=${ghostSize}:${ghostSize},format=rgba,gblur=sigma=1.2,colorchannelmixer=aa=0.18,fade=t=in:st=${fxStartStr}:d=0.12:alpha=1${fadeOutPart}[sk_ghost];[sk_m_raw]scale=${mainSize}:${mainSize},format=rgba,fade=t=in:st=${fxStartStr}:d=0.14:alpha=1${fadeOutPart}[sk_main];[${inLabel}][sk_ghost]overlay=x=(W-w)/2:y=(H-h)/2:enable='gte(t,${fxStartStr})':eof_action=pass[vsk_g];[vsk_g][sk_main]overlay=x=(W-w)/2:y=(H-h)/2:enable='gte(t,${fxStartStr})':eof_action=pass,format=yuv420p[${outLabel}]`;
+        const skScale = clamp(Number(skullConfig?.scale ?? 1), 0.6, 1.6);
+        const ghostSize = even(clamp(Math.round(minDim * 0.56 * skScale), 48, Math.round(minDim * 0.94)));
+        const mainSize = even(clamp(Math.round(minDim * 0.32 * skScale), 32, Math.round(minDim * 0.78)));
+        const haloSize = even(clamp(Math.round(mainSize * 1.18), mainSize + 8, Math.round(minDim * 0.86)));
+        const skPos = skullConfig?.position || "center";
+        const yExpr =
+          skPos === "split-line"
+            ? `(${Math.round(outH * (cropMode === "split" ? safeSplitRatio : 0.44))}-h/2)`
+            : skPos === "top"
+            ? `(H*0.24-h/2)`
+            : skPos === "bottom"
+            ? `(H*0.76-h/2)`
+            : `(H-h)/2`;
+        const crimsonShift =
+          skullConfig?.variant === "crimson-rage"
+            ? ",colorbalance=rs=0.45:gs=-0.22:bs=-0.22"
+            : "";
+        const haloColorShift =
+          skullConfig?.variant === "crimson-rage"
+            ? ",colorbalance=rs=0.75:gs=-0.45:bs=-0.45"
+            : skullConfig?.variant === "gta-police"
+            ? ",colorbalance=rs=-0.25:gs=0.10:bs=0.75"
+            : "";
+        const haloBlur = Math.max(5, Math.round(minDim * 0.008));
+        return `;[${skullInputIdx}:v]fps=${targetExportFps},setpts=PTS-STARTPTS,split=3[sk_g_raw][sk_h_raw][sk_m_raw];[sk_g_raw]scale=${ghostSize}:${ghostSize},format=rgba${crimsonShift},gblur=sigma=1.2,colorchannelmixer=aa=0.20,fade=t=in:st=${fxStartStr}:d=0.12:alpha=1${fadeOutPart}[sk_ghost];[sk_h_raw]scale=${haloSize}:${haloSize},format=rgba${haloColorShift},gblur=sigma=${haloBlur},colorchannelmixer=aa=0.44,fade=t=in:st=${fxStartStr}:d=0.14:alpha=1${fadeOutPart}[sk_halo];[sk_m_raw]scale=${mainSize}:${mainSize},format=rgba${crimsonShift},fade=t=in:st=${fxStartStr}:d=0.14:alpha=1${fadeOutPart}[sk_main];[${inLabel}][sk_ghost]overlay=x=(W-w)/2:y=${yExpr}:enable='gte(t,${fxStartStr})':eof_action=pass[vsk_g];[vsk_g][sk_halo]overlay=x=(W-w)/2:y=${yExpr}:enable='gte(t,${fxStartStr})':eof_action=pass[vsk_h];[vsk_h][sk_main]overlay=x=(W-w)/2:y=${yExpr}:enable='gte(t,${fxStartStr})':eof_action=pass,format=yuv420p[${outLabel}]`;
       };
 
       const hasAnyVideoOverlay = Boolean((wmPath && wmInputIdx >= 0 && safeWatermark) || useHammerOverlay || useSkullOverlay);
@@ -12493,19 +13198,38 @@ Rules:
           );
         } else {
           simpleVfStr = `${trim0},${cropFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}`;
-          if (activeSfxCues.length > 0 || bgMusicSegments.length > 0) {
-            videoFilterGraph = `[0:v]${simpleVfStr}[vout]`;
-          } else {
-            useSimpleVf = true;
-          }
+          useSimpleVf = true;
         }
       }
 
-      if (activeSfxCues.length > 0 || bgMusicSegments.length > 0) {
+      const profanityRanges =
+        censorProfanity && project.hasAudio && Array.isArray(captions)
+          ? findProfanityAudioRanges(captions, safeStart, safeEnd)
+          : [];
+      const needsAudioFilterGraph =
+        activeSfxCues.length > 0 || bgMusicSegments.length > 0 || profanityRanges.length > 0;
+
+      if (useSimpleVf && needsAudioFilterGraph) {
+        videoFilterGraph = `[0:v]${simpleVfStr}[vout]`;
+        useSimpleVf = false;
+      }
+
+      if (needsAudioFilterGraph) {
         const filterParts: string[] = [videoFilterGraph];
+        const censorEnableExpr =
+          profanityRanges.length > 0
+            ? profanityRanges
+                .slice(0, 18)
+                .map((r) => `between(t\\,${r.start.toFixed(2)}\\,${r.end.toFixed(2)})`)
+                .join("+")
+            : "";
+
         if (project.hasAudio) {
+          const duckProfanitySuffix = censorEnableExpr
+            ? `,volume=0:enable='${censorEnableExpr}'`
+            : "";
           filterParts.push(
-            `[0:a]${atrim0},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[basea]`
+            `[0:a]${atrim0},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${duckProfanitySuffix}[basea]`
           );
         } else {
           filterParts.push(
@@ -12514,6 +13238,13 @@ Rules:
         }
 
         const extraAudioLabels: string[] = [];
+        if (censorEnableExpr) {
+          extraAudioLabels.push("[bleep]");
+          filterParts.push(
+            `sine=frequency=1000:sample_rate=44100,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=duration=${clipDur.toFixed(3)},volume='if(${censorEnableExpr}\\,0.22\\,0)':eval=frame[bleep]`
+          );
+        }
+
         activeSfxCues.forEach((sfx, idx) => {
           const inputIdx = sfxInputStart + idx;
           const label = `[sfx${idx}]`;
@@ -12536,8 +13267,30 @@ Rules:
               : "";
           const delayMs = Math.max(0, Math.round(seg.clipOffsetSec * 1000));
           const delayPart = delayMs > 0 ? `,adelay=${delayMs}|${delayMs}` : "";
+          let volPart = `volume=${bgMusicVolumeVal.toFixed(3)}`;
+          if (
+            endingEffect === "skull" &&
+            skullConfig?.dropBoost !== false &&
+            clipDur >= 2.2
+          ) {
+            const fxStartClipSec = Math.max(
+              0.2,
+              clipDur - getEndingFreezeDurationSec("skull", clipDur, skullConfig?.freezeDurationSec)
+            );
+            const dropClipSec = fxStartClipSec - 0.15;
+            const segDropOffset = dropClipSec - seg.clipOffsetSec;
+            const duckVol = (bgMusicVolumeVal * getPhonkDropVolumeMultiplier(0, clipDur, "skull", true, skullConfig?.freezeDurationSec)).toFixed(3);
+            const dropVol = (bgMusicVolumeVal * getPhonkDropVolumeMultiplier(clipDur - 0.05, clipDur, "skull", true, skullConfig?.freezeDurationSec)).toFixed(3);
+            if (segDropOffset <= 0) {
+              volPart = `volume=${dropVol}`;
+            } else if (segDropOffset >= seg.durationSec) {
+              volPart = `volume=${duckVol}`;
+            } else {
+              volPart = `volume='if(lt(t\\,${segDropOffset.toFixed(3)})\\,${duckVol}\\,${dropVol})':eval=frame`;
+            }
+          }
           filterParts.push(
-            `[${inputIdx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=${bgMusicVolumeVal.toFixed(3)}${fadeInPart}${fadeOutPart}${delayPart}[bgm${idx}]`
+            `[${inputIdx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,${volPart}${fadeInPart}${fadeOutPart}${delayPart}[bgm${idx}]`
           );
         });
 
@@ -12877,7 +13630,9 @@ Rules:
   });
 }
 
-startServer().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+if (process.env.KLIPCUT_SKIP_LISTEN !== "1") {
+  startServer().catch((err) => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
+}

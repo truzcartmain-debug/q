@@ -65,6 +65,10 @@ import {
   SfxCue,
   SfxId,
   SfxIntensity,
+  SkullConfig,
+  SkullFramingMode,
+  SkullPosition,
+  SkullVariant,
   SplitRegionConfig,
   SubtitleLanguage,
   VideoMode,
@@ -848,6 +852,167 @@ export function StudioWorkspace({
       'Applied Speed Viral GTA Edit: Top/Bottom split, multi-color Blur Slam captions, Speed HDR + 65% Sharpness, Rage Flash, Shake & Busted ending.'
     );
   };
+
+  const resolvedSkullCfg: Required<SkullConfig> = {
+    variant: activeClip.skullConfig?.variant || 'classic-phonk',
+    position: activeClip.skullConfig?.position || 'center',
+    scale:
+      typeof activeClip.skullConfig?.scale === 'number'
+        ? Math.max(0.6, Math.min(1.6, activeClip.skullConfig.scale))
+        : 1,
+    freezeDurationSec:
+      typeof activeClip.skullConfig?.freezeDurationSec === 'number'
+        ? activeClip.skullConfig.freezeDurationSec
+        : 2.6,
+    dropBoost: activeClip.skullConfig?.dropBoost !== false,
+  };
+
+  const updateSkullConfig = (patch: Partial<SkullConfig>) => {
+    onUpdateClip(activeClip.id, {
+      skullConfig: {
+        ...resolvedSkullCfg,
+        ...patch,
+      },
+    });
+  };
+
+  const renderSkullPackControls = (compact = false) => (
+    <div className="rounded-lg border border-zinc-200 bg-zinc-50/90 p-2.5 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-zinc-900">Skull Style Pack</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => updateSkullConfig({ dropBoost: !resolvedSkullCfg.dropBoost })}
+            className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
+              resolvedSkullCfg.dropBoost
+                ? 'bg-zinc-950 text-white border-zinc-950'
+                : 'bg-white text-zinc-600 border-zinc-300'
+            }`}
+          >
+            {resolvedSkullCfg.dropBoost ? 'Drop Swell ON' : 'Drop Swell OFF'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateClip(activeClip.id, { censorProfanity: !Boolean(activeClip.censorProfanity) })
+            }
+            className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
+              activeClip.censorProfanity
+                ? 'bg-zinc-950 text-white border-zinc-950'
+                : 'bg-white text-zinc-600 border-zinc-300'
+            }`}
+          >
+            {activeClip.censorProfanity ? 'Bleep Censor ON' : 'Bleep Censor OFF'}
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <span className="block text-[10px] font-medium text-zinc-500">Skull Look</span>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
+          {(
+            [
+              { id: 'classic-phonk', label: 'Classic Phonk' },
+              { id: 'gta-police', label: 'GTA Police' },
+              { id: 'crimson-rage', label: 'Crimson Rage' },
+              { id: 'manga-contrast', label: 'Manga Ink' },
+            ] as Array<{ id: SkullVariant; label: string }>
+          ).map((sv) => (
+            <button
+              key={sv.id}
+              type="button"
+              onClick={() => {
+                updateSkullConfig({ variant: sv.id });
+                if (sv.id === 'gta-police') {
+                  onUpdateClip(activeClip.id, {
+                    impactFlash: true,
+                    impactFlashMode: 'police',
+                    skullConfig: { ...resolvedSkullCfg, variant: sv.id },
+                  });
+                }
+              }}
+              className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                resolvedSkullCfg.variant === sv.id
+                  ? 'bg-zinc-950 text-white border-zinc-950'
+                  : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+              }`}
+            >
+              {sv.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!compact && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <span className="block text-[10px] font-medium text-zinc-500">Skull Placement</span>
+            <div className="grid grid-cols-4 gap-1">
+              {(
+                [
+                  { id: 'center', label: 'Center' },
+                  { id: 'split-line', label: 'Split Seam' },
+                  { id: 'top', label: 'Top' },
+                  { id: 'bottom', label: 'Bottom' },
+                ] as Array<{ id: SkullPosition; label: string }>
+              ).map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => updateSkullConfig({ position: sp.id })}
+                  className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                    resolvedSkullCfg.position === sp.id
+                      ? 'bg-zinc-950 text-white border-zinc-950'
+                      : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                  }`}
+                >
+                  {sp.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="block text-[10px] font-medium text-zinc-500">Freeze Duration</span>
+            <div className="grid grid-cols-3 gap-1">
+              {[1.6, 2.6, 3.4].map((dur) => (
+                <button
+                  key={dur}
+                  type="button"
+                  onClick={() => updateSkullConfig({ freezeDurationSec: dur })}
+                  className={`py-1 px-1.5 rounded text-[10px] font-mono font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                    Math.abs(resolvedSkullCfg.freezeDurationSec - dur) < 0.15
+                      ? 'bg-zinc-950 text-white border-zinc-950'
+                      : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                  }`}
+                >
+                  {dur.toFixed(1)}s
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <span className="text-[10px] font-medium text-zinc-500 shrink-0">Skull Size</span>
+        <input
+          type="range"
+          aria-label="Skull overlay size"
+          min={0.6}
+          max={1.6}
+          step={0.05}
+          value={resolvedSkullCfg.scale}
+          onChange={(e) => updateSkullConfig({ scale: Number(e.target.value) })}
+          className="w-full accent-zinc-950 cursor-pointer"
+        />
+        <span className="text-[10px] font-mono text-zinc-800 tabular-nums shrink-0">
+          {resolvedSkullCfg.scale.toFixed(2)}x
+        </span>
+      </div>
+    </div>
+  );
 
   const captionAnimationChoices: Array<{ id: CaptionAnimation; label: string }> = [
     { id: 'ae-ember-type', label: 'AE Crimson-White' },
@@ -1911,7 +2076,7 @@ export function StudioWorkspace({
           </div>
 
           <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
-            {(videoMode === 'streamer'
+            {(videoMode === 'streamer' || activeClip.cropMode === 'split'
               ? (['streamer', 'sfx', 'ai', 'framing', 'captions', 'onscreen'] as const)
               : videoMode === 'gaming-hook'
               ? (['hook', 'framing', 'captions', 'onscreen', 'sfx', 'ai'] as const)
@@ -2289,24 +2454,94 @@ export function StudioWorkspace({
                     </button>
                   ))}
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {cropChoices
-                    .filter((opt) => opt.id !== 'split')
-                    .map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onUpdateClip(activeClip.id, { cropMode: opt.id })}
-                        className={`py-1.5 px-2 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${
-                          activeClip.cropMode === opt.id
-                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {cropChoices.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        if (opt.id === 'split') {
+                          onUpdateClip(activeClip.id, {
+                            cropMode: 'split',
+                            splitSource: activeClip.splitSource || 'self',
+                            splitRatio: activeClip.splitRatio ?? 0.42,
+                            splitDivider: activeClip.splitDivider ?? true,
+                            splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
+                            splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 },
+                          });
+                        } else {
+                          onUpdateClip(activeClip.id, { cropMode: opt.id });
+                        }
+                      }}
+                      className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer border whitespace-nowrap ${
+                        activeClip.cropMode === opt.id
+                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
+
+                {activeClip.cropMode === 'split' && (
+                  <div className="space-y-2.5 pt-2.5 border-t border-zinc-100">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-zinc-800">
+                        Split-Screen Panes
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(activeClip.id, {
+                            splitTopCrop: bottomCrop,
+                            splitBottomCrop: topCrop,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-zinc-400 text-[10px] font-medium text-zinc-900 cursor-pointer"
+                      >
+                        <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                        <span>Swap Panes</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCropModalTarget('top')}
+                        className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <Crop className="w-3 h-3" aria-hidden="true" />
+                        <span>Select Facecam</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCropModalTarget('bottom')}
+                        className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <Columns2 className="w-3 h-3" aria-hidden="true" />
+                        <span>Select Main Area</span>
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-zinc-600 shrink-0">Top Ratio</span>
+                      <input
+                        type="range"
+                        aria-label="Top split pane ratio"
+                        min={0.25}
+                        max={0.65}
+                        step={0.01}
+                        value={splitRatio}
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.id, { splitRatio: Number(e.target.value) })
+                        }
+                        className="w-full accent-zinc-950 cursor-pointer"
+                      />
+                      <span className="text-[10px] font-mono text-zinc-800 tabular-nums shrink-0">
+                        {Math.round(splitRatio * 100)}%
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {activeClip.cropMode !== 'split' && (() => {
                   const vidZoom = Number(activeClip.videoZoom ?? 1);
@@ -3007,13 +3242,14 @@ export function StudioWorkspace({
                 </div>
 
                 {activeClip.impactFlash && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {(
                       [
                         { id: 'auto', label: 'Auto Gold/Red' },
                         { id: 'white', label: 'White Flash' },
                         { id: 'green', label: 'Green Flash' },
                         { id: 'red', label: 'Red Flash' },
+                        { id: 'police', label: 'Police Strobe' },
                       ] as Array<{ id: ImpactFlashMode; label: string }>
                     ).map((fm) => (
                       <button
@@ -3031,6 +3267,8 @@ export function StudioWorkspace({
                               ? 'bg-emerald-600 text-white border-emerald-600'
                               : fm.id === 'red'
                               ? 'bg-red-600 text-white border-red-600'
+                              : fm.id === 'police'
+                              ? 'bg-blue-700 text-white border-blue-700'
                               : 'bg-zinc-950 text-white border-zinc-950'
                             : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
                         }`}
@@ -3111,24 +3349,27 @@ export function StudioWorkspace({
                   </div>
 
                   {activeClip.endingEffect && activeClip.endingEffect !== 'none' && (
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[11px] text-zinc-500 shrink-0">Emoji</span>
-                      <div className="flex items-center gap-1">
-                        {['', '😂', '💀', '🔥', '🤯'].map((em) => (
-                          <button
-                            key={em || 'none'}
-                            type="button"
-                            onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
-                            className={`px-2 py-1 rounded text-xs cursor-pointer border ${
-                              (activeClip.endingEmoji || '') === em
-                                ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
-                                : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
-                            }`}
-                          >
-                            {em || 'None'}
-                          </button>
-                        ))}
+                    <div className="space-y-2 pt-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-zinc-500 shrink-0">Emoji</span>
+                        <div className="flex items-center gap-1">
+                          {['', '😂', '💀', '🔥', '🤯'].map((em) => (
+                            <button
+                              key={em || 'none'}
+                              type="button"
+                              onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
+                              className={`px-2 py-1 rounded text-xs cursor-pointer border ${
+                                (activeClip.endingEmoji || '') === em
+                                  ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
+                                  : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
+                              }`}
+                            >
+                              {em || 'None'}
+                            </button>
+                          ))}
+                        </div>
                       </div>
+                      {activeClip.endingEffect === 'skull' && renderSkullPackControls(true)}
                     </div>
                   )}
                 </div>
@@ -3431,13 +3672,14 @@ export function StudioWorkspace({
 
                           <div className="flex items-center justify-between gap-2 text-[10px]">
                             <span className="text-zinc-500">Screen flash</span>
-                            <div className="grid grid-cols-4 gap-1">
+                            <div className="grid grid-cols-5 gap-1">
                               {(
                                 [
                                   { id: 'none', label: 'None' },
                                   { id: 'white', label: 'White' },
                                   { id: 'green', label: 'Green' },
                                   { id: 'red', label: 'Red' },
+                                  { id: 'police', label: 'Police' },
                                 ] as Array<{ id: FlashColor; label: string }>
                               ).map((fc) => {
                                 const activeFc = cue.flashColor || 'none';
@@ -3446,12 +3688,14 @@ export function StudioWorkspace({
                                     key={fc.id}
                                     type="button"
                                     onClick={() => updateSfxCue(cue.id, { flashColor: fc.id })}
-                                    className={`px-2 py-0.5 rounded font-semibold border cursor-pointer transition-colors ${
+                                    className={`px-1.5 py-0.5 rounded font-semibold border cursor-pointer transition-colors ${
                                       activeFc === fc.id
                                         ? fc.id === 'green'
                                           ? 'bg-emerald-600 text-white border-emerald-600'
                                           : fc.id === 'red'
                                           ? 'bg-red-600 text-white border-red-600'
+                                          : fc.id === 'police'
+                                          ? 'bg-blue-700 text-white border-blue-700'
                                           : 'bg-zinc-950 text-white border-zinc-950'
                                         : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
                                     }`}
@@ -3677,18 +3921,30 @@ export function StudioWorkspace({
                           type="button"
                           onClick={() => {
                             setSelectedAutoEditStyle(styleMeta.id);
-                            if (styleMeta.id === 'phonk-skull' && !activeClip.backgroundMusicEnabled) {
-                              onUpdateClip(activeClip.id, {
-                                backgroundMusicEnabled: true,
-                                backgroundMusicTrack: 'joyful-chess',
-                                backgroundMusicVolume: activeClip.backgroundMusicVolume ?? 0.42,
-                                backgroundMusicStartBoundSec: 46,
-                                backgroundMusicEndSec: 113,
-                                impactFlash: true,
-                                impactFlashMode: 'white',
-                                impactShake: false,
+                            if (styleMeta.id === 'phonk-skull') {
+                              const nextPatch: Partial<ClipCandidate> = {
+                                skullFraming:
+                                  activeClip.skullFraming ||
+                                  (activeClip.cropMode === 'split' ? 'split' : 'auto'),
+                                skullConfig: resolvedSkullCfg,
+                                censorProfanity: activeClip.censorProfanity ?? true,
                                 endingEffect: 'skull',
-                              });
+                                impactFlash: true,
+                                impactFlashMode:
+                                  resolvedSkullCfg.variant === 'gta-police'
+                                    ? 'police'
+                                    : activeClip.impactFlashMode || 'white',
+                                impactShake: false,
+                              };
+                              if (!activeClip.backgroundMusicEnabled) {
+                                nextPatch.backgroundMusicEnabled = true;
+                                nextPatch.backgroundMusicTrack = 'joyful-chess';
+                                nextPatch.backgroundMusicVolume =
+                                  activeClip.backgroundMusicVolume ?? 0.42;
+                                nextPatch.backgroundMusicStartBoundSec = 46;
+                                nextPatch.backgroundMusicEndSec = 113;
+                              }
+                              onUpdateClip(activeClip.id, nextPatch);
                             }
                           }}
                           className={`w-full text-left rounded-lg border p-2.5 transition-colors cursor-pointer ${
@@ -3720,6 +3976,57 @@ export function StudioWorkspace({
                       );
                     })}
                   </div>
+
+                  {(selectedAutoEditStyle === 'phonk-skull' ||
+                    activeClip.aiEditStyle === 'phonk-skull' ||
+                    activeClip.endingEffect === 'skull') && (
+                    <div className="space-y-2">
+                      <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-2">
+                        <span className="block text-[10px] font-medium text-zinc-500">
+                          Skull Edit Framing
+                        </span>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              { id: 'auto', label: 'Auto' },
+                              { id: 'split', label: 'Split Screen' },
+                              { id: 'fill', label: 'Full Screen' },
+                            ] as Array<{ id: SkullFramingMode; label: string }>
+                          ).map((fr) => {
+                            const curFr = activeClip.skullFraming || 'auto';
+                            return (
+                              <button
+                                key={fr.id}
+                                type="button"
+                                onClick={() => {
+                                  const patch: Partial<ClipCandidate> = { skullFraming: fr.id };
+                                  if (fr.id === 'split') {
+                                    patch.cropMode = 'split';
+                                    patch.splitSource = activeClip.splitSource || 'self';
+                                    patch.splitRatio = activeClip.splitRatio ?? 0.42;
+                                    patch.splitDivider = activeClip.splitDivider ?? true;
+                                    patch.splitTopCrop = topCrop;
+                                    patch.splitBottomCrop = bottomCrop;
+                                  } else if (fr.id === 'fill') {
+                                    patch.cropMode = 'fill';
+                                  }
+                                  onUpdateClip(activeClip.id, patch);
+                                }}
+                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                                  curFr === fr.id
+                                    ? 'bg-zinc-950 text-white border-zinc-950'
+                                    : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                                }`}
+                              >
+                                {fr.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      {renderSkullPackControls(false)}
+                    </div>
+                  )}
 
                   {(selectedAutoEditStyle === 'phonk-skull' ||
                     activeClip.aiEditStyle === 'phonk-skull' ||
@@ -4078,40 +4385,34 @@ export function StudioWorkspace({
 
                 <div className="space-y-1.5 pt-2 border-t border-zinc-100">
                   <label className="block text-xs font-semibold text-zinc-900">Reframe Mode</label>
-                  <div
-                    className={`grid gap-1.5 ${
-                      videoMode === 'streamer' ? 'grid-cols-3' : 'grid-cols-2'
-                    }`}
-                  >
-                    {cropChoices
-                      .filter((opt) => videoMode === 'streamer' || opt.id !== 'split')
-                      .map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            if (opt.id === 'split') {
-                              onUpdateClip(activeClip.id, {
-                                cropMode: 'split',
-                                splitSource: activeClip.splitSource || 'self',
-                                splitRatio: activeClip.splitRatio ?? 0.42,
-                                splitDivider: activeClip.splitDivider ?? true,
-                                splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
-                                splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 },
-                              });
-                            } else {
-                              onUpdateClip(activeClip.id, { cropMode: opt.id });
-                            }
-                          }}
-                          className={`py-1.5 px-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
-                            activeClip.cropMode === opt.id
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {cropChoices.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          if (opt.id === 'split') {
+                            onUpdateClip(activeClip.id, {
+                              cropMode: 'split',
+                              splitSource: activeClip.splitSource || 'self',
+                              splitRatio: activeClip.splitRatio ?? 0.42,
+                              splitDivider: activeClip.splitDivider ?? true,
+                              splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
+                              splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 },
+                            });
+                          } else {
+                            onUpdateClip(activeClip.id, { cropMode: opt.id });
+                          }
+                        }}
+                        className={`py-1.5 px-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                          activeClip.cropMode === opt.id
+                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -5150,13 +5451,14 @@ export function StudioWorkspace({
                   </div>
 
                   {activeClip.impactFlash && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       {(
                         [
                           { id: 'auto', label: 'Auto Gold/Red' },
                           { id: 'white', label: 'White Flash' },
                           { id: 'green', label: 'Green Flash' },
                           { id: 'red', label: 'Red Flash' },
+                          { id: 'police', label: 'Police Strobe' },
                         ] as Array<{ id: ImpactFlashMode; label: string }>
                       ).map((fm) => (
                         <button
@@ -5174,6 +5476,8 @@ export function StudioWorkspace({
                                 ? 'bg-emerald-600 text-white border-emerald-600'
                                 : fm.id === 'red'
                                 ? 'bg-red-600 text-white border-red-600'
+                                : fm.id === 'police'
+                                ? 'bg-blue-700 text-white border-blue-700'
                                 : 'bg-zinc-950 text-white border-zinc-950'
                               : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
                           }`}
@@ -5246,27 +5550,30 @@ export function StudioWorkspace({
                   </div>
 
                   {(activeClip.endingEffect && activeClip.endingEffect !== 'none') && (
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[11px] text-zinc-600 shrink-0">Stamp Emoji</span>
-                      <div className="flex items-center gap-1">
-                        {['', '😂', '💀', '🔥', '🤯'].map((em) => {
-                          const selected = (activeClip.endingEmoji || '') === em;
-                          return (
-                            <button
-                              key={em || 'none'}
-                              type="button"
-                              onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
-                              className={`px-2 py-1 rounded text-xs cursor-pointer border ${
-                                selected
-                                  ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
-                                  : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
-                              }`}
-                            >
-                              {em || 'None'}
-                            </button>
-                          );
-                        })}
+                    <div className="space-y-2 pt-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-zinc-600 shrink-0">Stamp Emoji</span>
+                        <div className="flex items-center gap-1">
+                          {['', '😂', '💀', '🔥', '🤯'].map((em) => {
+                            const selected = (activeClip.endingEmoji || '') === em;
+                            return (
+                              <button
+                                key={em || 'none'}
+                                type="button"
+                                onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
+                                className={`px-2 py-1 rounded text-xs cursor-pointer border ${
+                                  selected
+                                    ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
+                                    : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                                }`}
+                              >
+                                {em || 'None'}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
+                      {activeClip.endingEffect === 'skull' && renderSkullPackControls(false)}
                     </div>
                   )}
                 </div>

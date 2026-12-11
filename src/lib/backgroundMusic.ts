@@ -154,12 +154,39 @@ export function formatMusicClock(sec: number): string {
 
 export function getEndingFreezeDurationSec(
   endingEffect: EndingEffect | string | undefined,
-  clipDur: number
+  clipDur: number,
+  customFreezeSec?: number
 ): number {
   if (!endingEffect || endingEffect === 'none' || clipDur < 2.2) return 0;
   if (endingEffect === 'skull') {
+    if (typeof customFreezeSec === 'number' && customFreezeSec > 0.2) {
+      return Number(Math.min(clipDur * 0.5, Math.max(0.8, customFreezeSec)).toFixed(2));
+    }
     if (clipDur >= 4.0) return 2.6;
     return Number(Math.min(1.8, Math.max(0.8, clipDur * 0.42)).toFixed(2));
   }
   return 1.8;
+}
+
+/**
+ * Computes background music volume multiplier so dialogue stays crisp before the drop
+ * and the Phonk bass drop swells on the Skull freeze-frame hit.
+ */
+export function getPhonkDropVolumeMultiplier(
+  relSec: number,
+  clipDurationSec: number,
+  endingEffect: EndingEffect | string | undefined,
+  dropBoost = true,
+  customFreezeSec?: number
+): number {
+  if (!dropBoost || endingEffect !== 'skull' || clipDurationSec < 2.2) return 1;
+  const freezeDur = getEndingFreezeDurationSec(endingEffect, clipDurationSec, customFreezeSec);
+  if (freezeDur <= 0) return 1;
+  const freezeStart = Math.max(0.2, clipDurationSec - freezeDur);
+  if (relSec < freezeStart - 0.15) return 0.82;
+  if (relSec < freezeStart) {
+    const t = (relSec - (freezeStart - 0.15)) / 0.15;
+    return 0.82 + t * (1.38 - 0.82);
+  }
+  return 1.38;
 }
