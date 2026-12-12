@@ -58,6 +58,7 @@ import {
   hexToRgbTuple,
   resolveSkullConfig,
 } from '../lib/skullEnding';
+import { resolveColorCorrectionMath } from '../lib/colorCorrection';
 import { applyMaxWordsToCaptionBeats } from '../lib/captionPhrase';
 
 interface ClipPlayerProps {
@@ -2425,39 +2426,25 @@ export function ClipPlayer({
   const policeStrobePhaseIsBlue = Math.floor(relCurrent * 14) % 2 === 1;
   const baseVideoZoom = Math.max(0.5, Math.min(3.0, Number(clip.videoZoom ?? 1) || 1));
 
-  const sharpVal = Math.max(0, Math.min(100, Number(clip.sharpness ?? 0)));
-
-  const ccB = 1 + (Number(clip.ccBrightness ?? 0) / 100);
-  const ccC = 1 + (Number(clip.ccContrast ?? 0) / 100);
-  const ccS = Math.max(0, 1 + (Number(clip.ccSaturation ?? 0) / 100));
-  const hasCcSliders =
-    Boolean(clip.ccBrightness) || Boolean(clip.ccContrast) || Boolean(clip.ccSaturation);
-
-  const presetFilterCss =
-    clip.colorGrade === 'speed-crisp'
-      ? 'contrast(1.2) saturate(1.32) brightness(1.02)'
-      : clip.colorGrade === 'viral-hdr'
-      ? 'contrast(1.1) saturate(1.35) brightness(1.02)'
-      : clip.colorGrade === 'crisp-punch'
-      ? 'contrast(1.18) saturate(1.24) brightness(1.01)'
-      : clip.colorGrade === 'cinematic'
-      ? 'contrast(1.14) saturate(0.88) brightness(0.98)'
-      : clip.colorGrade === 'warm-glow'
-      ? 'contrast(1.08) saturate(1.22) brightness(1.02) sepia(0.14)'
-      : clip.colorGrade === 'cool-neon'
-      ? 'contrast(1.15) saturate(1.28) hue-rotate(-8deg)'
-      : clip.colorGrade === 'high-contrast'
-      ? 'contrast(1.28) saturate(0.58) brightness(0.98)'
-      : '';
-
-  const ccAdjustCss = hasCcSliders
-    ? `brightness(${ccB.toFixed(2)}) contrast(${ccC.toFixed(2)}) saturate(${ccS.toFixed(2)})`
-    : '';
-  // Use GPU-native contrast/clarity preview instead of SVG url() filter which blacks out hardware <video> in iframes; true FFmpeg unsharp runs on MP4 export.
-  const sharpFilterCss =
-    sharpVal > 0
-      ? `contrast(${(1 + (sharpVal / 100) * 0.12).toFixed(2)}) saturate(${(1 + (sharpVal / 100) * 0.08).toFixed(2)})`
-      : '';
+  const ccMath = useMemo(
+    () =>
+      resolveColorCorrectionMath({
+        colorGrade: clip.colorGrade,
+        sharpness: clip.sharpness,
+        sharpnessEdge: clip.sharpnessEdge,
+        ccBrightness: clip.ccBrightness,
+        ccContrast: clip.ccContrast,
+        ccSaturation: clip.ccSaturation,
+      }),
+    [
+      clip.colorGrade,
+      clip.sharpness,
+      clip.sharpnessEdge,
+      clip.ccBrightness,
+      clip.ccContrast,
+      clip.ccSaturation,
+    ]
+  );
   const hasFlashNow =
     !autoEditFrame.unchangedHold &&
     (Boolean(activeCueFlash) ||
@@ -2485,7 +2472,7 @@ export function ClipPlayer({
       ? `blur(${autoEditFrame.transitionBlurPx.toFixed(1)}px)`
       : '';
   const combinedNormalFilter =
-    [presetFilterCss, ccAdjustCss, sharpFilterCss, impactFlashCss, transitionBlurCss]
+    [ccMath.previewFilterCss, impactFlashCss, transitionBlurCss]
       .filter(Boolean)
       .join(' ') || 'none';
 

@@ -74,6 +74,15 @@ import {
   mergeImportedPresets,
   parseImportedPresets,
 } from "./src/lib/presets.ts";
+import {
+  resolveColorCorrectionMath,
+  VALID_COLOR_GRADE_IDS,
+} from "./src/lib/colorCorrection.ts";
+import {
+  findReusableUploadedProject,
+  formatContentSignature,
+  getSignatureSliceRanges,
+} from "./src/lib/videoReuse.ts";
 import type {
   AiEditDecision,
   AiEditStyle,
@@ -83,6 +92,7 @@ import type {
   AutoEditEventType,
   AutoEditTransitionType,
   CinematicGlowConfig,
+  ColorGrade,
   CustomSkullAsset,
   GamingHookBannerConfig,
   NeonOutlineConfig,
@@ -264,7 +274,7 @@ async function ensureFfmpegBinary(): Promise<void> {
 }
 
 const PORT = Number(process.env.PORT) || 3000;
-const WORK_ROOT = "/tmp/klipcut";
+const WORK_ROOT = process.env.KLIPCUT_DATA_DIR?.trim() || "/tmp/klipcut";
 const UPLOAD_DIR = path.join(WORK_ROOT, "uploads");
 const WORK_DIR = path.join(WORK_ROOT, "work");
 const EXPORT_DIR = path.join(WORK_ROOT, "exports");
@@ -276,10 +286,54 @@ const USER_DATA_DB_PATH = path.join(WORK_ROOT, "user_data.json");
 const AI_SETTINGS_DB_PATH = path.join(WORK_ROOT, "ai_settings.json");
 const SESSION_COOKIE_NAME = "klipcut_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
 
 for (const dir of [WORK_ROOT, UPLOAD_DIR, WORK_DIR, EXPORT_DIR]) {
   fs.mkdirSync(dir, { recursive: true });
+}
+
+function resolveSessionSecret(): string {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
+    return process.env.SESSION_SECRET.trim();
+  }
+  const secretFile = path.join(WORK_ROOT, ".session_secret");
+  try {
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, "utf-8").trim();
+      if (existing.length >= 32) return existing;
+    }
+    const fresh = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(secretFile, fresh, { mode: 0o600 });
+    return fresh;
+  } catch {
+    return crypto.randomBytes(32).toString("hex");
+  }
+}
+
+const SESSION_SECRET = resolveSessionSecret();
+
+async function computeServerFileSignature(filePath: string): Promise<string> {
+  try {
+    const stat = await fs.promises.stat(filePath);
+    if (!stat.isFile() || stat.size <= 0) return "";
+    const ranges = getSignatureSliceRanges(stat.size);
+    const hash = crypto.createHash("sha256");
+    hash.update(`sigv1:${stat.size}:`);
+    const fh = await fs.promises.open(filePath, "r");
+    try {
+      for (const range of ranges) {
+        const buf = Buffer.alloc(range.length);
+        const { bytesRead } = await fh.read(buf, 0, range.length, range.offset);
+        if (bytesRead > 0) {
+          hash.update(buf.subarray(0, bytesRead));
+        }
+      }
+    } finally {
+      await fh.close().catch(() => undefined);
+    }
+    return formatContentSignature(stat.size, hash.digest("hex"));
+  } catch {
+    return "";
+  }
 }
 
 interface CaptionWord {
@@ -352,8 +406,9 @@ interface ClipCandidate {
   splitDivider?: boolean;
   splitTopCrop?: SplitRegionConfig;
   splitBottomCrop?: SplitRegionConfig;
-  colorGrade?: "none" | "speed-crisp" | "viral-hdr" | "crisp-punch" | "cinematic" | "warm-glow" | "cool-neon" | "high-contrast";
+  colorGrade?: ColorGrade;
   sharpness?: number;
+  sharpnessEdge?: number;
   ccBrightness?: number;
   ccContrast?: number;
   ccSaturation?: number;
@@ -606,6 +661,8 @@ interface ProjectInternal {
   filePath: string;
   mimeType: string;
   sizeBytes: number;
+  contentSignature?: string;
+  sharedSourceProjectId?: string;
   duration: number;
   width: number;
   height: number;
@@ -5066,8 +5123,9 @@ export function buildViralFxFilters(opts: {
   clipDur: number;
   clipStart?: number;
   cropMode?: "fill" | "fit" | "split";
-  colorGrade: "none" | "speed-crisp" | "viral-hdr" | "crisp-punch" | "cinematic" | "warm-glow" | "cool-neon" | "high-contrast";
+  colorGrade: ColorGrade;
   sharpness?: number;
+  sharpnessEdge?: number;
   ccBrightness?: number;
   ccContrast?: number;
   ccSaturation?: number;
@@ -5094,6 +5152,7 @@ export function buildViralFxFilters(opts: {
     cropMode = "fill",
     colorGrade,
     sharpness = 0,
+    sharpnessEdge = 0,
     ccBrightness = 0,
     ccContrast = 0,
     ccSaturation = 0,
@@ -5365,74 +5424,26 @@ export function buildViralFxFilters(opts: {
   // Note: For Skull ending, both original split-screen video panels keep playing smoothly underneath (no freeze frame).
 
   // Compute exact CSS-matching color grade + slider adjustments matching ClipPlayer.tsx
-  let presetC = 1;
-  let presetS = 1;
-  let presetB = 1;
-  let presetSepia = 0;
-  let presetHue = 0;
-  if (colorGrade === "speed-crisp") {
-    presetC = 1.2;
-    presetS = 1.32;
-    presetB = 1.02;
-  } else if (colorGrade === "viral-hdr") {
-    presetC = 1.1;
-    presetS = 1.35;
-    presetB = 1.02;
-  } else if (colorGrade === "crisp-punch") {
-    presetC = 1.18;
-    presetS = 1.24;
-    presetB = 1.01;
-  } else if (colorGrade === "cinematic") {
-    presetC = 1.14;
-    presetS = 0.88;
-    presetB = 0.98;
-  } else if (colorGrade === "warm-glow") {
-    presetC = 1.08;
-    presetS = 1.22;
-    presetB = 1.02;
-    presetSepia = 0.14;
-  } else if (colorGrade === "cool-neon") {
-    presetC = 1.15;
-    presetS = 1.28;
-    presetHue = -8;
-  } else if (colorGrade === "high-contrast") {
-    presetC = 1.28;
-    presetS = 0.58;
-    presetB = 0.98;
-  }
+  const ccMath = resolveColorCorrectionMath({
+    colorGrade,
+    sharpness,
+    sharpnessEdge,
+    ccBrightness,
+    ccContrast,
+    ccSaturation,
+  });
 
-  const safeBright = clamp(Number(ccBrightness) || 0, -40, 40);
-  const safeContrast = clamp(Number(ccContrast) || 0, -40, 40);
-  const safeSat = clamp(Number(ccSaturation) || 0, -60, 60);
-  const ccB = 1 + safeBright / 100;
-  const ccC = 1 + safeContrast / 100;
-  const ccS = Math.max(0, 1 + safeSat / 100);
-
-  const safeSharp = clamp(Number(sharpness) || 0, 0, 100);
-  const sharpC = safeSharp > 0 ? 1 + (safeSharp / 100) * 0.12 : 1;
-  const sharpS = safeSharp > 0 ? 1 + (safeSharp / 100) * 0.08 : 1;
-
-  const hasNormalRgbColor =
-    colorGrade !== "none" ||
-    safeBright !== 0 ||
-    safeContrast !== 0 ||
-    safeSat !== 0 ||
-    safeSharp > 0;
-
-  if (hasNormalRgbColor || hasEndingFx) {
+  if (ccMath.hasRgbStage || hasEndingFx) {
     filters.push("scale=in_color_matrix=auto:in_range=auto:flags=bicubic,format=rgb24");
 
-    if (hasNormalRgbColor) {
-      const combinedContrast = presetC * ccC * sharpC;
-      const combinedBrightness = presetB * ccB;
-      const combinedSaturate = presetS * ccS * sharpS;
+    if (ccMath.hasRgbStage) {
       filters.push(
         ...buildCssRgbStageFilters({
-          contrast: combinedContrast,
-          brightness: combinedBrightness,
-          saturate: combinedSaturate,
-          sepia: presetSepia,
-          hueRotateDeg: presetHue,
+          contrast: ccMath.combinedContrast,
+          brightness: ccMath.combinedBrightness,
+          saturate: ccMath.combinedSaturate,
+          sepia: ccMath.sepia,
+          hueRotateDeg: ccMath.hueRotateDeg,
           enableExpr: normalEnableExpr,
         })
       );
@@ -5479,10 +5490,15 @@ export function buildViralFxFilters(opts: {
     filters.push("scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,format=yuv420p");
   }
 
-  if (safeSharp > 0) {
-    const sliderUnsharpLuma = Math.min(0.85, (safeSharp / 100) * 0.75);
-    const sharpEnable = normalEnableExpr ? `:enable='${normalEnableExpr}'` : "";
-    filters.push(`unsharp=3:3:${sliderUnsharpLuma.toFixed(2)}:3:3:0.0${sharpEnable}`);
+  const sharpEnable = normalEnableExpr ? `:enable='${normalEnableExpr}'` : "";
+  if (ccMath.unsharpLuma3x3 > 0) {
+    filters.push(`unsharp=3:3:${ccMath.unsharpLuma3x3.toFixed(2)}:3:3:0.0${sharpEnable}`);
+  }
+  if (ccMath.edgeUnsharpLuma5x5 > 0) {
+    filters.push(`unsharp=5:5:${ccMath.edgeUnsharpLuma5x5.toFixed(2)}:5:5:0.0${sharpEnable}`);
+  }
+  if (ccMath.casStrength > 0) {
+    filters.push(`cas=strength=${ccMath.casStrength.toFixed(2)}${sharpEnable}`);
   }
 
   // Impact, SFX & Auto-Edit Flashes (separating warm-white exposure flashes from colored & police strobe flashes)
@@ -9778,16 +9794,7 @@ CRITICAL INSTRUCTIONS:
   // Build validated ClipCandidate config patch (reusing existing controls!)
   const cfg = parsed.config || {};
   const validCrops = new Set(["fill", "fit", "split"]);
-  const validGrades = new Set([
-    "none",
-    "speed-crisp",
-    "viral-hdr",
-    "crisp-punch",
-    "cinematic",
-    "warm-glow",
-    "cool-neon",
-    "high-contrast",
-  ]);
+  const validGrades = VALID_COLOR_GRADE_IDS;
   const validCapStyles = new Set([
     "hormozi",
     "speed-viral",
@@ -9988,8 +9995,8 @@ CRITICAL INSTRUCTIONS:
         : style !== "streamer-reaction" && !isPhonkStyle,
     splitTopCrop: facecamRegion || clip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
     splitBottomCrop: gameplayRegion || clip.splitBottomCrop || { x: 0.5, y: 0.65, zoom: 1 },
-    colorGrade: validGrades.has(String(cfg.colorGrade))
-      ? (cfg.colorGrade as ClipCandidate["colorGrade"])
+    colorGrade: validGrades.has(String(cfg.colorGrade) as ColorGrade)
+      ? (cfg.colorGrade as ColorGrade)
       : style === "streamer-reaction" || isPhonkStyle
       ? "speed-crisp"
       : style === "gaming-highlights"
@@ -10506,7 +10513,12 @@ async function startServer() {
   app.get("/api/videos", (req, res) => {
     const { user } = resolveRequestAuth(req);
     const list = Array.from(projects.values())
-      .filter((p) => !p.userId || (user && p.userId === user.id))
+      .filter(
+        (p) =>
+          (!p.userId || (user && p.userId === user.id)) &&
+          Boolean(p.filePath) &&
+          fs.existsSync(p.filePath)
+      )
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .map(toPublicProject);
     res.json({ projects: list });
@@ -10762,6 +10774,11 @@ async function startServer() {
     const mimeType = String(req.body?.mimeType || "video/mp4");
     const sizeBytes = Number(req.body?.sizeBytes) || 0;
     const allowAudio = Boolean(req.body?.allowAudio);
+    const skipReuse = Boolean(req.body?.skipReuse);
+    const contentSignature =
+      typeof req.body?.contentSignature === "string"
+        ? req.body.contentSignature.trim().slice(0, 96)
+        : "";
     const requestedChunkSize = Number(req.body?.chunkSize) || 3 * 1024 * 1024;
     const chunkSize = clamp(Math.round(requestedChunkSize), 256 * 1024, 8 * 1024 * 1024);
 
@@ -10783,6 +10800,59 @@ async function startServer() {
           : "Please upload a valid video file (MP4, MOV, WebM, MKV).",
       });
       return;
+    }
+
+    if (!skipReuse) {
+      const { user } = resolveRequestAuth(req);
+      const accessibleProjects = Array.from(projects.values()).filter(
+        (p) =>
+          (!p.userId || (user && p.userId === user.id)) &&
+          Boolean(p.filePath) &&
+          fs.existsSync(p.filePath)
+      );
+      if (contentSignature) {
+        let backfilled = false;
+        for (const p of accessibleProjects) {
+          if (!p.contentSignature && p.sizeBytes === sizeBytes) {
+            const sig = await computeServerFileSignature(p.filePath);
+            if (sig) {
+              p.contentSignature = sig;
+              backfilled = true;
+            }
+          }
+        }
+        if (backfilled) saveProjects();
+      }
+      const existing = findReusableUploadedProject(accessibleProjects, {
+        filename: originalName,
+        sizeBytes,
+        contentSignature,
+        requireVideo: !allowAudio,
+      });
+      if (existing) {
+        if (!existing.contentSignature && contentSignature) {
+          existing.contentSignature = contentSignature;
+          saveProjects();
+        }
+        if (existing.hasVideo !== false) {
+          const thumb0 = path.join(WORK_DIR, existing.id, "thumb_0.jpg");
+          if (!fs.existsSync(thumb0) && !filmstripPromises.has(existing.id)) {
+            const bgStrip = generateFilmstrip(
+              existing.filePath,
+              path.join(WORK_DIR, existing.id),
+              existing.duration,
+              existing.thumbnailCount || 8
+            )
+              .catch(() => undefined)
+              .finally(() => {
+                filmstripPromises.delete(existing.id);
+              });
+            filmstripPromises.set(existing.id, bgStrip);
+          }
+        }
+        res.json({ reused: true, project: toPublicProject(existing) });
+        return;
+      }
     }
 
     const uploadId = `upl_${crypto.randomBytes(6).toString("hex")}`;
@@ -10913,6 +10983,7 @@ async function startServer() {
 
       const { user: uploadUser } = resolveRequestAuth(req);
       const inferredMime = inferVideoMimeType(pending.filePath, pending.mimeType);
+      const contentSignature = await computeServerFileSignature(pending.filePath);
       const project: ProjectInternal = {
         id,
         userId: uploadUser?.id,
@@ -10921,6 +10992,7 @@ async function startServer() {
         filePath: pending.filePath,
         mimeType: inferredMime,
         sizeBytes: stat.size,
+        contentSignature: contentSignature || undefined,
         duration: Number(meta.duration.toFixed(2)),
         width: meta.width,
         height: meta.height,
@@ -10982,6 +11054,7 @@ async function startServer() {
       const videoMode: VideoMode = normalizeVideoMode(req.body?.videoMode);
       const { user: uploadUser } = resolveRequestAuth(req);
       const inferredMime = inferVideoMimeType(req.file.path, req.file.mimetype);
+      const contentSignature = await computeServerFileSignature(req.file.path);
 
       const project: ProjectInternal = {
         id,
@@ -10991,6 +11064,7 @@ async function startServer() {
         filePath: req.file.path,
         mimeType: inferredMime,
         sizeBytes: stat.size,
+        contentSignature: contentSignature || undefined,
         duration: Number(meta.duration.toFixed(2)),
         width: meta.width,
         height: meta.height,
@@ -11779,6 +11853,106 @@ async function startServer() {
     res.json({ project: toPublicProject(project) });
   });
 
+  // Create a fresh Studio project referencing an already-uploaded source file (0 bytes re-uploaded)
+  app.post("/api/videos/:id/reuse", async (req, res) => {
+    const source = projects.get(req.params.id);
+    if (!source || !source.filePath || !fs.existsSync(source.filePath)) {
+      res.status(404).json({ error: "Uploaded video file not found on server." });
+      return;
+    }
+
+    const { user } = resolveRequestAuth(req);
+    const id = `vid_${crypto.randomBytes(5).toString("hex")}`;
+    const videoMode: VideoMode = normalizeVideoMode(
+      req.body?.videoMode,
+      source.videoMode || "standard"
+    );
+    const rawAutoEditStyle = req.body?.autoEditStyle;
+    const autoEditStyle: AiEditStyle | undefined =
+      rawAutoEditStyle === "streamer-reaction" ||
+      rawAutoEditStyle === "viral-podcast" ||
+      rawAutoEditStyle === "gaming-highlights" ||
+      rawAutoEditStyle === "phonk-skull"
+        ? rawAutoEditStyle
+        : undefined;
+
+    const srcWorkDir = path.join(WORK_DIR, source.id);
+    const dstWorkDir = path.join(WORK_DIR, id);
+    try {
+      fs.mkdirSync(dstWorkDir, { recursive: true });
+      if (fs.existsSync(srcWorkDir)) {
+        for (const entry of fs.readdirSync(srcWorkDir)) {
+          if (/^thumb_\d+\.jpg$/i.test(entry) || entry === "preview_proxy.mp4") {
+            const fromPath = path.join(srcWorkDir, entry);
+            const toPath = path.join(dstWorkDir, entry);
+            if (!fs.existsSync(toPath)) {
+              try {
+                fs.linkSync(fromPath, toPath);
+              } catch {
+                fs.copyFileSync(fromPath, toPath);
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Fallback gracefully if work dir copy fails
+    }
+
+    const contentSignature =
+      source.contentSignature || (await computeServerFileSignature(source.filePath));
+    if (contentSignature && !source.contentSignature) {
+      source.contentSignature = contentSignature;
+    }
+
+    const cloned: ProjectInternal = {
+      id,
+      userId: user?.id ?? source.userId,
+      videoMode,
+      autoEditStyle,
+      originalName: source.originalName,
+      filePath: source.filePath,
+      mimeType: source.mimeType,
+      sizeBytes: source.sizeBytes,
+      contentSignature: contentSignature || undefined,
+      sharedSourceProjectId: source.sharedSourceProjectId || source.id,
+      duration: source.duration,
+      width: source.width,
+      height: source.height,
+      fps: source.fps,
+      hasVideo: source.hasVideo,
+      hasAudio: source.hasAudio,
+      createdAt: new Date().toISOString(),
+      sourceUrl: `/api/videos/${id}/source`,
+      thumbnailCount: source.thumbnailCount,
+      summary: source.summary,
+      clips: [],
+      transcript: Array.isArray(source.transcript)
+        ? source.transcript.map((t) => ({ ...t }))
+        : [],
+    };
+
+    projects.set(id, cloned);
+    saveProjects();
+    if (cloned.hasVideo !== false) {
+      const thumb0 = path.join(dstWorkDir, "thumb_0.jpg");
+      if (!fs.existsSync(thumb0) && !filmstripPromises.has(id)) {
+        const bgStrip = generateFilmstrip(
+          cloned.filePath,
+          dstWorkDir,
+          cloned.duration,
+          cloned.thumbnailCount || 8
+        )
+          .catch(() => undefined)
+          .finally(() => {
+            filmstripPromises.delete(id);
+          });
+        filmstripPromises.set(id, bgStrip);
+      }
+    }
+    res.json({ project: toPublicProject(cloned) });
+  });
+
   app.post("/api/videos/:id/clips/:clipId/regenerate-all-ai", async (req, res) => {
     const project = projects.get(req.params.id);
     if (!project || !fs.existsSync(project.filePath)) {
@@ -12448,7 +12622,7 @@ Rules:
       const validSizes = ["sm", "md", "lg"] as const;
       const validRatios = ["9:16", "1:1", "16:9"] as const;
       const validCrops = ["fill", "fit", "split"] as const;
-      const validGrades = ["none", "speed-crisp", "viral-hdr", "crisp-punch", "cinematic", "warm-glow", "cool-neon", "high-contrast"] as const;
+      const validGrades = VALID_COLOR_GRADE_IDS;
       const validEndings = ["none", "busted", "wasted", "tbc", "skull"] as const;
       const validOsStyles = [
         "white-box",
@@ -12506,10 +12680,13 @@ Rules:
       if (validSizes.includes(raw.captionSize as (typeof validSizes)[number])) {
         patch.captionSize = raw.captionSize as ClipCandidate["captionSize"];
       }
-      if (validGrades.includes(raw.colorGrade as (typeof validGrades)[number])) {
-        patch.colorGrade = raw.colorGrade as ClipCandidate["colorGrade"];
+      if (validGrades.has(raw.colorGrade as ColorGrade)) {
+        patch.colorGrade = raw.colorGrade as ColorGrade;
       }
       if (typeof raw.sharpness === "number") patch.sharpness = clamp(raw.sharpness, 0, 100);
+      if (typeof raw.sharpnessEdge === "number") {
+        patch.sharpnessEdge = clamp(raw.sharpnessEdge, 0, 100);
+      }
       if (typeof raw.beatPulse === "boolean") patch.beatPulse = raw.beatPulse;
       if (typeof raw.impactShake === "boolean") patch.impactShake = raw.impactShake;
       if (typeof raw.impactFlash === "boolean") patch.impactFlash = raw.impactFlash;
@@ -12686,6 +12863,7 @@ Rules:
       splitBottomCrop = { x: 0.5, y: 0.72, zoom: 1 },
       colorGrade = "none",
       sharpness = 0,
+      sharpnessEdge = 0,
       ccBrightness = 0,
       ccContrast = 0,
       ccSaturation = 0,
@@ -12750,8 +12928,9 @@ Rules:
       splitDivider?: boolean;
       splitTopCrop?: SplitRegionConfig;
       splitBottomCrop?: SplitRegionConfig;
-      colorGrade?: "none" | "speed-crisp" | "viral-hdr" | "crisp-punch" | "cinematic" | "warm-glow" | "cool-neon" | "high-contrast";
+      colorGrade?: ColorGrade;
       sharpness?: number;
+      sharpnessEdge?: number;
       ccBrightness?: number;
       ccContrast?: number;
       ccSaturation?: number;
@@ -13352,6 +13531,7 @@ Rules:
         cropMode,
         colorGrade,
         sharpness,
+        sharpnessEdge,
         ccBrightness,
         ccContrast,
         ccSaturation,
@@ -14068,7 +14248,9 @@ Rules:
         "-level",
         "4.1",
         "-crf",
-        "19",
+        colorGrade === "ultra-4k" || colorGrade === "studio-hd" || Number(sharpnessEdge) >= 25
+          ? "17"
+          : "19",
         "-pix_fmt",
         "yuv420p",
         "-color_range",
@@ -14269,8 +14451,13 @@ Rules:
       res.status(404).json({ error: "Project not found." });
       return;
     }
+    const sharedByAnotherProject = Array.from(projects.values()).some(
+      (other) => other.id !== project.id && other.filePath === project.filePath
+    );
     try {
-      if (fs.existsSync(project.filePath)) fs.unlinkSync(project.filePath);
+      if (!sharedByAnotherProject && fs.existsSync(project.filePath)) {
+        fs.unlinkSync(project.filePath);
+      }
       const projWorkDir = path.join(WORK_DIR, project.id);
       if (fs.existsSync(projWorkDir)) fs.rmSync(projWorkDir, { recursive: true, force: true });
     } catch {

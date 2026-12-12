@@ -112,6 +112,10 @@ import {
   getDefaultCinematicGlowConfig,
   nextCinematicGlowColorSeed,
 } from '../lib/cinematicGlow';
+import {
+  COLOR_GRADE_PRESETS,
+  HIGH_QUALITY_CC_PATCH,
+} from '../lib/colorCorrection';
 import { apiUrl } from '../lib/api';
 import { downloadExportFile } from '../lib/download';
 import {
@@ -138,6 +142,7 @@ import { clampCaptionMaxWords } from '../lib/captionPhrase';
 interface StudioWorkspaceProps {
   project: VideoProject;
   allProjects?: VideoProject[];
+  onSwitchProject?: (projectId: string) => void;
   selectedClipId: string | null;
   onSelectClip: (clipId: string) => void;
   onUpdateClip: (clipId: string, patch: Partial<ClipCandidate>) => void;
@@ -270,6 +275,7 @@ function resizeWatermarkImageToPng(file: File): Promise<string> {
 export function StudioWorkspace({
   project,
   allProjects = [],
+  onSwitchProject,
   selectedClipId,
   onSelectClip,
   onUpdateClip,
@@ -909,6 +915,37 @@ export function StudioWorkspace({
     setAiEditNote(
       'Applied Speed Viral GTA Edit: Top/Bottom split, multi-color Blur Slam captions, Speed HDR + 65% Sharpness, Rage Flash, Shake & Busted ending.'
     );
+  };
+
+  const buildDisableSplitDecisions = (clip: ClipCandidate) => {
+    if (!Array.isArray(clip.aiEditDecisions) || clip.aiEditDecisions.length === 0) {
+      return undefined;
+    }
+    let changed = false;
+    const next = clip.aiEditDecisions.map((d) => {
+      if (d.type === 'split-screen' || d.cropMode === 'split') {
+        changed = true;
+        return {
+          ...d,
+          enabled: d.type === 'split-screen' ? false : d.enabled,
+          cropMode: d.cropMode === 'split' ? ('fill' as CropMode) : d.cropMode,
+        };
+      }
+      return d;
+    });
+    return changed ? next : undefined;
+  };
+
+  const handleTurnOffSplitScreen = () => {
+    const nextDecisions = buildDisableSplitDecisions(activeClip);
+    const patch: Partial<ClipCandidate> = {
+      cropMode: 'fill',
+      skullFraming: activeClip.skullFraming === 'split' ? 'fill' : activeClip.skullFraming,
+    };
+    if (nextDecisions) {
+      patch.aiEditDecisions = nextDecisions;
+    }
+    onUpdateClip(activeClip.id, patch);
   };
 
   const resolvedSkullCfg = resolveSkullConfig(
@@ -1956,11 +1993,26 @@ export function StudioWorkspace({
       {/* MOBILE CLIP SWITCHER BAR */}
       <div className="lg:hidden bg-white border-b border-zinc-200 px-3 py-2.5 space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <span className="text-xs font-semibold text-zinc-950">
+          <div className="min-w-0 flex items-center gap-2">
+            <span className="text-xs font-semibold text-zinc-950 shrink-0">
               Clips ({project.clips.length})
             </span>
-            <span className="text-[11px] text-zinc-500 ml-2 truncate">{project.originalName}</span>
+            {allProjects.length > 1 && onSwitchProject ? (
+              <select
+                aria-label="Switch uploaded video"
+                value={project.id}
+                onChange={(e) => onSwitchProject(e.target.value)}
+                className="text-[11px] text-zinc-700 bg-zinc-50 border border-zinc-200 rounded-md px-1.5 py-0.5 max-w-[160px] truncate"
+              >
+                {allProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.originalName} ({p.clips.length}c)
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="text-[11px] text-zinc-500 truncate">{project.originalName}</span>
+            )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -2023,8 +2075,23 @@ export function StudioWorkspace({
       <aside className="hidden lg:flex border-r border-zinc-200 bg-white flex-col min-h-0">
         <div className="p-4 border-b border-zinc-200 space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[11px] text-zinc-500 truncate">{project.originalName}</p>
+            <div className="min-w-0 flex-1">
+              {allProjects.length > 1 && onSwitchProject ? (
+                <select
+                  aria-label="Switch uploaded video"
+                  value={project.id}
+                  onChange={(e) => onSwitchProject(e.target.value)}
+                  className="w-full text-[11px] font-medium text-zinc-700 bg-zinc-50 border border-zinc-200 rounded-md px-2 py-1 truncate cursor-pointer mb-1"
+                >
+                  {allProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.originalName} ({p.clips.length} {p.clips.length === 1 ? 'clip' : 'clips'})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-[11px] text-zinc-500 truncate">{project.originalName}</p>
+              )}
               <h2 className="text-sm font-semibold text-zinc-950">
                 Clips ({project.clips.length})
               </h2>
@@ -2970,8 +3037,10 @@ export function StudioWorkspace({
                   onClick={() =>
                     onUpdateClip(activeClip.id, {
                       cropMode: activeClip.cropMode === 'split' ? 'fill' : activeClip.cropMode,
+                      aiEditDecisions: buildDisableSplitDecisions(activeClip) ?? activeClip.aiEditDecisions,
                       colorGrade: 'none',
                       sharpness: 0,
+                      sharpnessEdge: 0,
                       ccBrightness: 0,
                       ccContrast: 0,
                       ccSaturation: 0,
@@ -3076,19 +3145,28 @@ export function StudioWorkspace({
                       <span className="text-[11px] font-semibold text-zinc-800">
                         Split-Screen Panes
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateClip(activeClip.id, {
-                            splitTopCrop: bottomCrop,
-                            splitBottomCrop: topCrop,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-zinc-400 text-[10px] font-medium text-zinc-900 cursor-pointer"
-                      >
-                        <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
-                        <span>Swap Panes</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleTurnOffSplitScreen}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 border border-zinc-300 hover:bg-zinc-200 text-[10px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                        >
+                          <span>Split Screen Off</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateClip(activeClip.id, {
+                              splitTopCrop: bottomCrop,
+                              splitBottomCrop: topCrop,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-zinc-400 text-[10px] font-medium text-zinc-900 cursor-pointer"
+                        >
+                          <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                          <span>Swap Panes</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
@@ -3275,14 +3353,43 @@ export function StudioWorkspace({
             <div className="space-y-5">
               {/* Facecam & Main Area Visual Crop Picker */}
               <div className="space-y-3">
-                <div>
-                  <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
-                    <Crop className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
-                    <span>Crop &amp; Select Facecam Area</span>
-                  </h3>
-                  <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
-                    Drag &amp; resize boxes directly on your video frame for webcam + gameplay.
-                  </p>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
+                      <Crop className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                      <span>Crop &amp; Select Facecam Area</span>
+                    </h3>
+                    <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+                      Drag &amp; resize boxes directly on your video frame for webcam + gameplay.
+                    </p>
+                  </div>
+                  {activeClip.cropMode === 'split' ? (
+                    <button
+                      type="button"
+                      onClick={handleTurnOffSplitScreen}
+                      className="shrink-0 px-2.5 py-1 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                    >
+                      Split Screen Off
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateClip(activeClip.id, {
+                          aspectRatio: '9:16',
+                          cropMode: 'split',
+                          splitSource: activeClip.splitSource || 'self',
+                          splitRatio: activeClip.splitRatio ?? 0.42,
+                          splitDivider: activeClip.splitDivider ?? true,
+                          splitTopCrop: topCrop,
+                          splitBottomCrop: bottomCrop,
+                        })
+                      }
+                      className="shrink-0 px-2.5 py-1 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                    >
+                      Enable Split
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -3656,36 +3763,59 @@ export function StudioWorkspace({
 
                 {/* Color Grade & CC Presets */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium text-zinc-700">CC Preset</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateClip(activeClip.id, {
-                          colorGrade: 'none',
-                          sharpness: 0,
-                          ccBrightness: 0,
-                          ccContrast: 0,
-                          ccSaturation: 0,
-                        })
-                      }
-                      className="text-[10px] font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
-                    >
-                      Reset CC
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateClip(activeClip.id, HIGH_QUALITY_CC_PATCH)}
+                        className={`px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                          activeClip.colorGrade === 'ultra-4k' && (activeClip.sharpnessEdge ?? 0) >= 50
+                            ? 'bg-zinc-950 text-white border-zinc-950'
+                            : 'bg-zinc-100 text-zinc-900 border-zinc-300 hover:bg-zinc-200'
+                        }`}
+                      >
+                        4K HQ CC
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(activeClip.id, {
+                            colorGrade: 'none',
+                            sharpness: 0,
+                            sharpnessEdge: 0,
+                            ccBrightness: 0,
+                            ccContrast: 0,
+                            ccSaturation: 0,
+                          })
+                        }
+                        className="text-[10px] font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                      >
+                        Reset CC
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {COLOR_GRADE_PRESETS.filter(
+                      (g) => g.id === 'ultra-4k' || g.id === 'studio-hd'
+                    ).map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => onUpdateClip(activeClip.id, { colorGrade: g.id })}
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer border ${
+                          (activeClip.colorGrade || 'none') === g.id
+                            ? 'bg-zinc-950 text-white border-zinc-950'
+                            : 'bg-zinc-50 text-zinc-900 border-zinc-300 hover:border-zinc-500'
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
                   </div>
                   <div className="grid grid-cols-4 gap-1.5">
-                    {(
-                      [
-                        { id: 'none', label: 'Original' },
-                        { id: 'speed-crisp', label: 'Speed HDR' },
-                        { id: 'viral-hdr', label: 'HDR Pop' },
-                        { id: 'crisp-punch', label: 'Crisp' },
-                        { id: 'cinematic', label: 'Cinema' },
-                        { id: 'warm-glow', label: 'Warm' },
-                        { id: 'cool-neon', label: 'Cool' },
-                        { id: 'high-contrast', label: 'Gritty' },
-                      ] as Array<{ id: ColorGrade; label: string }>
+                    {COLOR_GRADE_PRESETS.filter(
+                      (g) => g.id !== 'ultra-4k' && g.id !== 'studio-hd'
                     ).map((g) => (
                       <button
                         key={g.id}
@@ -3703,7 +3833,7 @@ export function StudioWorkspace({
                   </div>
                 </div>
 
-                {/* Sharpness & Fine CC Sliders */}
+                {/* Sharpness, Sharpness Edge & Fine CC Sliders */}
                 <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2.5">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
@@ -3729,6 +3859,33 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { sharpness: Number(e.target.value) })
                       }
                       aria-label="Sharpness"
+                      className="w-full accent-zinc-950 cursor-pointer"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-zinc-700">Sharpness Edge</span>
+                      <CompactNumberInput
+                        ariaLabel="Sharpness Edge"
+                        value={activeClip.sharpnessEdge ?? 0}
+                        min={0}
+                        max={100}
+                        step={5}
+                        decimals={0}
+                        suffix="%"
+                        onChange={(v) => onUpdateClip(activeClip.id, { sharpnessEdge: v })}
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={activeClip.sharpnessEdge ?? 0}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { sharpnessEdge: Number(e.target.value) })
+                      }
+                      aria-label="Sharpness Edge"
                       className="w-full accent-zinc-950 cursor-pointer"
                     />
                   </div>
@@ -4644,6 +4801,8 @@ export function StudioWorkspace({
                                     patch.splitBottomCrop = bottomCrop;
                                   } else if (fr.id === 'fill') {
                                     patch.cropMode = 'fill';
+                                    const cleaned = buildDisableSplitDecisions(activeClip);
+                                    if (cleaned) patch.aiEditDecisions = cleaned;
                                   }
                                   onUpdateClip(activeClip.id, patch);
                                 }}
@@ -5308,19 +5467,28 @@ export function StudioWorkspace({
                 <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-zinc-950">Split-Screen Framing</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateClip(activeClip.id, {
-                          splitTopCrop: bottomCrop,
-                          splitBottomCrop: topCrop,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] font-medium text-zinc-900 cursor-pointer whitespace-nowrap"
-                    >
-                      <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
-                      <span>Swap Panes</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleTurnOffSplitScreen}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-100 border border-zinc-300 hover:bg-zinc-200 text-[11px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                      >
+                        <span>Split Screen Off</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(activeClip.id, {
+                            splitTopCrop: bottomCrop,
+                            splitBottomCrop: topCrop,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] font-medium text-zinc-900 cursor-pointer whitespace-nowrap"
+                      >
+                        <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                        <span>Swap Panes</span>
+                      </button>
+                    </div>
                   </div>
 
                   <button
@@ -5905,38 +6073,64 @@ export function StudioWorkspace({
 
                 {/* Color Grade & CC */}
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="block text-xs font-medium text-zinc-700">
                       Color Correction (CC)
                     </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateClip(activeClip.id, {
-                          colorGrade: 'none',
-                          sharpness: 0,
-                          ccBrightness: 0,
-                          ccContrast: 0,
-                          ccSaturation: 0,
-                        })
-                      }
-                      className="text-[11px] font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
-                    >
-                      Reset CC
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateClip(activeClip.id, HIGH_QUALITY_CC_PATCH)}
+                        className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                          activeClip.colorGrade === 'ultra-4k' && (activeClip.sharpnessEdge ?? 0) >= 50
+                            ? 'bg-zinc-950 text-white border-zinc-950'
+                            : 'bg-zinc-100 text-zinc-900 border-zinc-300 hover:bg-zinc-200'
+                        }`}
+                      >
+                        4K HQ CC
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(activeClip.id, {
+                            colorGrade: 'none',
+                            sharpness: 0,
+                            sharpnessEdge: 0,
+                            ccBrightness: 0,
+                            ccContrast: 0,
+                            ccSaturation: 0,
+                          })
+                        }
+                        className="text-[11px] font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                      >
+                        Reset CC
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {COLOR_GRADE_PRESETS.filter(
+                      (g) => g.id === 'ultra-4k' || g.id === 'studio-hd'
+                    ).map((g) => {
+                      const activeGrade = activeClip.colorGrade || 'none';
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => onUpdateClip(activeClip.id, { colorGrade: g.id })}
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer border ${
+                            activeGrade === g.id
+                              ? 'bg-zinc-950 text-white border-zinc-950'
+                              : 'bg-zinc-50 text-zinc-900 border-zinc-300 hover:border-zinc-500'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    {(
-                      [
-                        { id: 'none', label: 'Original' },
-                        { id: 'speed-crisp', label: 'Speed HDR' },
-                        { id: 'viral-hdr', label: 'HDR Pop' },
-                        { id: 'crisp-punch', label: 'Crisp' },
-                        { id: 'cinematic', label: 'Cinema' },
-                        { id: 'warm-glow', label: 'Warm' },
-                        { id: 'cool-neon', label: 'Cool' },
-                        { id: 'high-contrast', label: 'Gritty' },
-                      ] as Array<{ id: ColorGrade; label: string }>
+                    {COLOR_GRADE_PRESETS.filter(
+                      (g) => g.id !== 'ultra-4k' && g.id !== 'studio-hd'
                     ).map((g) => {
                       const activeGrade = activeClip.colorGrade || 'none';
                       return (
@@ -5957,7 +6151,7 @@ export function StudioWorkspace({
                   </div>
                 </div>
 
-                {/* Sharpness & CC Sliders */}
+                {/* Sharpness, Sharpness Edge & CC Sliders */}
                 <div className="space-y-2.5 pt-2 border-t border-zinc-200">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
@@ -5983,6 +6177,33 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { sharpness: Number(e.target.value) })
                       }
                       aria-label="Sharpness"
+                      className="w-full accent-zinc-950 cursor-pointer"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Sharpness Edge</span>
+                      <CompactNumberInput
+                        ariaLabel="Sharpness Edge"
+                        value={activeClip.sharpnessEdge ?? 0}
+                        min={0}
+                        max={100}
+                        step={5}
+                        decimals={0}
+                        suffix="%"
+                        onChange={(v) => onUpdateClip(activeClip.id, { sharpnessEdge: v })}
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={activeClip.sharpnessEdge ?? 0}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { sharpnessEdge: Number(e.target.value) })
+                      }
+                      aria-label="Sharpness Edge"
                       className="w-full accent-zinc-950 cursor-pointer"
                     />
                   </div>

@@ -62,6 +62,18 @@ import {
   saveActiveSkullId,
   saveLocalSkullLibrary,
 } from './lib/skullEnding';
+import {
+  computeBrowserFileSignature,
+  getLocalVaultBlob,
+  listLocalVaultEntries,
+  removeLocalVaultEntry,
+  removeLocalVaultForProject,
+  saveVideoToLocalVault,
+} from './lib/localVideoVault';
+import {
+  type CachedLocalVideoMeta,
+  getRestorableVaultEntries,
+} from './lib/videoReuse';
 
 async function safeParseJson<T = Record<string, unknown>>(res: Response): Promise<T> {
   const text = await res.text();
@@ -253,6 +265,8 @@ export default function App() {
   const [sampleLoading, setSampleLoading] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [reuseNotice, setReuseNotice] = useState<{ text: string; projectId: string } | null>(null);
+  const [localVaultEntries, setLocalVaultEntries] = useState<CachedLocalVideoMeta[]>([]);
 
   const [currentTime, setCurrentTime] = useState(0);
   const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null);
@@ -503,6 +517,15 @@ export default function App() {
       // Ignore refresh errors
     }
   }, []);
+
+  const refreshLocalVault = useCallback(async () => {
+    const items = await listLocalVaultEntries();
+    setLocalVaultEntries(items);
+  }, []);
+
+  useEffect(() => {
+    void refreshLocalVault();
+  }, [refreshLocalVault]);
 
   useEffect(() => {
     const localGuestAtBoot = loadLocalPresets(null);
@@ -866,6 +889,7 @@ export default function App() {
     opts?: { allowAudio?: boolean; stayInPodcastStudio?: boolean }
   ): Promise<VideoProject | null> => {
     setErrorMessage(null);
+    setReuseNotice(null);
     if (!file || file.size <= 0) {
       setErrorMessage(
         'Selected file is empty (0 bytes). If it is stored in iCloud or Drive, download it locally first.'
@@ -882,6 +906,7 @@ export default function App() {
     });
 
     try {
+      const contentSignature = await computeBrowserFileSignature(file);
       const CHUNK_SIZE = 3 * 1024 * 1024; // 3 MB chunks keep request count low while staying under 4.5MB proxy caps
       const initRes = await apiFetch('/api/videos/upload/init', {
         method: 'POST',
@@ -892,11 +917,44 @@ export default function App() {
           sizeBytes: file.size,
           chunkSize: CHUNK_SIZE,
           allowAudio: Boolean(opts?.allowAudio),
+          contentSignature: contentSignature || undefined,
         }),
       });
-      const initData = await safeParseJson<{ uploadId?: string; chunkSize?: number; error?: string }>(
-        initRes
-      );
+      const initData = await safeParseJson<{
+        uploadId?: string;
+        chunkSize?: number;
+        reused?: boolean;
+        project?: VideoProject;
+        error?: string;
+      }>(initRes);
+
+      if (initRes.ok && initData.reused && initData.project) {
+        const reusedProj = initData.project;
+        setUploadProgress(null);
+        setProjects((prev) => [reusedProj, ...prev.filter((p) => p.id !== reusedProj.id)]);
+        setActiveProjectId(reusedProj.id);
+        void saveVideoToLocalVault(file, reusedProj, contentSignature).then(() =>
+          refreshLocalVault()
+        );
+        setReuseNotice({
+          text: `"${file.name}" is already uploaded — reused from your Library (0 MB re-uploaded).`,
+          projectId: reusedProj.id,
+        });
+        if (opts?.stayInPodcastStudio) {
+          setActiveTab('podcast');
+          return reusedProj;
+        }
+        if (reusedProj.clips.length === 0 && autoAnalyze) {
+          await runAnalysis(reusedProj.id);
+        } else {
+          const firstClip = reusedProj.clips[0] || null;
+          setSelectedClipId(firstClip ? firstClip.id : null);
+          setCurrentTime(firstClip ? firstClip.startTime : 0);
+          setActiveTab('studio');
+        }
+        return reusedProj;
+      }
+
       if (!initRes.ok || !initData.uploadId) {
         throw new Error(initData.error || 'Could not initialize upload.');
       }
@@ -981,6 +1039,9 @@ export default function App() {
       setUploadProgress(null);
       setProjects((prev) => [project, ...prev]);
       setActiveProjectId(project.id);
+      void saveVideoToLocalVault(file, project, contentSignature).then(() =>
+        refreshLocalVault()
+      );
       if (opts?.stayInPodcastStudio) {
         setActiveTab('podcast');
         return project;
@@ -1067,18 +1128,104 @@ export default function App() {
     setActiveTab('studio');
   };
 
+  const handleReuseProject = async (
+    project: VideoProject,
+    action: 'studio' | 'new-clips' | 'podcast'
+  ) => {
+    setErrorMessage(null);
+    if (action === 'studio') {
+      handleSelectProject(project);
+      return;
+    }
+    if (action === 'podcast') {
+      setActiveProjectId(project.id);
+      setSelectedClipId(project.clips[0]?.id || null);
+      setActiveTab('podcast');
+      return;
+    }
+    try {
+      setAnalyzingStage('Preparing existing video with new settings (no upload needed)...');
+      const res = await apiFetch(`/api/videos/${project.id}/reuse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          videoMode: settings.videoMode || 'standard',
+          autoEditStyle: settings.autoEditStyle,
+        }),
+      });
+      const data = await safeParseJson<{ project?: VideoProject; error?: string }>(res);
+      if (!res.ok || !data.project) {
+        throw new Error(data.error || 'Could not reuse uploaded video.');
+      }
+      const reusedProj = data.project;
+      setProjects((prev) => [reusedProj, ...prev]);
+      setActiveProjectId(reusedProj.id);
+      if (autoAnalyze) {
+        await runAnalysis(reusedProj.id);
+      } else {
+        setAnalyzingStage(null);
+        setSelectedClipId(null);
+        setCurrentTime(0);
+        setActiveTab('studio');
+      }
+    } catch (err) {
+      setAnalyzingStage(null);
+      setErrorMessage(err instanceof Error ? err.message : 'Could not reuse uploaded video.');
+    }
+  };
+
+  const handleRestoreVaultEntry = async (
+    entry: CachedLocalVideoMeta,
+    action: 'studio' | 'new-clips' | 'podcast'
+  ) => {
+    setErrorMessage(null);
+    const record = await getLocalVaultBlob(entry.cacheKey);
+    if (!record || !record.blob) {
+      setErrorMessage('Cached browser copy is no longer available.');
+      await removeLocalVaultEntry(entry.cacheKey);
+      await refreshLocalVault();
+      return;
+    }
+    const file = new File([record.blob], entry.originalName, {
+      type: entry.mimeType || 'video/mp4',
+    });
+    const allowAudio = Boolean(entry.mimeType?.startsWith('audio/'));
+    const restored = await handleUploadFile(file, {
+      allowAudio,
+      stayInPodcastStudio: action === 'podcast',
+    });
+    if (restored && action === 'new-clips' && restored.clips.length > 0) {
+      await runAnalysis(restored.id);
+    }
+  };
+
+  const handleRemoveVaultEntry = async (cacheKey: string) => {
+    await removeLocalVaultEntry(cacheKey);
+    await refreshLocalVault();
+  };
+
   const handleDeleteProject = async (projectId: string) => {
+    const targetProj = projects.find((p) => p.id === projectId);
     try {
       await apiFetch(`/api/videos/${projectId}`, { method: 'DELETE' });
-      setProjects((prev) => {
-        const next = prev.filter((p) => p.id !== projectId);
-        if (activeProjectId === projectId) {
-          const fallback = next[0] || null;
-          setActiveProjectId(fallback ? fallback.id : null);
-          setSelectedClipId(fallback?.clips[0]?.id || null);
+      const remaining = projectsRef.current.filter((p) => p.id !== projectId);
+      setProjects(remaining);
+      if (activeProjectId === projectId) {
+        const fallback = remaining[0] || null;
+        setActiveProjectId(fallback ? fallback.id : null);
+        setSelectedClipId(fallback?.clips[0]?.id || null);
+      }
+      if (targetProj) {
+        const stillUsed = remaining.some(
+          (p) =>
+            (targetProj.contentSignature &&
+              p.contentSignature === targetProj.contentSignature) ||
+            (p.originalName === targetProj.originalName && p.sizeBytes === targetProj.sizeBytes)
+        );
+        if (!stillUsed) {
+          void removeLocalVaultForProject(targetProj).then(() => refreshLocalVault());
         }
-        return next;
-      });
+      }
     } catch {
       setErrorMessage('Could not delete project.');
     }
@@ -2203,6 +2350,37 @@ export default function App() {
       )}
 
       <div className="flex-1 min-h-0 pb-16 md:pb-0">
+        {reuseNotice && activeTab === 'studio' && (
+          <div
+            role="status"
+            className="bg-emerald-50 border-b border-emerald-200 px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900"
+          >
+            <span>{reuseNotice.text}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {activeProject && activeProject.id === reuseNotice.projectId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const p = activeProject;
+                    setReuseNotice(null);
+                    void handleReuseProject(p, 'new-clips');
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-zinc-950 text-white font-semibold hover:bg-zinc-800 cursor-pointer"
+                >
+                  Generate New Clips Copy
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setReuseNotice(null)}
+                className="text-emerald-800 hover:text-emerald-950 font-medium cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'library' && (
           <UploadWorkspace
             projects={projects}
@@ -2220,7 +2398,14 @@ export default function App() {
             onUploadFile={handleUploadFile}
             onLoadSample={handleLoadSample}
             onSelectProject={handleSelectProject}
+            onReuseProject={handleReuseProject}
             onDeleteProject={handleDeleteProject}
+            localVaultEntries={localVaultEntries}
+            restorableVaultEntries={getRestorableVaultEntries(projects, localVaultEntries)}
+            onRestoreVaultEntry={handleRestoreVaultEntry}
+            onRemoveVaultEntry={handleRemoveVaultEntry}
+            reuseNotice={reuseNotice}
+            onDismissReuseNotice={() => setReuseNotice(null)}
             uploadProgress={uploadProgress}
             analyzingStage={analyzingStage}
             sampleLoading={sampleLoading}
@@ -2242,6 +2427,10 @@ export default function App() {
           <StudioWorkspace
             project={activeProject}
             allProjects={projects}
+            onSwitchProject={(projectId) => {
+              const found = projects.find((p) => p.id === projectId);
+              if (found) handleSelectProject(found);
+            }}
             selectedClipId={selectedClipId}
             onSelectClip={(id) => {
               setSelectedClipId(id);

@@ -21,6 +21,7 @@ export function extractPresetSettingsFromClip(
     splitBottomCrop: clip.splitBottomCrop ? { ...clip.splitBottomCrop } : undefined,
     colorGrade: clip.colorGrade,
     sharpness: clip.sharpness,
+    sharpnessEdge: clip.sharpnessEdge,
     ccBrightness: clip.ccBrightness,
     ccContrast: clip.ccContrast,
     ccSaturation: clip.ccSaturation,
@@ -97,6 +98,7 @@ export function applyPresetSettingsToClip(
     splitBottomCrop: settings.splitBottomCrop ? { ...settings.splitBottomCrop } : undefined,
     colorGrade: settings.colorGrade,
     sharpness: settings.sharpness,
+    sharpnessEdge: settings.sharpnessEdge,
     ccBrightness: settings.ccBrightness,
     ccContrast: settings.ccContrast,
     ccSaturation: settings.ccSaturation,
@@ -296,6 +298,8 @@ const KNOWN_PRESET_SETTING_KEYS = [
   'captionMode',
   'captionMaxWords',
   'colorGrade',
+  'sharpness',
+  'sharpnessEdge',
   'onScreenTextStyle',
   'onScreenTextEnabled',
   'splitRatio',
@@ -412,6 +416,10 @@ export function sanitizeImportedPresetSettings(raw: unknown): ClipPresetSettings
         : undefined,
     sharpness:
       typeof obj.sharpness === 'number' ? clampFinite(obj.sharpness, 0, 100, 0) : undefined,
+    sharpnessEdge:
+      typeof obj.sharpnessEdge === 'number'
+        ? clampFinite(obj.sharpnessEdge, 0, 100, 0)
+        : undefined,
     ccBrightness:
       typeof obj.ccBrightness === 'number' ? clampFinite(obj.ccBrightness, -40, 40, 0) : undefined,
     ccContrast:

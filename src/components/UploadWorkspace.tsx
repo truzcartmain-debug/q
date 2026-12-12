@@ -43,6 +43,10 @@ import {
 } from '../lib/presets';
 import { CompactNumberInput } from './CompactNumberInput';
 import { AI_EDIT_STYLES } from '../lib/autoEditTimeline';
+import {
+  type CachedLocalVideoMeta,
+  isProjectCachedInVault,
+} from '../lib/videoReuse';
 
 interface UploadWorkspaceProps {
   projects: VideoProject[];
@@ -64,7 +68,20 @@ interface UploadWorkspaceProps {
   onUploadFile: (file: File) => void;
   onLoadSample: () => void;
   onSelectProject: (project: VideoProject) => void;
+  onReuseProject?: (
+    project: VideoProject,
+    action: 'studio' | 'new-clips' | 'podcast'
+  ) => void;
   onDeleteProject: (projectId: string) => void;
+  localVaultEntries?: CachedLocalVideoMeta[];
+  restorableVaultEntries?: CachedLocalVideoMeta[];
+  onRestoreVaultEntry?: (
+    entry: CachedLocalVideoMeta,
+    action: 'studio' | 'new-clips' | 'podcast'
+  ) => void;
+  onRemoveVaultEntry?: (cacheKey: string) => void;
+  reuseNotice?: { text: string; projectId: string } | null;
+  onDismissReuseNotice?: () => void;
   uploadProgress: { active: boolean; percent: number; loadedBytes: number; totalBytes: number; fileName: string; speedBps?: number } | null;
   analyzingStage: string | null;
   sampleLoading: boolean;
@@ -97,7 +114,14 @@ export function UploadWorkspace({
   onUploadFile,
   onLoadSample,
   onSelectProject,
+  onReuseProject,
   onDeleteProject,
+  localVaultEntries = [],
+  restorableVaultEntries = [],
+  onRestoreVaultEntry,
+  onRemoveVaultEntry,
+  reuseNotice = null,
+  onDismissReuseNotice,
   uploadProgress,
   analyzingStage,
   sampleLoading,
@@ -231,6 +255,24 @@ export function UploadWorkspace({
               Dismiss
             </button>
           </div>
+        </div>
+      )}
+
+      {reuseNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
+          <span className="font-medium">{reuseNotice.text}</span>
+          {onDismissReuseNotice && (
+            <button
+              type="button"
+              onClick={onDismissReuseNotice}
+              className="text-xs font-semibold text-emerald-800 hover:text-emerald-950 cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          )}
         </div>
       )}
 
@@ -602,6 +644,91 @@ export function UploadWorkspace({
                     <span>{sampleLoading ? 'Creating Sample...' : 'Try Sample Video'}</span>
                   </button>
                 </div>
+
+                {(projects.length > 0 || restorableVaultEntries.length > 0) && (
+                  <div className="w-full mt-5 pt-4 border-t border-zinc-200 text-left space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-zinc-900">
+                        Use Already Uploaded Video (No Re-upload)
+                      </span>
+                      <a
+                        href="#uploaded-library"
+                        className="text-[11px] font-medium text-zinc-600 hover:text-zinc-950 underline underline-offset-2"
+                      >
+                        View all ({projects.length + restorableVaultEntries.length})
+                      </a>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {projects.slice(0, 4).map((proj) => (
+                        <div
+                          key={`quick_${proj.id}`}
+                          className="rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-zinc-950 truncate">
+                              {proj.originalName}
+                            </p>
+                            <p className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                              {formatDurationLabel(proj.duration)} · {proj.clips.length}{' '}
+                              {proj.clips.length === 1 ? 'clip' : 'clips'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                onReuseProject
+                                  ? onReuseProject(proj, 'studio')
+                                  : onSelectProject(proj)
+                              }
+                              className="px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Use
+                            </button>
+                            {onReuseProject && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                title="Create fresh clips using your current Workflow & Settings without re-uploading"
+                                onClick={() => onReuseProject(proj, 'new-clips')}
+                                className="px-2 py-1 rounded-md border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                              >
+                                New Clips
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      {projects.length < 4 &&
+                        restorableVaultEntries.slice(0, 4 - projects.length).map((entry) => (
+                          <div
+                            key={`quick_vault_${entry.cacheKey}`}
+                            className="rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-zinc-950 truncate">
+                                {entry.originalName}
+                              </p>
+                              <p className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                                Saved in browser · {formatBytes(entry.sizeBytes)}
+                              </p>
+                            </div>
+                            {onRestoreVaultEntry && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onRestoreVaultEntry(entry, 'studio')}
+                                className="px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                              >
+                                Restore
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -1316,15 +1443,20 @@ export function UploadWorkspace({
       </section>
 
       {/* Uploaded Video Library */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
-          <h2 className="text-base font-semibold text-zinc-950">Your Uploaded Videos</h2>
+      <section id="uploaded-library" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-950">Your Uploaded Videos</h2>
+            <p className="text-xs text-zinc-500">
+              Upload once and reuse anytime across Studio, New Clips, and Podcast Studio without re-uploading.
+            </p>
+          </div>
           <span className="text-xs font-mono text-zinc-500 tabular-nums">
             {projects.length} {projects.length === 1 ? 'video' : 'videos'}
           </span>
         </div>
 
-        {projects.length === 0 ? (
+        {projects.length === 0 && restorableVaultEntries.length === 0 ? (
           <div className="rounded-xl border border-zinc-200 bg-white px-6 py-10 text-center space-y-2">
             <Film className="w-7 h-7 text-zinc-400 mx-auto" aria-hidden="true" />
             <p className="text-sm font-medium text-zinc-900">No videos uploaded yet</p>
@@ -1333,79 +1465,182 @@ export function UploadWorkspace({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white overflow-hidden">
-            {projects.map((proj) => {
-              const isSelected = proj.id === activeProjectId;
-              return (
-                <div
-                  key={proj.id}
-                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-zinc-50 ${
-                    isSelected ? 'bg-zinc-100/70' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-4 min-w-0">
-                    <div className="w-28 h-16 rounded-lg overflow-hidden bg-black border border-zinc-200 shrink-0">
-                      <img
-                        src={apiUrl(`/api/videos/${proj.id}/thumbnail/1`)}
-                        alt={`Thumbnail for ${proj.originalName}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-sm font-semibold text-zinc-950 truncate">
-                        {proj.originalName}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 tabular-nums">
-                        <span className="inline-flex items-center gap-1 font-mono">
-                          <Clock className="w-3 h-3 text-zinc-400" aria-hidden="true" />
-                          {formatDurationLabel(proj.duration)}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono">
-                          {proj.width}×{proj.height}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono">{formatBytes(proj.sizeBytes)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-zinc-700 font-medium">
-                          {proj.videoMode === 'streamer'
-                            ? 'Streamer'
-                            : proj.videoMode === 'gaming-hook'
-                            ? 'Gaming Hook'
-                            : 'Voiceover'}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-zinc-950 font-semibold">
-                          {proj.clips.length} {proj.clips.length === 1 ? 'clip' : 'clips'}
-                        </span>
+          <div className="space-y-4">
+            {projects.length > 0 && (
+              <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white overflow-hidden">
+                {projects.map((proj) => {
+                  const isSelected = proj.id === activeProjectId;
+                  const cachedLocally = isProjectCachedInVault(proj, localVaultEntries);
+                  return (
+                    <div
+                      key={proj.id}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-zinc-50 ${
+                        isSelected ? 'bg-zinc-100/70' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div className="w-28 h-16 rounded-lg overflow-hidden bg-black border border-zinc-200 shrink-0">
+                          <img
+                            src={apiUrl(`/api/videos/${proj.id}/thumbnail/1`)}
+                            alt={`Thumbnail for ${proj.originalName}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-sm font-semibold text-zinc-950 truncate">
+                            {proj.originalName}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 tabular-nums">
+                            <span className="inline-flex items-center gap-1 font-mono">
+                              <Clock className="w-3 h-3 text-zinc-400" aria-hidden="true" />
+                              {formatDurationLabel(proj.duration)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">
+                              {proj.width}×{proj.height}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">{formatBytes(proj.sizeBytes)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-zinc-700 font-medium">
+                              {proj.videoMode === 'streamer'
+                                ? 'Streamer'
+                                : proj.videoMode === 'gaming-hook'
+                                ? 'Gaming Hook'
+                                : 'Voiceover'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-zinc-950 font-semibold">
+                              {proj.clips.length} {proj.clips.length === 1 ? 'clip' : 'clips'}
+                            </span>
+                            {cachedLocally && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-emerald-700 font-medium">
+                                  Saved on device
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => onSelectProject(proj)}
+                          className="flex-1 sm:flex-initial px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                        >
+                          Open in Studio
+                        </button>
+                        {onReuseProject && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onReuseProject(proj, 'new-clips')}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-zinc-700" aria-hidden="true" />
+                            <span>New Clips</span>
+                          </button>
+                        )}
+                        {onReuseProject && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onReuseProject(proj, 'podcast')}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-800 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                          >
+                            <Mic className="w-3.5 h-3.5 text-zinc-600" aria-hidden="true" />
+                            <span>Podcast</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Delete ${proj.originalName}`}
+                          onClick={() => onDeleteProject(proj.id)}
+                          className="min-h-[42px] min-w-[42px] sm:min-h-0 sm:min-w-0 p-2 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer flex items-center justify-center"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
-                  </div>
+                  );
+                })}
+              </div>
+            )}
 
-                  <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-                    <button
-                      type="button"
-                      onClick={() => onSelectProject(proj)}
-                      className="flex-1 sm:flex-initial px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      Open in Studio
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${proj.originalName}`}
-                      onClick={() => onDeleteProject(proj.id)}
-                      className="min-h-[42px] min-w-[42px] sm:min-h-0 sm:min-w-0 p-2 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer flex items-center justify-center"
-                    >
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </button>
+            {restorableVaultEntries.length > 0 && (
+              <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+                <div className="px-5 py-3 bg-zinc-50 border-b border-zinc-200 flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-zinc-950">
+                      Saved in This Browser (Auto-Restorable)
+                    </h3>
+                    <p className="text-[11px] text-zinc-500">
+                      Server workspace was reset, so your uploaded videos are safely cached here. Click Restore to use without picking the file again.
+                    </p>
                   </div>
+                  <HardDrive className="w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
                 </div>
-              );
-            })}
+                <div className="divide-y divide-zinc-200">
+                  {restorableVaultEntries.map((entry) => (
+                    <div
+                      key={entry.cacheKey}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-sm font-semibold text-zinc-950 truncate">
+                          {entry.originalName}
+                        </p>
+                        <p className="text-xs font-mono text-zinc-500 tabular-nums">
+                          {entry.duration ? `${formatDurationLabel(entry.duration)} · ` : ''}
+                          {entry.width && entry.height ? `${entry.width}×${entry.height} · ` : ''}
+                          {formatBytes(entry.sizeBytes)}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {onRestoreVaultEntry && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onRestoreVaultEntry(entry, 'studio')}
+                              className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Restore &amp; Open
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onRestoreVaultEntry(entry, 'new-clips')}
+                              className="px-3 py-2 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Restore &amp; New Clips
+                            </button>
+                          </>
+                        )}
+                        {onRemoveVaultEntry && (
+                          <button
+                            type="button"
+                            aria-label={`Remove cached ${entry.originalName}`}
+                            onClick={() => onRemoveVaultEntry(entry.cacheKey)}
+                            className="p-2 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>

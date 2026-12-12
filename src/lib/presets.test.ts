@@ -28,8 +28,9 @@ const SAMPLE_PRESET: SavedClipPreset = {
     splitDivider: true,
     splitTopCrop: { x: 0.5, y: 0.25, zoom: 1.4 },
     splitBottomCrop: { x: 0.5, y: 0.72, zoom: 1.0 },
-    colorGrade: 'viral-hdr',
-    sharpness: 35,
+    colorGrade: 'ultra-4k',
+    sharpness: 55,
+    sharpnessEdge: 70,
     captionStyle: 'speed-viral',
     captionAnimation: 'word-pop',
     captionMode: 'phrase',
@@ -71,6 +72,9 @@ test('buildPresetExportBundle round-trips cleanly through parseImportedPresets',
   assert.equal(imported.presets[0].name, 'Speed Facecam Setup');
   assert.equal(imported.presets[0].settings.cropMode, 'split');
   assert.equal(imported.presets[0].settings.captionMaxWords, 3);
+  assert.equal(imported.presets[0].settings.colorGrade, 'ultra-4k');
+  assert.equal(imported.presets[0].settings.sharpness, 55);
+  assert.equal(imported.presets[0].settings.sharpnessEdge, 70);
   assert.equal(imported.presets[0].settings.splitTopCrop?.zoom, 1.4);
   assert.ok(imported.presets[0].settings.watermark?.imageDataUrl?.startsWith('data:image/png;base64,'));
   assert.ok(imported.presets[0].settings.skullConfig?.customImageDataUrl?.startsWith('data:image/webp;base64,'));

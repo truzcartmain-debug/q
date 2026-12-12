@@ -104,6 +104,8 @@ export type AiRewriteTone = 'viral' | 'curiosity' | 'bold' | 'educational';
 export type AiRewritePlatform = 'all' | 'shorts' | 'reels' | 'tiktok';
 export type ColorGrade =
   | 'none'
+  | 'ultra-4k'
+  | 'studio-hd'
   | 'speed-crisp'
   | 'viral-hdr'
   | 'crisp-punch'
@@ -465,6 +467,7 @@ export interface ClipCandidate {
   splitBottomCrop?: SplitRegionConfig;
   colorGrade?: ColorGrade;
   sharpness?: number; // 0 to 100
+  sharpnessEdge?: number; // 0 to 100 (edge-adaptive sharpening)
   ccBrightness?: number; // -40 to 40
   ccContrast?: number; // -40 to 40
   ccSaturation?: number; // -60 to 60
@@ -582,6 +585,8 @@ export interface VideoProject {
   autoEditStyle?: AiEditStyle;
   originalName: string;
   sizeBytes: number;
+  contentSignature?: string;
+  sharedSourceProjectId?: string;
   duration: number;
   width: number;
   height: number;
@@ -630,6 +635,7 @@ export interface ClipPresetSettings {
   splitBottomCrop?: SplitRegionConfig;
   colorGrade?: ColorGrade;
   sharpness?: number;
+  sharpnessEdge?: number;
   ccBrightness?: number;
   ccContrast?: number;
   ccSaturation?: number;
