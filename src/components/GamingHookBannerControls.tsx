@@ -97,8 +97,8 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
           </span>
           <span className="text-[10px] text-zinc-500 block leading-tight">
             {cfg.animation === 'none'
-              ? 'Fixed header bar (100% width, static)'
-              : 'Animated full-width header bar'}
+              ? `Fixed header bar (${Math.round(cfg.widthPct)}% × ${cfg.heightPct.toFixed(1)}%)`
+              : `Animated header bar (${Math.round(cfg.widthPct)}% × ${cfg.heightPct.toFixed(1)}%)`}
           </span>
         </div>
         <button
@@ -365,33 +365,60 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
           <div className="space-y-2 pt-2 border-t border-zinc-200">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-semibold text-zinc-700">
-                Banner Size &amp; Position
+                Banner Width, Height &amp; Position
               </span>
               <button
                 type="button"
                 onClick={() =>
                   patchCfg({
+                    widthPct: DEFAULT_GAMING_HOOK_BANNER.widthPct,
                     heightPct: DEFAULT_GAMING_HOOK_BANNER.heightPct,
                     xPct: 0,
                     yPct: 0,
                   })
                 }
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-zinc-600 hover:text-zinc-950 cursor-pointer"
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-zinc-600 hover:text-zinc-950 cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
-                <span>Reset X=0, Y=0</span>
+                <span>Reset Size &amp; Pos</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-zinc-600">H</span>
+                  <span className="text-zinc-600">Width</span>
+                  <CompactNumberInput
+                    ariaLabel="Banner width percentage number"
+                    value={cfg.widthPct}
+                    min={1}
+                    max={1000}
+                    step={1}
+                    decimals={0}
+                    suffix="%"
+                    onChange={(v) => patchCfg({ widthPct: v })}
+                  />
+                </div>
+                <input
+                  type="range"
+                  aria-label="Banner width percentage"
+                  min={1}
+                  max={250}
+                  step={1}
+                  value={Math.min(250, Math.max(1, cfg.widthPct))}
+                  onChange={(e) => patchCfg({ widthPct: Number(e.target.value) })}
+                  className="w-full accent-zinc-950 cursor-pointer"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-zinc-600">Height</span>
                   <CompactNumberInput
                     ariaLabel="Banner height percentage number"
                     value={cfg.heightPct}
-                    min={6}
-                    max={28}
+                    min={1}
+                    max={1000}
                     step={0.5}
                     decimals={1}
                     suffix="%"
@@ -401,10 +428,10 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                 <input
                   type="range"
                   aria-label="Banner height percentage"
-                  min={6}
-                  max={28}
+                  min={1}
+                  max={150}
                   step={0.5}
-                  value={cfg.heightPct}
+                  value={Math.min(150, Math.max(1, cfg.heightPct))}
                   onChange={(e) => patchCfg({ heightPct: Number(e.target.value) })}
                   className="w-full accent-zinc-950 cursor-pointer"
                 />
@@ -412,12 +439,12 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-zinc-600">X</span>
+                  <span className="text-zinc-600">X Offset</span>
                   <CompactNumberInput
                     ariaLabel="Banner X position number"
                     value={cfg.xPct}
-                    min={-30}
-                    max={30}
+                    min={-100}
+                    max={100}
                     step={0.5}
                     decimals={1}
                     suffix="%"
@@ -427,10 +454,10 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                 <input
                   type="range"
                   aria-label="Banner X position"
-                  min={-30}
-                  max={30}
+                  min={-100}
+                  max={100}
                   step={0.5}
-                  value={cfg.xPct}
+                  value={Math.min(100, Math.max(-100, cfg.xPct))}
                   onChange={(e) => patchCfg({ xPct: Number(e.target.value) })}
                   className="w-full accent-zinc-950 cursor-pointer"
                 />
@@ -438,12 +465,12 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-zinc-600">Y</span>
+                  <span className="text-zinc-600">Y Offset</span>
                   <CompactNumberInput
                     ariaLabel="Banner Y position number"
                     value={cfg.yPct}
-                    min={0}
-                    max={85}
+                    min={-50}
+                    max={150}
                     step={0.5}
                     decimals={1}
                     suffix="%"
@@ -454,9 +481,9 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   type="range"
                   aria-label="Banner Y position"
                   min={0}
-                  max={85}
+                  max={100}
                   step={0.5}
-                  value={cfg.yPct}
+                  value={Math.min(100, Math.max(0, cfg.yPct))}
                   onChange={(e) => patchCfg({ yPct: Number(e.target.value) })}
                   className="w-full accent-zinc-950 cursor-pointer"
                 />

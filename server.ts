@@ -51,11 +51,20 @@ import { AI_EDIT_STYLES } from "./src/lib/autoEditTimeline.ts";
 import { computeFillZoomOutFrame } from "./src/lib/videoFraming.ts";
 import { snapClipToCompleteBoundaries } from "./src/lib/podcastStudio.ts";
 import {
+  MUSIC_DROP_PEAK_MULTIPLIER,
+  MUSIC_DROP_RAMP_SEC,
+  MUSIC_PRE_HIT_MULTIPLIER,
   computeBackgroundMusicPlan,
   getEndingFreezeDurationSec,
   getPhonkDropVolumeMultiplier,
 } from "./src/lib/backgroundMusic.ts";
 import { findProfanityAudioRanges, maskProfanityText } from "./src/lib/profanity.ts";
+import {
+  computeSkullMetrics,
+  getSkullEndingTiming,
+  hexToRgbTuple,
+  resolveSkullConfig,
+} from "./src/lib/skullEnding.ts";
 import type {
   AiEditDecision,
   AiEditStyle,
@@ -63,6 +72,7 @@ import type {
   AutoEditEventType,
   AutoEditTransitionType,
   CinematicGlowConfig,
+  CustomSkullAsset,
   GamingHookBannerConfig,
   NeonOutlineConfig,
   SkullConfig,
@@ -402,6 +412,8 @@ interface ClipCandidate {
   captionMode?: "phrase" | "single-word";
   captionOffset?: number;
   captionPosition: "bottom" | "middle" | "top";
+  captionX?: number;
+  captionY?: number;
   captionSize: "sm" | "md" | "lg";
   neonOutlineConfig?: NeonOutlineConfig;
   cinematicGlowConfig?: CinematicGlowConfig;
@@ -449,6 +461,9 @@ interface ClipCandidate {
   onScreenTextPosition?: "top" | "upper-middle" | "lower-middle";
   onScreenTextX?: number;
   onScreenTextY?: number;
+  onScreenTextSize?: number;
+  onScreenTextBoxWidth?: number;
+  onScreenTextBoxHeight?: number;
   onScreenTexts?: OnScreenTextItem[];
   gamingHookBanner?: GamingHookBannerConfig;
   sfxEnabled?: boolean;
@@ -668,6 +683,8 @@ interface UserSavedDataRecord {
   settings?: ProjectInternal["analysisSettings"];
   autoAnalyze?: boolean;
   selectedUploadPresetId?: string;
+  customSkulls?: CustomSkullAsset[];
+  activeCustomSkullId?: string;
   updatedAt: string;
 }
 
@@ -747,6 +764,13 @@ function loadState() {
               selectedUploadPresetId:
                 typeof data.selectedUploadPresetId === "string"
                   ? data.selectedUploadPresetId.slice(0, 64)
+                  : undefined,
+              customSkulls: Array.isArray(data.customSkulls)
+                ? data.customSkulls.slice(0, 16)
+                : undefined,
+              activeCustomSkullId:
+                typeof data.activeCustomSkullId === "string"
+                  ? data.activeCustomSkullId.slice(0, 64)
                   : undefined,
               updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : new Date().toISOString(),
             });
@@ -1025,6 +1049,31 @@ function getOrCreateUserData(userId: string): UserSavedDataRecord {
   };
   userDataMap.set(userId, fresh);
   return fresh;
+}
+
+function sanitizeCustomSkullAsset(raw: unknown): CustomSkullAsset | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const dataUrl = typeof obj.dataUrl === "string" ? obj.dataUrl.trim() : "";
+  if (
+    !dataUrl ||
+    dataUrl.length > 4_000_000 ||
+    !/^data:image\/(png|webp|jpeg|jpg)(?:;[^;,]+)*;base64,[A-Za-z0-9+/=\s]+$/i.test(dataUrl)
+  ) {
+    return null;
+  }
+  const id =
+    typeof obj.id === "string" && /^[a-zA-Z0-9_-]{3,64}$/.test(obj.id)
+      ? obj.id
+      : `sk_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
+  const name = typeof obj.name === "string" ? obj.name.trim().slice(0, 64) || "Custom Skull" : "Custom Skull";
+  const width = clamp(Math.round(Number(obj.width) || 512), 16, 4096);
+  const height = clamp(Math.round(Number(obj.height) || 512), 16, 4096);
+  const createdAt =
+    typeof obj.createdAt === "string" && !Number.isNaN(Date.parse(obj.createdAt))
+      ? obj.createdAt
+      : new Date().toISOString();
+  return { id, name, dataUrl, width, height, createdAt };
 }
 
 function sanitizePreset(raw: unknown): SavedClipPreset | null {
@@ -1536,7 +1585,7 @@ async function probeVideo(filePath: string, allowAudioOnly = false) {
   }
 }
 
-const MAX_STREAM_CHUNK_BYTES = 4 * 1024 * 1024;
+const MAX_STREAM_CHUNK_BYTES = 8 * 1024 * 1024;
 const fastStartChecked = new Set<string>();
 const fastStartInProgress = new Map<string, Promise<void>>();
 const previewTranscodeInProgress = new Map<string, Promise<string>>();
@@ -1704,10 +1753,26 @@ async function isBrowserPlayableVideo(filePath: string): Promise<boolean> {
   }
 }
 
+function getPreviewProxyPath(projectId: string): string {
+  return path.join(WORK_DIR, projectId, "preview_h264.mp4");
+}
+
+function shouldBuildPreviewProxy(meta: {
+  sizeBytes?: number;
+  width?: number;
+  fps?: number;
+}): boolean {
+  return (
+    (meta.sizeBytes ?? 0) > 12 * 1024 * 1024 ||
+    (meta.width ?? 0) > 1280 ||
+    (meta.fps ?? 0) > 35
+  );
+}
+
 async function ensurePreviewMp4(projectId: string, sourcePath: string): Promise<string> {
   const projDir = path.join(WORK_DIR, projectId);
   fs.mkdirSync(projDir, { recursive: true });
-  const previewPath = path.join(projDir, "preview_h264.mp4");
+  const previewPath = getPreviewProxyPath(projectId);
   if (fs.existsSync(previewPath) && fs.statSync(previewPath).size > 1024) {
     return previewPath;
   }
@@ -1724,7 +1789,9 @@ async function ensurePreviewMp4(projectId: string, sourcePath: string): Promise<
           "-i",
           sourcePath,
           "-vf",
-          "scale='min(1280,iw)':-2:flags=bilinear,format=yuv420p",
+          "scale='min(960,iw)':-2:flags=bilinear,format=yuv420p",
+          "-r",
+          "30",
           "-c:v",
           "libx264",
           "-profile:v",
@@ -1732,7 +1799,17 @@ async function ensurePreviewMp4(projectId: string, sourcePath: string): Promise<
           "-preset",
           "ultrafast",
           "-crf",
-          "23",
+          "24",
+          "-g",
+          "30",
+          "-keyint_min",
+          "30",
+          "-sc_threshold",
+          "0",
+          "-maxrate",
+          "2200k",
+          "-bufsize",
+          "4400k",
           "-c:a",
           "aac",
           "-ac",
@@ -1967,6 +2044,8 @@ export function buildAssContent(opts: {
   mode: "phrase" | "single-word";
   offset: number;
   position: "bottom" | "middle" | "top";
+  captionX?: number;
+  captionY?: number;
   size: "sm" | "md" | "lg";
   neonOutlineConfig?: NeonOutlineConfig;
   cinematicGlowConfig?: CinematicGlowConfig;
@@ -2016,6 +2095,9 @@ export function buildAssContent(opts: {
   onScreenTextPosition?: "top" | "upper-middle" | "lower-middle";
   onScreenTextX?: number;
   onScreenTextY?: number;
+  onScreenTextSize?: number;
+  onScreenTextBoxWidth?: number;
+  onScreenTextBoxHeight?: number;
   onScreenTexts?: OnScreenTextItem[];
   gamingHookBanner?: GamingHookBannerConfig;
   splitRatio?: number;
@@ -2083,6 +2165,8 @@ export function buildAssContent(opts: {
     mode,
     offset,
     position,
+    captionX,
+    captionY,
     size,
     neonOutlineConfig,
     cinematicGlowConfig,
@@ -2095,6 +2179,9 @@ export function buildAssContent(opts: {
     onScreenTextPosition = "top",
     onScreenTextX,
     onScreenTextY,
+    onScreenTextSize = 1,
+    onScreenTextBoxWidth,
+    onScreenTextBoxHeight,
     onScreenTexts = [],
     gamingHookBanner,
     splitRatio,
@@ -2215,8 +2302,9 @@ export function buildAssContent(opts: {
   }
   const fontSize = Math.round(targetCssFontPx * getAssFontEmScale(fontName));
 
-  // OnScreen Text Style parameters (text-sm sm:text-base = 16px on ClipPlayer desktop stage)
-  const osTargetCssPx = 16 * stageToOut;
+  // OnScreen Text Style parameters (16px on ClipPlayer desktop stage * user size scale)
+  const osScale = clamp(Number(onScreenTextSize ?? 1) || 1, 0.5, 2.5);
+  const osTargetCssPx = 16 * stageToOut * osScale;
   const osFontSize = Math.round(osTargetCssPx * getAssFontEmScale("Noto Sans"));
   const osAlign = onScreenTextPosition === "lower-middle" ? 2 : 8;
   const osMarginV =
@@ -2230,7 +2318,7 @@ export function buildAssContent(opts: {
   let osOutlineCol = "&H00090D11";
   let osBackCol = "&HCC090D11";
   let osBorderStyle = 3;
-  let osOutline = Math.max(6, Math.round(12 * scaleFactor));
+  let osOutline = Math.max(4, Math.round(12 * scaleFactor * osScale));
   let osShadow = 0;
 
   if (onScreenTextStyle === "white-box") {
@@ -2238,36 +2326,36 @@ export function buildAssContent(opts: {
     osOutlineCol = "&H00FFFFFF";
     osBackCol = "&H80000000";
     osBorderStyle = 3;
-    osOutline = Math.max(7, Math.round(12 * scaleFactor));
-    osShadow = Math.max(2, Math.round(3 * scaleFactor));
+    osOutline = Math.max(5, Math.round(12 * scaleFactor * osScale));
+    osShadow = Math.max(2, Math.round(3 * scaleFactor * osScale));
   } else if (onScreenTextStyle === "bold-white") {
     osPrimary = "&H00FFFFFF";
     osOutlineCol = "&H00090D11";
     osBackCol = "&H90000000";
     osBorderStyle = 1;
-    osOutline = Math.max(3, Math.round(4.5 * scaleFactor));
-    osShadow = Math.max(2, Math.round(3.5 * scaleFactor));
+    osOutline = Math.max(2, Math.round(4.5 * scaleFactor * osScale));
+    osShadow = Math.max(2, Math.round(3.5 * scaleFactor * osScale));
   } else if (onScreenTextStyle === "lime-box") {
     osPrimary = "&H00090D11";
     osOutlineCol = "&H0035E6A3";
     osBackCol = "&H80000000";
     osBorderStyle = 3;
-    osOutline = Math.max(7, Math.round(12 * scaleFactor));
-    osShadow = Math.max(2, Math.round(3 * scaleFactor));
+    osOutline = Math.max(5, Math.round(12 * scaleFactor * osScale));
+    osShadow = Math.max(2, Math.round(3 * scaleFactor * osScale));
   } else if (onScreenTextStyle === "minimal") {
     osPrimary = "&H00F8FAFC";
     osOutlineCol = "&H402A170F"; // bg-slate-900/75 (#0F172A in BGR)
     osBackCol = "&H00000000";
     osBorderStyle = 3;
-    osOutline = Math.max(5, Math.round(9 * scaleFactor));
+    osOutline = Math.max(4, Math.round(9 * scaleFactor * osScale));
     osShadow = 0;
   } else if (onScreenTextStyle === "banner") {
     osPrimary = "&H00FFFFFF";
     osOutlineCol = "&H26110D09"; // bg-[#090D11]/85
     osBackCol = "&H80000000";
     osBorderStyle = 3;
-    osOutline = Math.max(7, Math.round(12 * scaleFactor));
-    osShadow = Math.max(2, Math.round(3 * scaleFactor));
+    osOutline = Math.max(5, Math.round(12 * scaleFactor * osScale));
+    osShadow = Math.max(2, Math.round(3 * scaleFactor * osScale));
   } else if (osAePalette) {
     osPrimary = osAePalette.core;
     osOutlineCol = "&H00000000";
@@ -2348,6 +2436,8 @@ Style: Default,${fontName},${fontSize},${stylePrimary},${styleSecondary},${outli
 Style: DefaultGlow,${fontName},${fontSize},&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,${bold},0,0,0,100,100,0,0,1,0,0,${alignment},${capMarginH},${capMarginH},${marginV},1
 Style: DefaultPill,${fontName},${fontSize},${pillMeta.text},&H000000FF,${pillMeta.bg},&H00000000,-1,0,0,0,100,100,0,0,3,${Math.max(4, Math.round(6.5 * scaleFactor))},0,${alignment},${capMarginH},${capMarginH},${marginV},1
 Style: OnScreen,Noto Sans,${osFontSize},${osPrimary},&H000000FF,${osOutlineCol},${osBackCol},-1,0,0,0,100,100,0,0,${osBorderStyle},${osOutline},${osShadow},${osAlign},${osMarginH},${osMarginH},${osMarginV},1
+Style: OnScreenUnboxed,Noto Sans,${osFontSize},${osPrimary},&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,${osAlign},${osMarginH},${osMarginH},${osMarginV},1
+Style: OnScreenBox,Noto Sans,${osFontSize},${osPrimary},&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
 Style: OnScreenGlow,Noto Sans,${osFontSize},&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,${osAlign},${osMarginH},${osMarginH},${osMarginV},1
 Style: ViralStamp,Liberation Serif,${stampFontSize},&H00C87AF4,&H000000FF,&H00120B08,&H90000000,-1,0,0,0,100,100,2,0,1,${stampOutline},${Math.max(3, Math.round(4 * scaleFactor))},5,32,32,20,1
 Style: ViralStampTbc,Liberation Serif,${tbcStampFontSize},&H004DD3FC,&H000000FF,&H40000000,&H40000000,-1,0,0,0,100,100,3,0,3,${tbcStampOutline},0,5,32,32,20,1
@@ -2360,17 +2450,36 @@ Style: GamingHook,Barlow Condensed,42,&H00000000,&H000000FF,&H00000000,&H0000000
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
 
+  const hasCustomCaptionX =
+    typeof captionX === "number" && Number.isFinite(captionX);
+  const hasCustomCaptionY =
+    typeof captionY === "number" && Number.isFinite(captionY);
+  const hasCustomCaptionPos = hasCustomCaptionX || hasCustomCaptionY;
   const centerX = Math.round(outW / 2);
+  const capCenterX = hasCustomCaptionX
+    ? Math.round(outW * (clamp(captionX!, 5, 95) / 100))
+    : centerX;
   const customSplitY =
     position === "middle" && typeof splitRatio === "number"
       ? Math.round(outH * clamp(splitRatio, 0.25, 0.75))
       : null;
-  const targetY =
+  const defaultCapY =
     position === "top"
-      ? marginV
+      ? 15
       : position === "middle"
-      ? customSplitY ?? Math.round(outH / 2)
-      : outH - marginV;
+      ? typeof splitRatio === "number"
+        ? Math.round(clamp(splitRatio, 0.25, 0.75) * 100)
+        : 50
+      : 85;
+  const targetY = hasCustomCaptionY
+    ? Math.round(outH * (clamp(captionY!, 5, 95) / 100))
+    : hasCustomCaptionX
+    ? Math.round(outH * (defaultCapY / 100))
+    : position === "top"
+    ? marginV
+    : position === "middle"
+    ? customSplitY ?? Math.round(outH / 2)
+    : outH - marginV;
 
   const osTargetY =
     osAlign === 2 ? outH - osMarginV : osMarginV;
@@ -2483,6 +2592,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     boxCoreColorAss?: string;
     posXY?: { x: number; y: number } | null;
     moveCoords?: { x1: number; y1: number; x2: number; y2: number; t1: number; t2: number; align: number } | null;
+    forceCoreLayer?: number;
   }) {
     const {
       startSec,
@@ -2498,6 +2608,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       boxCoreColorAss = "&H000000&",
       posXY,
       moveCoords,
+      forceCoreLayer,
     } = params;
     const sStr = formatAssTime(startSec);
     const eStr = formatAssTime(endSec);
@@ -2567,9 +2678,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           `\\pos(${posXY.x},${posXY.y + shOffY})`
         );
       } else {
-        const fallbackAlign = mainStyleName === "OnScreen" ? osAlign : alignment;
+        const fallbackAlign =
+          mainStyleName === "OnScreen" ? osAlign : hasCustomCaptionPos ? 5 : alignment;
+        const fallbackX = mainStyleName === "OnScreen" ? osPosX : capCenterX;
         const fallbackY = mainStyleName === "OnScreen" ? osTargetY : targetY;
-        shPrefix = `{\\an${fallbackAlign}\\pos(${centerX},${fallbackY + shOffY})}${shPrefix}`;
+        shPrefix = `{\\an${fallbackAlign}\\pos(${fallbackX},${fallbackY + shOffY})}${shPrefix}`;
       }
       const shBody = transformAssForOverlayLayer(formattedBody, {
         kind: "shadow",
@@ -2624,7 +2737,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       }
     }
 
-    const coreLayer = emitGlow ? 4 : emitDarkShadow ? 1 : 0;
+    const coreLayer =
+      typeof forceCoreLayer === "number"
+        ? forceCoreLayer
+        : emitGlow
+        ? 4
+        : emitDarkShadow
+        ? 1
+        : 0;
     lines.push(
       `Dialogue: ${coreLayer},${sStr},${eStr},${mainStyleName},,0,0,0,,${prefixTags}${formattedBody}`
     );
@@ -2698,7 +2818,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   );
   const osPosTag = `{\\an5\\pos(${osPosX},${osPosY})}`;
 
+  const osBoxWPct =
+    typeof onScreenTextBoxWidth === "number" &&
+    Number.isFinite(onScreenTextBoxWidth) &&
+    onScreenTextBoxWidth >= 1
+      ? clamp(onScreenTextBoxWidth, 1, 1000)
+      : 0;
+  const osBoxHPct =
+    typeof onScreenTextBoxHeight === "number" &&
+    Number.isFinite(onScreenTextBoxHeight) &&
+    onScreenTextBoxHeight >= 1
+      ? clamp(onScreenTextBoxHeight, 1, 1000)
+      : 0;
+  const osIsBox = osBorderStyle === 3;
+  const osCustomBoxW = osBoxWPct > 0 ? Math.round(outW * (osBoxWPct / 100)) : 0;
+  const osCustomBoxH = osBoxHPct > 0 ? Math.round(outH * (osBoxHPct / 100)) : 0;
+  const osPadX =
+    osTargetCssPx *
+    (onScreenTextStyle === "minimal" || onScreenTextStyle === "lime-box" ? 0.75 : 0.875);
+  const osPadY = osTargetCssPx * (onScreenTextStyle === "minimal" ? 0.25 : 0.375);
   const osMaxWidthPx = outW * 0.88;
+  const useCustomOsBox = osIsBox && (osCustomBoxW > 0 || osCustomBoxH > 0);
+
   if (onScreenTextEnabled && Array.isArray(onScreenTexts)) {
     for (const item of onScreenTexts) {
       if (!item.text || !item.text.trim()) continue;
@@ -2713,7 +2854,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       let osFormatted = wrapPlainAssText(cleanText, osMaxWidthPx, osTargetCssPx);
       let osPrefix = osPosTag;
       let osMoveCoords: { x1: number; y1: number; x2: number; y2: number; t1: number; t2: number; align: number } | null = null;
-      const osIsBox = osBorderStyle === 3;
       const emitOsGlow =
         Boolean(osAePalette) ||
         onScreenTextAnimation === "glow" ||
@@ -2735,6 +2875,82 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           ? "&H1C1CE6&"
           : "&H3B3BFF&";
       const osOutlineTag = osAePalette || osIsBox ? "" : `\\3c${osOutlineCol}&`;
+
+      if (useCustomOsBox) {
+        const wrappedIdx = wrapWordIndicesByWidth(osWords, osMaxWidthPx, osTargetCssPx);
+        const spaceW = osTargetCssPx * 0.28;
+        let maxLinePx = osTargetCssPx * 2;
+        for (const idxs of wrappedIdx) {
+          let lw = 0;
+          idxs.forEach((wi, pos) => {
+            const w = osWords[wi] || "";
+            const wEst = Array.from(w).reduce((acc, ch) => {
+              if (/[ilI1.,'!:;|]/.test(ch)) return acc + osTargetCssPx * 0.34;
+              if (/[MWmw@#%&]/.test(ch)) return acc + osTargetCssPx * 0.86;
+              if (/[A-Z]/.test(ch)) return acc + osTargetCssPx * 0.68;
+              return acc + osTargetCssPx * 0.56;
+            }, 0);
+            lw += wEst + (pos > 0 ? spaceW : 0);
+          });
+          if (lw > maxLinePx) maxLinePx = lw;
+        }
+        const lineCount = Math.max(1, wrappedIdx.length);
+        const boxW = Math.max(
+          4,
+          osCustomBoxW > 0
+            ? osCustomBoxW
+            : Math.min(Math.round(outW * 0.94), Math.round(maxLinePx + osPadX * 2.15))
+        );
+        const naturalBoxH = Math.round(lineCount * osTargetCssPx * 1.28 + osPadY * 2);
+        const boxH = Math.max(4, osCustomBoxH > 0 ? osCustomBoxH : naturalBoxH);
+        const rad = Math.max(
+          0,
+          Math.min(
+            Math.floor(boxW / 4),
+            Math.floor(boxH / 4),
+            Math.max(2, Math.round((onScreenTextStyle === "minimal" ? 6 : 8) * stageToOut))
+          )
+        );
+        const k = Math.round(rad * 0.45);
+        const rectPath =
+          rad >= 2
+            ? `m ${rad} 0 l ${boxW - rad} 0 b ${boxW - k} 0 ${boxW} ${k} ${boxW} ${rad} l ${boxW} ${boxH - rad} b ${boxW} ${boxH - k} ${boxW - k} ${boxH} ${boxW - rad} ${boxH} l ${rad} ${boxH} b ${k} ${boxH} 0 ${boxH - k} 0 ${boxH - rad} l 0 ${rad} b 0 ${k} ${k} 0 ${rad} 0`
+            : `m 0 0 l ${boxW} 0 ${boxW} ${boxH} 0 ${boxH}`;
+
+        const boxFillCol =
+          onScreenTextStyle === "white-box"
+            ? "&HFFFFFF&"
+            : onScreenTextStyle === "lime-box"
+            ? "&H35E6A3&"
+            : onScreenTextStyle === "minimal"
+            ? "&H2A170F&"
+            : "&H110D09&";
+        const boxFillAlpha =
+          onScreenTextStyle === "minimal"
+            ? "&H40&"
+            : onScreenTextStyle === "banner"
+            ? "&H26&"
+            : "&H00&";
+
+        const osSlideOffset = Math.round(24 * scaleFactor);
+        let boxAnimTags = `\\an5\\pos(${osPosX},${osPosY})`;
+        if (onScreenTextAnimation === "slide-up") {
+          boxAnimTags = `\\an5\\fad(110,80)\\move(${osPosX},${osPosY + osSlideOffset},${osPosX},${osPosY},0,150)`;
+        } else if (onScreenTextAnimation === "pop") {
+          boxAnimTags = `\\an5\\pos(${osPosX},${osPosY})\\fscx76\\fscy76\\fad(60,60)\\t(0,95,\\fscx108\\fscy108)\\t(95,175,\\fscx100\\fscy100)`;
+        } else if (onScreenTextAnimation === "zoom-slam") {
+          boxAnimTags = `\\an5\\pos(${osPosX},${osPosY})\\fscx142\\fscy142\\alpha&HAA&\\t(0,95,\\fscx95\\fscy95\\alpha&H00&)\\t(95,165,\\fscx100\\fscy100)`;
+        } else if (onScreenTextAnimation === "glow") {
+          boxAnimTags = `\\an5\\pos(${osPosX},${osPosY})\\fad(90,70)\\fscx96\\fscy96\\t(0,180,\\fscx100\\fscy100)`;
+        } else if (onScreenTextAnimation === "fade-in") {
+          boxAnimTags = `\\an5\\pos(${osPosX},${osPosY})\\fad(320,160)`;
+        } else if (onScreenTextAnimation === "ae-glow-drift") {
+          boxAnimTags = `\\an5\\pos(${osPosX},${osPosY})\\fad(280,140)\\fscx97\\fscy97\\t(0,360,0.4,\\fscx100\\fscy100)`;
+        }
+        lines.push(
+          `Dialogue: 0,${formatAssTime(relStart)},${formatAssTime(relEnd)},OnScreenBox,,0,0,0,,{${boxAnimTags}\\p1\\1c${boxFillCol}\\1a${boxFillAlpha}\\bord0\\shad0}${rectPath}{\\p0}`
+        );
+      }
 
       const formatOsCrimsonBody = (): string => {
         const splitIdx = getServerCrimsonSplitIdx(osWords);
@@ -2833,19 +3049,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         startSec: relStart,
         endSec: relEnd,
         glowStyleName: "OnScreenGlow",
-        mainStyleName: "OnScreen",
+        mainStyleName: useCustomOsBox ? "OnScreenUnboxed" : "OnScreen",
         prefixTags: osPrefix,
         formattedBody: osFormatted,
         emitGlow: emitOsGlow,
-        emitDarkShadow: emitOsDarkShadow,
+        emitDarkShadow: useCustomOsBox ? false : emitOsDarkShadow,
         forceGlowColorAss:
           onScreenTextAnimation === "glow" && !osAePalette
             ? getAnimatedGlowColorAss(onScreenTextStyle)
             : undefined,
-        isBoxBase: osIsBox,
+        isBoxBase: useCustomOsBox ? false : osIsBox,
         boxCoreColorAss: osBaseHex,
         posXY: osMoveCoords ? null : { x: osPosX, y: osPosY },
         moveCoords: osMoveCoords,
+        forceCoreLayer: useCustomOsBox ? 4 : undefined,
       });
     }
   }
@@ -2866,116 +3083,114 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       if (ghMetrics.lines.length > 0) {
         const rawX = Math.round(ghMetrics.bannerX);
         const rawY = Math.round(ghMetrics.bannerY);
-        const clipX = Math.max(0, Math.min(outW, rawX));
-        const clipY = Math.max(0, Math.min(outH, rawY));
-        const clipR = Math.max(0, Math.min(outW, rawX + Math.round(ghMetrics.bannerW)));
-        const clipB = Math.max(0, Math.min(outH, rawY + Math.round(ghMetrics.bannerH)));
-        const boxW = clipR - clipX;
-        const boxH = clipB - clipY;
-        if (boxW > 0 && boxH > 0) {
-          const assAlign =
-            resolvedHookBanner.textAlign === "left"
-              ? 4
-              : resolvedHookBanner.textAlign === "right"
-              ? 6
-              : 5;
-          const hookColorTag = `${hexToAssBgr(resolvedHookBanner.textColor, 0).replace(/^&H00/, "&H")}&`;
-          const hookBgTag = `${hexToAssBgr(resolvedHookBanner.backgroundColor, 0).replace(/^&H00/, "&H")}&`;
-          const hookFontTags =
-            resolvedHookBanner.fontFamily === "Barlow Condensed"
-              ? resolvedHookBanner.fontWeight === "semibold"
-                ? "\\fnBarlow Condensed SemiBold\\b0"
-                : "\\fnBarlow Condensed\\b1"
-              : resolvedHookBanner.fontFamily === "Poppins"
-              ? resolvedHookBanner.fontWeight === "semibold"
-                ? "\\fnPoppins SemiBold\\b0"
-                : "\\fnPoppins\\b1"
-              : resolvedHookBanner.fontFamily === "Bebas Neue"
-              ? "\\fnBebas Neue\\b0"
-              : resolvedHookBanner.fontFamily === "Noto Sans"
-              ? "\\fnNoto Sans\\b1"
-              : "\\fnLiberation Sans\\b1";
-          const startAss = formatAssTime(win.start);
-          const endAss = formatAssTime(win.end);
-          const anim = resolvedHookBanner.animation;
+        const rawW = Math.max(2, Math.round(ghMetrics.bannerW));
+        const rawH = Math.max(2, Math.round(ghMetrics.bannerH));
+        const assAlign =
+          resolvedHookBanner.textAlign === "left"
+            ? 4
+            : resolvedHookBanner.textAlign === "right"
+            ? 6
+            : 5;
+        const hookColorTag = `${hexToAssBgr(resolvedHookBanner.textColor, 0).replace(/^&H00/, "&H")}&`;
+        const hookBgTag = `${hexToAssBgr(resolvedHookBanner.backgroundColor, 0).replace(/^&H00/, "&H")}&`;
+        const hookFontTags =
+          resolvedHookBanner.fontFamily === "Barlow Condensed"
+            ? resolvedHookBanner.fontWeight === "semibold"
+              ? "\\fnBarlow Condensed SemiBold\\b0"
+              : "\\fnBarlow Condensed\\b1"
+            : resolvedHookBanner.fontFamily === "Poppins"
+            ? resolvedHookBanner.fontWeight === "semibold"
+              ? "\\fnPoppins SemiBold\\b0"
+              : "\\fnPoppins\\b1"
+            : resolvedHookBanner.fontFamily === "Bebas Neue"
+            ? "\\fnBebas Neue\\b0"
+            : resolvedHookBanner.fontFamily === "Noto Sans"
+            ? "\\fnNoto Sans\\b1"
+            : "\\fnLiberation Sans\\b1";
+        const startAss = formatAssTime(win.start);
+        const endAss = formatAssTime(win.end);
+        const anim = resolvedHookBanner.animation;
 
-          const hookAssFontPx =
-            ghMetrics.fontPx * getAssFontEmScale(resolvedHookBanner.fontFamily);
+        const hookAssFontPx =
+          ghMetrics.fontPx * getAssFontEmScale(resolvedHookBanner.fontFamily);
 
-          if (anim === "none") {
-            ghMetrics.lines.forEach((lineText, li) => {
-              const lineY = ghMetrics.lineCentersY[li];
-              lines.push(
-                `Dialogue: 12,${startAss},${endAss},GamingHook,,0,0,0,,{\\an${assAlign}\\q2\\pos(${ghMetrics.anchorX.toFixed(1)},${lineY.toFixed(1)})${hookFontTags}\\fs${hookAssFontPx.toFixed(1)}\\fsp${ghMetrics.letterSpacingPx.toFixed(2)}\\1c${hookColorTag}\\bord0\\shad0\\clip(${clipX},${clipY},${clipR},${clipB})}${escapeAssText(lineText)}`
-              );
-            });
+        if (anim === "none") {
+          ghMetrics.lines.forEach((lineText, li) => {
+            const lineY = ghMetrics.lineCentersY[li];
+            lines.push(
+              `Dialogue: 12,${startAss},${endAss},GamingHook,,0,0,0,,{\\an${assAlign}\\q2\\pos(${ghMetrics.anchorX.toFixed(1)},${lineY.toFixed(1)})${hookFontTags}\\fs${hookAssFontPx.toFixed(1)}\\fsp${ghMetrics.letterSpacingPx.toFixed(2)}\\1c${hookColorTag}\\bord0\\shad0}${escapeAssText(lineText)}`
+            );
+          });
+        } else {
+          const inSec = Math.min(resolvedHookBanner.animationDuration, winDur * 0.45);
+          const inMs = Math.max(80, Math.round(inSec * 1000));
+          const hasCustomEnd = win.end < totalClipDur - 0.05;
+          const outFadeMs = hasCustomEnd ? Math.min(160, Math.round(winDur * 220)) : 0;
+          const rectDraw = `m 0 0 l ${rawW} 0 ${rawW} ${rawH} 0 ${rawH}`;
+
+          let boxAssTags = "";
+          if (anim === "slide-down" || anim === "kinetic-pulse") {
+            const slideOffset = Math.max(24, Math.round(rawH * 1.05));
+            boxAssTags = `\\an7\\move(${rawX},${rawY - slideOffset},${rawX},${rawY},0,${inMs})\\p1\\1c${hookBgTag}\\bord0\\shad0\\fad(${Math.round(inMs * 0.35)},${outFadeMs})`;
+          } else if (anim === "pop-slam") {
+            const boxCx = (rawX + rawW / 2).toFixed(1);
+            const boxCy = (rawY + rawH / 2).toFixed(1);
+            const tPopPeak = Math.round(inMs * 0.72);
+            boxAssTags = `\\an5\\pos(${boxCx},${boxCy})\\p1\\1c${hookBgTag}\\bord0\\shad0\\fad(${Math.round(inMs * 0.3)},${outFadeMs})\\fscx90\\fscy82\\t(0,${tPopPeak},\\fscx102\\fscy103)\\t(${tPopPeak},${inMs},\\fscx100\\fscy100)`;
+          } else if (anim === "wipe-reveal") {
+            const wClipX = Math.max(0, Math.min(outW, rawX));
+            const wClipY = Math.max(0, Math.min(outH, rawY));
+            const wClipR = Math.max(wClipX, Math.min(outW, rawX + rawW));
+            const wClipB = Math.max(wClipY, Math.min(outH, rawY + rawH));
+            boxAssTags = `\\an7\\pos(${rawX},${rawY})\\p1\\1c${hookBgTag}\\bord0\\shad0\\fad(${Math.round(inMs * 0.25)},${outFadeMs})\\clip(${wClipX},${wClipY},${wClipX},${wClipB})\\t(0,${inMs},\\clip(${wClipX},${wClipY},${wClipR},${wClipB}))`;
           } else {
-            const inSec = Math.min(resolvedHookBanner.animationDuration, winDur * 0.45);
-            const inMs = Math.max(80, Math.round(inSec * 1000));
-            const hasCustomEnd = win.end < totalClipDur - 0.05;
-            const outFadeMs = hasCustomEnd ? Math.min(160, Math.round(winDur * 220)) : 0;
-            const rectDraw = `m 0 0 l ${boxW} 0 ${boxW} ${boxH} 0 ${boxH}`;
+            // fade-rise
+            boxAssTags = `\\an7\\pos(${rawX},${rawY})\\p1\\1c${hookBgTag}\\bord0\\shad0\\fad(${Math.round(inMs * 0.75)},${outFadeMs})`;
+          }
 
-            let boxAssTags = "";
+          lines.push(
+            `Dialogue: 11,${startAss},${endAss},GamingHook,,0,0,0,,{${boxAssTags}}${rectDraw}{\\p0}`
+          );
+
+          let pulseTags = "";
+          if (anim === "kinetic-pulse") {
+            const winMs = Math.round(winDur * 1000);
+            for (let tPulse = inMs + 150; tPulse + 420 <= winMs; tPulse += 2400) {
+              pulseTags += `\\t(${tPulse},${tPulse + 210},\\fscx105\\fscy105)\\t(${tPulse + 210},${tPulse + 420},\\fscx100\\fscy100)`;
+            }
+          }
+
+          ghMetrics.lines.forEach((lineText, li) => {
+            const lineY = ghMetrics.lineCentersY[li];
+            const anchorXStr = ghMetrics.anchorX.toFixed(1);
+            const lineYStr = lineY.toFixed(1);
+            let textAnimTags = "";
+
             if (anim === "slide-down" || anim === "kinetic-pulse") {
-              const slideOffset = Math.max(24, Math.round(boxH * 1.05));
-              boxAssTags = `\\an7\\move(${clipX},${clipY - slideOffset},${clipX},${clipY},0,${inMs})\\p1\\1c${hookBgTag}\\bord0\\shad0\\fad(${Math.round(inMs * 0.35)},${outFadeMs})`;
+              const slideOffset = Math.max(24, Math.round(rawH * 1.05));
+              const tDelay = Math.round(inMs * 0.14);
+              const tFadeEnd = Math.max(tDelay + 40, Math.round(inMs * 0.58));
+              textAnimTags = `\\move(${anchorXStr},${(lineY - slideOffset).toFixed(1)},${anchorXStr},${lineYStr},0,${inMs})\\fad(0,${outFadeMs})\\alpha&HFF&\\t(${tDelay},${tFadeEnd},\\alpha&H00&)${pulseTags}`;
             } else if (anim === "pop-slam") {
-              const boxCx = (clipX + boxW / 2).toFixed(1);
-              const boxCy = (clipY + boxH / 2).toFixed(1);
-              const tPopPeak = Math.round(inMs * 0.72);
-              boxAssTags = `\\an5\\pos(${boxCx},${boxCy})\\p1\\1c${hookBgTag}\\bord0\\shad0\\fad(${Math.round(inMs * 0.3)},${outFadeMs})\\fscx90\\fscy82\\t(0,${tPopPeak},\\fscx102\\fscy103)\\t(${tPopPeak},${inMs},\\fscx100\\fscy100)`;
+              const tDelay = Math.round(inMs * 0.08);
+              const tFadeEnd = Math.max(tDelay + 40, Math.round(inMs * 0.45));
+              const tPeak = Math.max(tDelay + 60, Math.round(inMs * 0.76));
+              textAnimTags = `\\pos(${anchorXStr},${lineYStr})\\fad(0,${outFadeMs})\\alpha&HFF&\\fscx124\\fscy124\\blur4\\t(${tDelay},${tFadeEnd},\\alpha&H00&\\blur0)\\t(${tDelay},${tPeak},\\fscx96\\fscy96)\\t(${tPeak},${inMs},\\fscx100\\fscy100)`;
             } else if (anim === "wipe-reveal") {
-              boxAssTags = `\\an7\\pos(${clipX},${clipY})\\p1\\1c${hookBgTag}\\bord0\\shad0\\fad(${Math.round(inMs * 0.25)},${outFadeMs})\\clip(${clipX},${clipY},${clipX},${clipB})\\t(0,${inMs},\\clip(${clipX},${clipY},${clipR},${clipB}))`;
+              const tDelay = Math.round(inMs * 0.18);
+              const tFadeEnd = Math.max(tDelay + 40, Math.round(inMs * 0.68));
+              textAnimTags = `\\move(${anchorXStr},${(lineY + 6).toFixed(1)},${anchorXStr},${lineYStr},${tDelay},${inMs})\\fad(0,${outFadeMs})\\alpha&HFF&\\t(${tDelay},${tFadeEnd},\\alpha&H00&)\\clip(0,0,0,${outH})\\t(0,${inMs},\\clip(0,0,${outW},${outH}))`;
             } else {
               // fade-rise
-              boxAssTags = `\\an7\\pos(${clipX},${clipY})\\p1\\1c${hookBgTag}\\bord0\\shad0\\fad(${Math.round(inMs * 0.75)},${outFadeMs})`;
+              const tDelay = Math.round(inMs * 0.1);
+              const risePx = Math.max(8, Math.round(rawH * 0.24));
+              textAnimTags = `\\move(${anchorXStr},${(lineY + risePx).toFixed(1)},${anchorXStr},${lineYStr},${tDelay},${inMs})\\fad(0,${outFadeMs})\\alpha&HFF&\\t(${tDelay},${inMs},\\alpha&H00&)`;
             }
 
             lines.push(
-              `Dialogue: 11,${startAss},${endAss},GamingHook,,0,0,0,,{${boxAssTags}}${rectDraw}{\\p0}`
+              `Dialogue: 12,${startAss},${endAss},GamingHook,,0,0,0,,{\\an${assAlign}\\q2${textAnimTags}${hookFontTags}\\fs${hookAssFontPx.toFixed(1)}\\fsp${ghMetrics.letterSpacingPx.toFixed(2)}\\1c${hookColorTag}\\bord0\\shad0}${escapeAssText(lineText)}`
             );
-
-            let pulseTags = "";
-            if (anim === "kinetic-pulse") {
-              const winMs = Math.round(winDur * 1000);
-              for (let tPulse = inMs + 150; tPulse + 420 <= winMs; tPulse += 2400) {
-                pulseTags += `\\t(${tPulse},${tPulse + 210},\\fscx105\\fscy105)\\t(${tPulse + 210},${tPulse + 420},\\fscx100\\fscy100)`;
-              }
-            }
-
-            ghMetrics.lines.forEach((lineText, li) => {
-              const lineY = ghMetrics.lineCentersY[li];
-              const anchorXStr = ghMetrics.anchorX.toFixed(1);
-              const lineYStr = lineY.toFixed(1);
-              let textAnimTags = "";
-
-              if (anim === "slide-down" || anim === "kinetic-pulse") {
-                const slideOffset = Math.max(24, Math.round(boxH * 1.05));
-                const tDelay = Math.round(inMs * 0.14);
-                const tFadeEnd = Math.max(tDelay + 40, Math.round(inMs * 0.58));
-                textAnimTags = `\\move(${anchorXStr},${(lineY - slideOffset).toFixed(1)},${anchorXStr},${lineYStr},0,${inMs})\\fad(0,${outFadeMs})\\alpha&HFF&\\t(${tDelay},${tFadeEnd},\\alpha&H00&)${pulseTags}`;
-              } else if (anim === "pop-slam") {
-                const tDelay = Math.round(inMs * 0.08);
-                const tFadeEnd = Math.max(tDelay + 40, Math.round(inMs * 0.45));
-                const tPeak = Math.max(tDelay + 60, Math.round(inMs * 0.76));
-                textAnimTags = `\\pos(${anchorXStr},${lineYStr})\\fad(0,${outFadeMs})\\alpha&HFF&\\fscx124\\fscy124\\blur4\\t(${tDelay},${tFadeEnd},\\alpha&H00&\\blur0)\\t(${tDelay},${tPeak},\\fscx96\\fscy96)\\t(${tPeak},${inMs},\\fscx100\\fscy100)`;
-              } else if (anim === "wipe-reveal") {
-                const tDelay = Math.round(inMs * 0.18);
-                const tFadeEnd = Math.max(tDelay + 40, Math.round(inMs * 0.68));
-                textAnimTags = `\\move(${anchorXStr},${(lineY + 6).toFixed(1)},${anchorXStr},${lineYStr},${tDelay},${inMs})\\fad(0,${outFadeMs})\\alpha&HFF&\\t(${tDelay},${tFadeEnd},\\alpha&H00&)\\clip(${clipX},${clipY},${clipX},${clipB})\\t(0,${inMs},\\clip(${clipX},${clipY},${clipR},${clipB}))`;
-              } else {
-                // fade-rise
-                const tDelay = Math.round(inMs * 0.1);
-                const risePx = Math.max(8, Math.round(boxH * 0.24));
-                textAnimTags = `\\move(${anchorXStr},${(lineY + risePx).toFixed(1)},${anchorXStr},${lineYStr},${tDelay},${inMs})\\fad(0,${outFadeMs})\\alpha&HFF&\\t(${tDelay},${inMs},\\alpha&H00&)\\clip(${clipX},${clipY},${clipR},${clipB})`;
-              }
-
-              lines.push(
-                `Dialogue: 12,${startAss},${endAss},GamingHook,,0,0,0,,{\\an${assAlign}\\q2${textAnimTags}${hookFontTags}\\fs${hookAssFontPx.toFixed(1)}\\fsp${ghMetrics.letterSpacingPx.toFixed(2)}\\1c${hookColorTag}\\bord0\\shad0}${escapeAssText(lineText)}`
-              );
-            });
-          }
+          });
         }
       }
     }
@@ -2999,7 +3214,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     );
   }
 
-  if (endingEffect && endingEffect !== "none" && totalClipDur >= 2.2) {
+  if (endingEffect && endingEffect !== "none" && endingEffect !== "skull" && totalClipDur >= 2.2) {
     const endingFreezeDur = getEndingFreezeDurationSec(
       endingEffect,
       totalClipDur,
@@ -3007,26 +3222,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     );
     const fxStart = Math.max(0.2, totalClipDur - Math.max(0.5, endingFreezeDur));
     const hasEmoji = Boolean(endingEmoji && endingEmoji.trim());
-    if (endingEffect === "skull") {
-      if (hasEmoji) {
-        const minDim = Math.min(outW, outH);
-        const skScale = clamp(Number(skullConfig?.scale ?? 1), 0.6, 1.6);
-        const skPos = skullConfig?.position || "center";
-        const skullMainH = Math.round(clamp(minDim * 0.32 * skScale, 32, minDim * 0.78));
-        const skullCy =
-          skPos === "split-line"
-            ? Math.round(outH * (typeof splitRatio === "number" ? clamp(splitRatio, 0.25, 0.75) : 0.44))
-            : skPos === "top"
-            ? Math.round(outH * 0.24)
-            : skPos === "bottom"
-            ? Math.round(outH * 0.76)
-            : Math.round(outH * 0.5);
-        const emojiY = Math.min(outH - Math.round(64 * scaleFactor), Math.round(skullCy + skullMainH * 0.5 + 48 * scaleFactor));
-        lines.push(
-          `Dialogue: 3,${formatAssTime(fxStart)},${formatAssTime(totalClipDur)},ViralStamp,,0,0,0,,{\\fnNoto Color Emoji\\fs${Math.round(82 * scaleFactor)}\\bord0\\shad0\\pos(${centerX},${emojiY})\\fscx70\\fscy70\\t(0,140,\\fscx110\\fscy110)\\t(140,220,\\fscx100\\fscy100)}${escapeAssText(endingEmoji.trim())}`
-        );
-      }
-    } else {
+    if (true) {
       const stampText =
         endingEffect === "busted"
           ? "busted"
@@ -3210,12 +3406,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         );
         if (dialogueEnd - dialogueStart < 0.04) continue;
 
-        const groupCenterY =
-          position === "top"
-            ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
-            : position === "bottom"
-            ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
-            : customSplitY ?? Math.round(outH / 2);
+        const groupCenterY = hasCustomCaptionY
+          ? Math.round(outH * (clamp(captionY!, 5, 95) / 100))
+          : hasCustomCaptionX
+          ? Math.round(outH * (defaultCapY / 100))
+          : position === "top"
+          ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
+          : position === "bottom"
+          ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
+          : customSplitY ?? Math.round(outH / 2);
 
         const topY = groupCenterY - metrics.totalHeight / 2;
         const y1 = topY + metrics.l1BlockHeight / 2;
@@ -3327,11 +3526,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           let charCursor = 0;
           subLines.forEach((sub, sIdx) => {
             const subCenterY = Math.round(blockTopY + (sIdx + 0.5) * lineH);
-            const baseTags = `\\an5\\q2\\pos(${centerX},${subCenterY})${fontTags}\\fs${neonAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${colorAss}\\3c${colorAss}\\shad0`;
+            const baseTags = `\\an5\\q2\\pos(${capCenterX},${subCenterY})${fontTags}\\fs${neonAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${colorAss}\\3c${colorAss}\\shad0`;
 
             if (hasGlow) {
               const sOffY = Math.max(2, Math.round(3 * metrics.resScale));
-              const shadowTags = `\\an5\\q2\\pos(${centerX},${subCenterY + sOffY})${fontTags}\\fs${neonAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c&H000000&\\3c&H000000&\\bord${Math.max(1.0, (isSolid ? 1.2 : metrics.strokePx + 0.8) * metrics.resScale).toFixed(2)}\\blur${Math.max(4.0, Math.min(18.0, 8.0 * metrics.resScale)).toFixed(1)}\\shad0`;
+              const shadowTags = `\\an5\\q2\\pos(${capCenterX},${subCenterY + sOffY})${fontTags}\\fs${neonAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c&H000000&\\3c&H000000&\\bord${Math.max(1.0, (isSolid ? 1.2 : metrics.strokePx + 0.8) * metrics.resScale).toFixed(2)}\\blur${Math.max(4.0, Math.min(18.0, 8.0 * metrics.resScale)).toFixed(1)}\\shad0`;
               lines.push(
                 `Dialogue: 0,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${shadowTags}}${buildSubCharTimedText(sub, charCursor, "shadow")}`
               );
@@ -3421,12 +3620,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         );
         if (dialogueEnd - dialogueStart < 0.04) continue;
 
-        const groupCenterY =
-          position === "top"
-            ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
-            : position === "bottom"
-            ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
-            : customSplitY ?? Math.round(outH / 2);
+        const groupCenterY = hasCustomCaptionY
+          ? Math.round(outH * (clamp(captionY!, 5, 95) / 100))
+          : hasCustomCaptionX
+          ? Math.round(outH * (defaultCapY / 100))
+          : position === "top"
+          ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
+          : position === "bottom"
+          ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
+          : customSplitY ?? Math.round(outH / 2);
 
         const topY = groupCenterY - metrics.totalHeight / 2;
         const y1 = topY + metrics.l1BlockHeight / 2;
@@ -3536,11 +3738,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           let wordCursor = 0;
           subLines.forEach((sub, sIdx) => {
             const subCenterY = Math.round(blockTopY + (sIdx + 0.5) * lineH);
-            const baseTags = `\\an5\\q2\\pos(${centerX},${subCenterY})${fontTags}\\fs${cinAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${colorAss}\\3c${colorAss}\\shad0`;
+            const baseTags = `\\an5\\q2\\pos(${capCenterX},${subCenterY})${fontTags}\\fs${cinAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${colorAss}\\3c${colorAss}\\shad0`;
 
             // Deep dark backdrop shadow behind text + glow
             const sOffY = Math.max(2, Math.round(metrics.glowRadiusPx * 0.18));
-            const shadowTags = `\\an5\\q2\\pos(${centerX},${subCenterY + sOffY})${fontTags}\\fs${cinAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c&H000000&\\3c&H000000&\\bord${Math.max(1.4, metrics.glowRadiusPx * 0.09).toFixed(2)}\\blur${Math.max(5.5, metrics.glowRadiusPx * 0.65).toFixed(1)}\\shad0`;
+            const shadowTags = `\\an5\\q2\\pos(${capCenterX},${subCenterY + sOffY})${fontTags}\\fs${cinAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c&H000000&\\3c&H000000&\\bord${Math.max(1.4, metrics.glowRadiusPx * 0.09).toFixed(2)}\\blur${Math.max(5.5, metrics.glowRadiusPx * 0.65).toFixed(1)}\\shad0`;
             lines.push(
               `Dialogue: 1,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${shadowTags}}${buildSubWordTimedText(sub, wordCursor, "shadow")}`
             );
@@ -3628,12 +3830,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         );
         if (dialogueEnd - dialogueStart < 0.04) continue;
 
-        const groupCenterY =
-          position === "top"
-            ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
-            : position === "bottom"
-            ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
-            : customSplitY ?? Math.round(outH / 2);
+        const groupCenterY = hasCustomCaptionY
+          ? Math.round(outH * (clamp(captionY!, 5, 95) / 100))
+          : hasCustomCaptionX
+          ? Math.round(outH * (defaultCapY / 100))
+          : position === "top"
+          ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
+          : position === "bottom"
+          ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
+          : customSplitY ?? Math.round(outH / 2);
 
         const topY = groupCenterY - metrics.totalHeight / 2;
         const y1 = topY + metrics.l1BlockHeight / 2;
@@ -3778,7 +3983,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             // 1. Clean behind-text directional & ambient dark contrast shadow matching ClipPlayer CSS
             if (hasShadow) {
-              const sx = Math.round(centerX + metrics.shadowOffsetXPx);
+              const sx = Math.round(capCenterX + metrics.shadowOffsetXPx);
               const sy = Math.round(subCenterY + metrics.shadowOffsetYPx * 1.25);
               const ambientSBord = Math.max(1.4, metrics.refScale * 1.8);
               const ambientSBlur = Math.max(5.0, Math.min(36, metrics.shadowBlurPx * 1.45 + 3.0));
@@ -3788,7 +3993,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 `Dialogue: 0,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${ambientBase}}${buildSubTimedWords(sub, wordCursor, "ambient-shadow", ambOp, ambOp * 0.9)}`
               );
 
-              const csx = Math.round(centerX + metrics.shadowOffsetXPx * 0.7);
+              const csx = Math.round(capCenterX + metrics.shadowOffsetXPx * 0.7);
               const csy = Math.round(subCenterY + Math.max(2.2 * metrics.refScale, metrics.shadowOffsetYPx * 0.85));
               const cSBord = Math.max(0.7, 1.0 * metrics.refScale);
               const cSBlur = Math.max(1.8, Math.min(10, metrics.shadowBlurPx * 0.35));
@@ -3827,7 +4032,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
               const innerFillOp = clamp(0.9 * gScale, 0.24, 0.96);
               const innerBordOp = clamp(0.94 * gScale, 0.26, 0.98);
 
-              const glowBase = `\\an5\\q2\\pos(${centerX},${subCenterY})${fontTags}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${glowAss}\\3c${glowAss}\\shad0`;
+              const glowBase = `\\an5\\q2\\pos(${capCenterX},${subCenterY})${fontTags}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${glowAss}\\3c${glowAss}\\shad0`;
               lines.push(
                 `Dialogue: 2,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${glowBase}\\bord${cloudBord.toFixed(2)}\\blur${cloudBlur.toFixed(1)}}${buildSubTimedWords(sub, wordCursor, "cloud-glow", cloudFillOp, cloudBordOp)}`
               );
@@ -3841,7 +4046,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             const coreBord = hasStroke ? metrics.strokePx : 0;
             const coreStrokeTags = hasStroke ? `\\3c${strokeColorAss}` : `\\3c${lineColorAss}`;
-            const coreBase = `\\an5\\q2\\pos(${centerX},${subCenterY})${fontTags}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${lineColorAss}${coreStrokeTags}\\shad0\\bord${coreBord.toFixed(2)}\\blur0.2`;
+            const coreBase = `\\an5\\q2\\pos(${capCenterX},${subCenterY})${fontTags}\\fs${cgAssFontPx.toFixed(1)}\\fsp${letterPx.toFixed(2)}\\1c${lineColorAss}${coreStrokeTags}\\shad0\\bord${coreBord.toFixed(2)}\\blur0.2`;
             lines.push(
               `Dialogue: 5,${formatAssTime(dialogueStart)},${formatAssTime(dialogueEnd)},NeonBase,,0,0,0,,{${coreBase}}${buildSubTimedWords(sub, wordCursor, "core", 1.0, hasStroke ? cgCfg.strokeOpacity : 0)}`
             );
@@ -3931,7 +4136,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const capCrimsonHex = style === "clean" ? "&H1C1CE6&" : "&H3B3BFF&";
       const capOutlineTag = capAePalette || capIsBox ? "" : `\\3c${outlineColor}&`;
       const capMaxWidthPx = outW * 0.86;
-      const needsManualWrap = customSplitY !== null || animation === "slide-up";
+      const useExplicitCapPos = customSplitY !== null || hasCustomCaptionPos;
+      const capPosAlign = hasCustomCaptionPos ? 5 : alignment;
+      const needsManualWrap = useExplicitCapPos || animation === "slide-up";
 
       if (mode === "single-word") {
         for (let i = 0; i < wordTimings.length; i++) {
@@ -3955,8 +4162,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           let formattedWord = escapeAssText(wt.text);
           let wordMoveCoords: { x1: number; y1: number; x2: number; y2: number; t1: number; t2: number; align: number } | null = null;
           let singleWordSplitPrefix =
-            customSplitY !== null && animation !== "slide-up"
-              ? `{\\pos(${centerX},${targetY})}`
+            useExplicitCapPos && animation !== "slide-up"
+              ? `{\\an${capPosAlign}\\q2\\pos(${capCenterX},${targetY})}`
               : "";
 
           if (speedMeta || isEmph) {
@@ -3986,8 +4193,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             formattedWord = `{${italicTag}${speedMeta || isEmph ? `\\c${wordTargetColor}&` : ""}\\fscy45\\alpha&HAA&\\t(0,75,\\fscy108\\alpha&H00&)\\t(75,135,\\fscy100)}${escapeAssText(wt.text)}`;
           } else if (animation === "slide-up") {
             const yOffset = Math.round(20 * scaleFactor);
-            singleWordSplitPrefix = `{\\an${alignment}\\fad(40,20)\\move(${centerX},${targetY + yOffset},${centerX},${targetY},0,95)}`;
-            wordMoveCoords = { x1: centerX, y1: targetY + yOffset, x2: centerX, y2: targetY, t1: 0, t2: 95, align: alignment };
+            singleWordSplitPrefix = `{\\an${capPosAlign}\\q2\\fad(40,20)\\move(${capCenterX},${targetY + yOffset},${capCenterX},${targetY},0,95)}`;
+            wordMoveCoords = { x1: capCenterX, y1: targetY + yOffset, x2: capCenterX, y2: targetY, t1: 0, t2: 95, align: capPosAlign };
             formattedWord = `{${italicTag}${speedMeta || isEmph ? `\\c${wordTargetColor}&` : ""}}${escapeAssText(wt.text)}`;
           } else if (animation === "karaoke") {
             formattedWord = `{${italicTag}\\c${wordTargetColor}&}${escapeAssText(wt.text)}`;
@@ -4083,7 +4290,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             isBoxBase: capIsBox && !isSinglePill,
             boxCoreColorAss: `${wordTargetColor.replace(/^&H00/, "&H")}&`,
             posXY:
-              !wordMoveCoords && customSplitY !== null ? { x: centerX, y: targetY } : null,
+              !wordMoveCoords && useExplicitCapPos ? { x: capCenterX, y: targetY } : null,
             moveCoords: wordMoveCoords,
           });
           lastSingleWordEnd = wEnd;
@@ -4403,8 +4610,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           formatted = `{\\fscx74\\fscy74\\t(0,110,\\fscx109\\fscy109)\\t(110,200,\\fscx100\\fscy100)}${formatted}`;
         } else if (animation === "slide-up") {
           const yOffset = Math.round(24 * scaleFactor);
-          phraseMovePrefix = `{\\an${alignment}\\fad(80,40)\\move(${centerX},${targetY + yOffset},${centerX},${targetY},0,150)}`;
-          phraseMoveCoords = { x1: centerX, y1: targetY + yOffset, x2: centerX, y2: targetY, t1: 0, t2: 150, align: alignment };
+          phraseMovePrefix = `{\\an${capPosAlign}\\q2\\fad(80,40)\\move(${capCenterX},${targetY + yOffset},${capCenterX},${targetY},0,150)}`;
+          phraseMoveCoords = { x1: capCenterX, y1: targetY + yOffset, x2: capCenterX, y2: targetY, t1: 0, t2: 150, align: capPosAlign };
         } else if (animation === "fade-in") {
           formatted = `{\\fad(260,120)}${formatted}`;
         } else if (animation === "ae-glow-drift") {
@@ -4417,8 +4624,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const splitPosPrefix =
         phraseMovePrefix
           ? phraseMovePrefix
-          : customSplitY !== null
-          ? `{\\pos(${centerX},${targetY})}`
+          : useExplicitCapPos
+          ? `{\\an${capPosAlign}\\q2\\pos(${capCenterX},${targetY})}`
           : "";
       const phraseBoostPrefix = capEmphasisFsTag ? `{${capEmphasisFsTag}}` : "";
       const phPrefix = `${splitPosPrefix}${phraseBoostPrefix}`;
@@ -4456,7 +4663,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         isBoxBase: capIsBox,
         boxCoreColorAss: capBaseHex,
         posXY:
-          !phraseMoveCoords && customSplitY !== null ? { x: centerX, y: targetY } : null,
+          !phraseMoveCoords && useExplicitCapPos ? { x: capCenterX, y: targetY } : null,
         moveCoords: phraseMoveCoords,
       });
 
@@ -4853,6 +5060,7 @@ export function buildViralFxFilters(opts: {
   aiEditStyle?: AiEditStyle;
   aiEditDecisions?: AiEditDecision[];
   cinematicSmokeBackdrop?: number;
+  includeSkullFlashAndBlur?: boolean;
 }): string[] {
   const filters: string[] = [];
   const {
@@ -4878,21 +5086,35 @@ export function buildViralFxFilters(opts: {
     aiEditStyle,
     aiEditDecisions = [],
     cinematicSmokeBackdrop = 0,
+    includeSkullFlashAndBlur = true,
   } = opts;
   const isPodcastEdit = aiEditStyle === "viral-podcast";
   const isPhonkSkullStyle = aiEditStyle === "phonk-skull";
   const safeFps = Math.round(clamp(fps || 30, 24, 60));
 
-  const endingFreezeDur = getEndingFreezeDurationSec(
-    endingEffect,
-    clipDur,
-    skullConfig?.freezeDurationSec
-  );
+  const skullTiming =
+    endingEffect === "skull"
+      ? getSkullEndingTiming(clipDur, skullConfig?.freezeDurationSec)
+      : null;
+  const endingFreezeDur =
+    endingEffect === "skull"
+      ? skullTiming?.active
+        ? skullTiming.totalDur
+        : 0
+      : getEndingFreezeDurationSec(
+          endingEffect,
+          clipDur,
+          skullConfig?.freezeDurationSec
+        );
   const skullVariant: SkullVariant = skullConfig?.variant || "classic-phonk";
-  const hasEndingFx = endingEffect !== "none" && endingFreezeDur > 0 && clipDur >= 2.2;
-  const isSkullEnding = endingEffect === "skull" && hasEndingFx;
-  const fxStartSec = hasEndingFx ? Math.max(0.2, clipDur - endingFreezeDur) : clipDur;
-  const fxStartStr = fxStartSec.toFixed(2);
+  const isSkullEnding = endingEffect === "skull" && Boolean(skullTiming?.active);
+  const hasEndingFx = isSkullEnding || (endingEffect !== "none" && endingFreezeDur > 0 && clipDur >= 2.2);
+  const fxStartSec = isSkullEnding && skullTiming
+    ? skullTiming.startSec
+    : hasEndingFx
+    ? Math.max(0.2, clipDur - endingFreezeDur)
+    : clipDur;
+  const fxStartStr = fxStartSec.toFixed(3);
   const normalEnableExpr = hasEndingFx ? `lt(t\\,${fxStartStr})` : undefined;
 
   const enabledDecisions = Array.isArray(aiEditDecisions)
@@ -4932,6 +5154,7 @@ export function buildViralFxFilters(opts: {
   const decisionFlashEvents: Array<{ start: number; end: number; color: "green" | "red" | "gold" | "white" | "police" }> = [];
   const shakeAllowed = !isPhonkSkullStyle || Boolean(impactShake);
 
+  const isWholeVideoFit = cropMode === "fit";
   for (const { d, s, e } of enabledDecisions) {
     if (hasEndingFx && s >= fxStartSec - 0.05) continue;
     const isPaneSpecific = cropMode === "split" && (d.targetPane === "top" || d.targetPane === "bottom");
@@ -4942,7 +5165,7 @@ export function buildViralFxFilters(opts: {
         1,
         2.35
       );
-      const delta = isPodcastEdit ? 0 : tz - 1;
+      const delta = isPodcastEdit || isWholeVideoFit ? 0 : tz - 1;
       const dur = Math.max(0.08, e - s);
       const a = Math.min(d.type === "punch-in" ? 0.08 : 0.28, dur * 0.45);
       const r = Math.min(d.type === "punch-in" ? 0.14 : 0.28, dur * 0.45);
@@ -4951,10 +5174,10 @@ export function buildViralFxFilters(opts: {
           `${delta.toFixed(3)}*between(it\\,${s.toFixed(2)}\\,${e.toFixed(2)})*min(1\\,max(0\\,(it-${s.toFixed(2)})/${Math.max(0.03, a).toFixed(2)}))*min(1\\,max(0\\,(${e.toFixed(2)}-it)/${Math.max(0.03, r).toFixed(2)}))`
         );
       }
-      if (typeof d.targetX === "number") {
+      if (!isWholeVideoFit && typeof d.targetX === "number") {
         focusXWindows.push({ s, e, val: clamp(d.targetX, 0.05, 0.95) });
       }
-      if (typeof d.targetY === "number") {
+      if (!isWholeVideoFit && typeof d.targetY === "number") {
         focusYWindows.push({ s, e, val: clamp(d.targetY, 0.05, 0.95) });
       }
       if (d.impactShake && !isPodcastEdit && shakeAllowed && d.flashColor !== "white" && !isPhonkSkullStyle) {
@@ -4968,23 +5191,23 @@ export function buildViralFxFilters(opts: {
         });
       }
     } else if (d.type === "crop" && !isPaneSpecific) {
-      if (!isPodcastEdit && typeof d.zoomScale === "number" && d.zoomScale > 1.01) {
+      if (!isPodcastEdit && !isWholeVideoFit && typeof d.zoomScale === "number" && d.zoomScale > 1.01) {
         const delta = clamp(d.zoomScale, 1, 2.35) - 1;
         stageZoomTerms.push(
           `${delta.toFixed(3)}*between(it\\,${s.toFixed(2)}\\,${e.toFixed(2)})`
         );
       }
-      if (typeof d.targetX === "number") {
+      if (!isWholeVideoFit && typeof d.targetX === "number") {
         focusXWindows.push({ s, e, val: clamp(d.targetX, 0.05, 0.95) });
       }
-      if (typeof d.targetY === "number") {
+      if (!isWholeVideoFit && typeof d.targetY === "number") {
         focusYWindows.push({ s, e, val: clamp(d.targetY, 0.05, 0.95) });
       }
     } else if (d.type === "transition") {
       const tType = d.transitionType || "flash-cut";
       const tDur = Math.max(0.12, Math.min(e - s, d.flashColor === "police" ? 0.56 : 0.34));
       const tEnd = s + tDur;
-      if (tType === "whip-zoom" && !isPodcastEdit) {
+      if (tType === "whip-zoom" && !isPodcastEdit && !isWholeVideoFit) {
         stageZoomTerms.push(
           `0.24*between(it\\,${s.toFixed(2)}\\,${tEnd.toFixed(2)})*sin(PI*(it-${s.toFixed(2)})/${tDur.toFixed(2)})`
         );
@@ -5036,13 +5259,7 @@ export function buildViralFxFilters(opts: {
     }
   }
 
-  // Subtle 6% entry micro-punch on skull freeze drop (zero shake)
-  if (isSkullEnding) {
-    const punchEnd = Math.min(clipDur, fxStartSec + 0.28);
-    stageZoomTerms.push(
-      `0.06*between(it\\,${fxStartStr}\\,${punchEnd.toFixed(2)})*max(0\\,1-(it-${fxStartStr})/0.28)`
-    );
-  }
+  // Keep original split-screen video panels playing continuously underneath (no micro-punch or freeze)
 
   const allShakeWindows = [
     ...(impactShake && shakeAllowed && impactFlashMode !== "white"
@@ -5123,14 +5340,7 @@ export function buildViralFxFilters(opts: {
     }
   }
 
-  // Freeze frame at fxStartSec for Skull ending (keeping subtitles/graphics animating above)
-  if (isSkullEnding) {
-    const startFrame = Math.max(0, Math.round(fxStartSec * safeFps));
-    const freezeFrames = Math.max(2, Math.round(endingFreezeDur * safeFps) + 12);
-    filters.push(
-      `fps=${safeFps},loop=loop=${freezeFrames}:size=1:start=${startFrame},trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS`
-    );
-  }
+  // Note: For Skull ending, both original split-screen video panels keep playing smoothly underneath (no freeze frame).
 
   // Compute exact CSS-matching color grade + slider adjustments matching ClipPlayer.tsx
   let presetC = 1;
@@ -5209,28 +5419,28 @@ export function buildViralFxFilters(opts: {
     if (hasEndingFx) {
       const skullRgbContrast = isSkullEnding
         ? skullVariant === "manga-contrast"
-          ? 1.65
+          ? 1.52
           : skullVariant === "crimson-rage"
-          ? 1.42
+          ? 1.24
           : skullVariant === "gta-police"
-          ? 1.38
-          : 1.34
+          ? 1.20
+          : 1.16
         : 1.22;
       const skullRgbBright = isSkullEnding
         ? skullVariant === "manga-contrast"
-          ? 0.72
+          ? 0.78
           : skullVariant === "crimson-rage"
-          ? 0.74
-          : 0.76
+          ? 0.84
+          : 0.88
         : 0.82;
       const skullRgbSat = isSkullEnding
         ? skullVariant === "manga-contrast"
-          ? 0.05
+          ? 0.08
           : skullVariant === "crimson-rage"
-          ? 0.32
+          ? 0.65
           : skullVariant === "gta-police"
-          ? 0.24
-          : 0.16
+          ? 0.58
+          : 0.82
         : 0.18;
       filters.push(
         ...buildCssRgbStageFilters({
@@ -5300,18 +5510,58 @@ export function buildViralFxFilters(opts: {
     allFlashEvents.push(ev);
   }
 
-  // Crisp entry white exposure flash (or police strobe for GTA Police variant) when skull freeze drops
-  if (isSkullEnding) {
-    const entryEnd = Math.min(
-      clipDur,
-      fxStartSec + (skullVariant === "gta-police" ? 0.65 : 0.24)
-    );
-    whiteFlashCenters.push(fxStartSec + 0.02);
-    allFlashEvents.push({
-      start: fxStartSec,
-      end: entryEnd,
-      color: skullVariant === "gta-police" ? "police" : "white",
-    });
+  // Powerful bright white flash (42.10–42.30s) + fast vertical motion-blur transition (42.10–42.50s)
+  if (includeSkullFlashAndBlur && isSkullEnding && skullTiming) {
+    const flashEnd = skullTiming.flashEndSec;
+    if (skullVariant === "gta-police") {
+      allFlashEvents.push({
+        start: skullTiming.startSec,
+        end: Math.min(clipDur, skullTiming.startSec + skullTiming.totalDur * (0.36 / 1.92)),
+        color: "police",
+      });
+    } else if (skullVariant === "crimson-rage") {
+      allFlashEvents.push({
+        start: skullTiming.startSec,
+        end: flashEnd,
+        color: "red",
+      });
+    } else {
+      const flashSpan = Math.max(0.05, flashEnd - skullTiming.startSec);
+      const peakStr = skullTiming.flashPeakSec.toFixed(3);
+      const upDur = Math.max(0.012, skullTiming.flashPeakSec - skullTiming.startSec).toFixed(3);
+      const downDur = Math.max(0.04, flashEnd - skullTiming.flashPeakSec).toFixed(3);
+      const fEnv = `if(between(t\\,${skullTiming.startSec.toFixed(3)}\\,${flashEnd.toFixed(3)})\\,if(lte(t\\,${peakStr})\\,(t-${skullTiming.startSec.toFixed(3)})/${upDur}\\,pow(max(0\\,1-(t-${peakStr})/${downDur})\\,1.65))\\,0)`;
+      filters.push(
+        `eq=brightness='0.52*${fEnv}':gamma='1+0.34*${fEnv}':eval=frame`
+      );
+      const p1 = (skullTiming.startSec + flashSpan * 0.32).toFixed(3);
+      const p2 = (skullTiming.startSec + flashSpan * 0.65).toFixed(3);
+      filters.push(
+        `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0xFFFFFF@0.86:t=fill:enable='between(t,${skullTiming.startSec.toFixed(3)},${p1})'`,
+        `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0xFFFDF5@0.54:t=fill:enable='between(t,${p1},${p2})'`,
+        `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0xFFFAF0@0.22:t=fill:enable='between(t,${p2},${flashEnd.toFixed(3)})'`
+      );
+    }
+
+    // Fast vertical directional motion blur resolving smoothly before skull settles
+    const b0 = skullTiming.startSec + skullTiming.totalDur * (0.015 / 1.92);
+    const b1 = skullTiming.startSec + skullTiming.totalDur * (0.095 / 1.92);
+    const b2 = skullTiming.startSec + skullTiming.totalDur * (0.145 / 1.92);
+    const b3 = skullTiming.startSec + skullTiming.totalDur * (0.180 / 1.92);
+    const b4 = skullTiming.blurEndSec;
+    const blurSteps = [
+      { s: b0, e: b1, sx: Math.max(2, Math.round(outW * 0.005)), sy: Math.max(8, Math.round(outH * 0.055)) },
+      { s: b1, e: b2, sx: Math.max(2, Math.round(outW * 0.004)), sy: Math.max(6, Math.round(outH * 0.034)) },
+      { s: b2, e: b3, sx: Math.max(1, Math.round(outW * 0.002)), sy: Math.max(4, Math.round(outH * 0.016)) },
+      { s: b3, e: b4, sx: 1, sy: Math.max(2, Math.round(outH * 0.006)) },
+    ];
+    for (const bs of blurSteps) {
+      if (bs.e > bs.s + 0.005) {
+        filters.push(
+          `avgblur=sizeX=${bs.sx}:sizeY=${bs.sy}:enable='between(t,${bs.s.toFixed(3)},${bs.e.toFixed(3)})'`
+        );
+      }
+    }
   }
 
   if (whiteFlashCenters.length > 0) {
@@ -5412,20 +5662,14 @@ export function buildViralFxFilters(opts: {
     if (isSkullEnding) {
       const skullTintHex =
         skullVariant === "crimson-rage"
-          ? "0x7F1D1D@0.26"
+          ? "0x37060A@0.20"
           : skullVariant === "manga-contrast"
-          ? "0x020408@0.38"
-          : "0x05070B@0.32";
+          ? "0x020408@0.28"
+          : "0x05070B@0.14";
       filters.push(
-        `vignette=angle=${(Math.PI / 3.2).toFixed(3)}:enable='gte(t,${fxStartStr})'`,
+        `vignette=angle=${(Math.PI / 3.4).toFixed(3)}:enable='gte(t,${fxStartStr})'`,
         `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=${skullTintHex}:t=fill:enable='gte(t,${fxStartStr})'`
       );
-      if (endingFreezeDur > 0.9) {
-        const fadeStartSec = fxStartSec + Math.max(0.4, endingFreezeDur - 0.85);
-        filters.push(
-          `eq=brightness='-0.58*min(1\\,max(0\\,(t-${fadeStartSec.toFixed(2)})/0.85))':eval=frame`
-        );
-      }
     } else {
       const tintHex = endingEffect === "wasted" ? "0x2A0808@0.32" : "0x0A2A33@0.38";
       filters.push(`drawbox=x=0:y=0:w=${outW}:h=${outH}:color=${tintHex}:t=fill:enable='gte(t,${fxStartStr})'`);
@@ -5439,6 +5683,83 @@ export function buildViralFxFilters(opts: {
       `colorbalance=rs=${(0.18 * bInt).toFixed(3)}:gs=${(0.03 * bInt).toFixed(3)}:bs=${(-0.14 * bInt).toFixed(3)}:rm=${(0.09 * bInt).toFixed(3)}:bm=${(-0.08 * bInt).toFixed(3)}`,
       `vignette=angle=${(Math.PI / (2.9 - 0.65 * bInt)).toFixed(3)}`
     );
+  }
+
+  return filters;
+}
+
+export function buildSkullStage2FlashAndBlurFilters(opts: {
+  outW: number;
+  outH: number;
+  clipDur: number;
+  endingEffect: "none" | "busted" | "wasted" | "tbc" | "skull";
+  skullConfig?: SkullConfig;
+}): string[] {
+  const { outW, outH, clipDur, endingEffect, skullConfig } = opts;
+  if (endingEffect !== "skull") return [];
+  const skullTiming = getSkullEndingTiming(clipDur, skullConfig?.freezeDurationSec);
+  if (!skullTiming.active) return [];
+  const skullVariant = resolveSkullConfig(skullConfig).variant;
+  const filters: string[] = [];
+
+  const flashEnd = skullTiming.flashEndSec;
+  if (skullVariant === "gta-police") {
+    const policeEnd = Math.min(clipDur, skullTiming.startSec + skullTiming.totalDur * (0.36 / 1.92));
+    const stepSec = 0.075;
+    let pIdx = 0;
+    for (let t0 = skullTiming.startSec; t0 < policeEnd - 0.015 && pIdx < 8; t0 += stepSec, pIdx++) {
+      const t1 = Math.min(policeEnd, t0 + stepSec);
+      const hex = pIdx % 2 === 0 ? "0xEF4444@0.42" : "0x3B82F6@0.42";
+      filters.push(
+        `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=${hex}:t=fill:enable='between(t,${t0.toFixed(3)},${t1.toFixed(3)})'`
+      );
+    }
+  } else if (skullVariant === "crimson-rage") {
+    const mid = Math.min(flashEnd, skullTiming.startSec + 0.09);
+    filters.push(
+      `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0xFECACA@0.58:t=fill:enable='between(t,${skullTiming.startSec.toFixed(3)},${mid.toFixed(3)})'`
+    );
+    if (flashEnd > mid + 0.015) {
+      filters.push(
+        `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0xEF4444@0.24:t=fill:enable='between(t,${mid.toFixed(3)},${flashEnd.toFixed(3)})'`
+      );
+    }
+  } else {
+    const flashSpan = Math.max(0.05, flashEnd - skullTiming.startSec);
+    const peakStr = skullTiming.flashPeakSec.toFixed(3);
+    const upDur = Math.max(0.012, skullTiming.flashPeakSec - skullTiming.startSec).toFixed(3);
+    const downDur = Math.max(0.04, flashEnd - skullTiming.flashPeakSec).toFixed(3);
+    const fEnv = `if(between(t\\,${skullTiming.startSec.toFixed(3)}\\,${flashEnd.toFixed(3)})\\,if(lte(t\\,${peakStr})\\,(t-${skullTiming.startSec.toFixed(3)})/${upDur}\\,pow(max(0\\,1-(t-${peakStr})/${downDur})\\,1.65))\\,0)`;
+    filters.push(
+      `eq=brightness='0.52*${fEnv}':gamma='1+0.34*${fEnv}':eval=frame`
+    );
+    const p1 = (skullTiming.startSec + flashSpan * 0.32).toFixed(3);
+    const p2 = (skullTiming.startSec + flashSpan * 0.65).toFixed(3);
+    filters.push(
+      `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0xFFFFFF@0.86:t=fill:enable='between(t,${skullTiming.startSec.toFixed(3)},${p1})'`,
+      `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0xFFFDF5@0.54:t=fill:enable='between(t,${p1},${p2})'`,
+      `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=0xFFFAF0@0.22:t=fill:enable='between(t,${p2},${flashEnd.toFixed(3)})'`
+    );
+  }
+
+  // Fast vertical directional motion blur resolving smoothly before skull settles
+  const b0 = skullTiming.startSec + skullTiming.totalDur * (0.015 / 1.92);
+  const b1 = skullTiming.startSec + skullTiming.totalDur * (0.095 / 1.92);
+  const b2 = skullTiming.startSec + skullTiming.totalDur * (0.145 / 1.92);
+  const b3 = skullTiming.startSec + skullTiming.totalDur * (0.180 / 1.92);
+  const b4 = skullTiming.blurEndSec;
+  const blurSteps = [
+    { s: b0, e: b1, sx: Math.max(2, Math.round(outW * 0.005)), sy: Math.max(8, Math.round(outH * 0.055)) },
+    { s: b1, e: b2, sx: Math.max(2, Math.round(outW * 0.004)), sy: Math.max(6, Math.round(outH * 0.034)) },
+    { s: b2, e: b3, sx: Math.max(1, Math.round(outW * 0.002)), sy: Math.max(4, Math.round(outH * 0.016)) },
+    { s: b3, e: b4, sx: 1, sy: Math.max(2, Math.round(outH * 0.006)) },
+  ];
+  for (const bs of blurSteps) {
+    if (bs.e > bs.s + 0.005) {
+      filters.push(
+        `avgblur=sizeX=${bs.sx}:sizeY=${bs.sy}:enable='between(t,${bs.s.toFixed(3)},${bs.e.toFixed(3)})'`
+      );
+    }
   }
 
   return filters;
@@ -6282,12 +6603,14 @@ Instructions:
       const clipEndNum = Number(endTime.toFixed(2));
       const clipHookStr = String(c.hook || "").trim();
       const clipTitleStr = String(c.title || `Clip ${i + 1}`).trim();
-      const fallbackBannerText = (clipHookStr || clipTitleStr || "WATCH THIS")
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 7)
-        .join(" ")
-        .toUpperCase();
+      const fallbackBannerText = clipHookStr
+        ? clipHookStr
+        : (clipTitleStr || "WATCH THIS")
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 7)
+            .join(" ")
+            .toUpperCase();
 
       normalizedClips.push({
         id: clipId,
@@ -6349,7 +6672,9 @@ Instructions:
                 id: `ost_init_${clipId}`,
                 text: fallbackBannerText,
                 start: clipStartNum,
-                end: Number(Math.min(clipEndNum, clipStartNum + 4.5).toFixed(2)),
+                end: clipHookStr
+                  ? clipEndNum
+                  : Number(Math.min(clipEndNum, clipStartNum + 4.5).toFixed(2)),
               },
             ]
           : [],
@@ -6556,7 +6881,10 @@ Instructions:
           }
         }
 
-        if (!quotaStopped && !isGamingHookWorkflow && autoApplyAiEdits) {
+        const hasScoreHook =
+          Boolean(clip.hook && clip.hook.trim()) &&
+          clip.hook.trim() !== "Additional highlight window";
+        if (!quotaStopped && !isGamingHookWorkflow && autoApplyAiEdits && !hasScoreHook) {
           try {
             const generatedHook = await generateOnScreenTextForClip(project, {
               startTime: clip.startTime,
@@ -7405,11 +7733,21 @@ Strict Accuracy Rules:
     },
   };
 
-  let response;
+  let rawParsed: Array<{
+    start: number;
+    end: number;
+    text: string;
+    emphasisWord?: string;
+    words?: Array<{ word: string; start: number; end: number }>;
+  }> = [];
   try {
-    response = await generateWithFallback(ai, {
+    const response = await generateWithFallback(ai, {
       task: "caption_generation",
-      requirements: { requiresAudioInput: true, requiresJson: true },
+      requirements: {
+        requiresAudioInput: true,
+        requiresJson: true,
+        allowTextFallback: Boolean(verbatimTranscript),
+      },
       contents: { parts },
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -7417,6 +7755,11 @@ Strict Accuracy Rules:
         responseSchema: captionSchema,
       },
     });
+    const parsedCandidate = JSON.parse((response.text ?? "[]").trim());
+    if (!Array.isArray(parsedCandidate)) {
+      throw new Error("Caption alignment response was not a JSON array.");
+    }
+    rawParsed = parsedCandidate;
   } catch (err) {
     if (verbatimTranscript) {
       const effectiveWindows =
@@ -7479,14 +7822,6 @@ Strict Accuracy Rules:
     }
     throw err;
   }
-
-  const rawParsed = JSON.parse((response.text ?? "[]").trim()) as Array<{
-    start: number;
-    end: number;
-    text: string;
-    emphasisWord?: string;
-    words?: Array<{ word: string; start: number; end: number }>;
-  }>;
 
   // Recover cleanly if AI emitted clip-absolute or video-absolute timestamps instead of segment-relative [0..segDur]
   const afterClipShift = detectAndRemoveTimestampOffset(rawParsed, clipStartTime + segOffset, segDur);
@@ -7610,9 +7945,8 @@ async function generateClipCaptionsWithGemini(
       await generateClipThumbnail(project.filePath, thumbPath, startTime + dur * 0.5);
       if (!fs.existsSync(thumbPath)) return [];
       const langRule = getSubtitleLanguageInstruction(language);
-      let visualResp;
       try {
-        visualResp = await generateWithFallback(ai, {
+        const visualResp = await generateWithFallback(ai, {
           task: "caption_generation",
           requirements: { requiresVision: true, requiresAudioInput: false, requiresJson: true },
           contents: {
@@ -7641,6 +7975,10 @@ async function generateClipCaptionsWithGemini(
             },
           },
         });
+        const parsed = JSON.parse((visualResp.text ?? "[]").trim());
+        return Array.isArray(parsed)
+          ? normalizeAlignedBeats(parsed, [{ start: 0, end: dur }], [], startTime, dur)
+          : [];
       } catch (visErr) {
         if (getActiveAiMode() === "resilient") {
           return buildResilientLocalCaptions();
@@ -7653,10 +7991,6 @@ async function generateClipCaptionsWithGemini(
           // ignore
         }
       }
-      const parsed = JSON.parse((visualResp.text ?? "[]").trim());
-      return Array.isArray(parsed)
-        ? normalizeAlignedBeats(parsed, [{ start: 0, end: dur }], [], startTime, dur)
-        : [];
     }
 
     // 1. Extract sample-accurate 16kHz mono audio matching renderClipExport's exact two-stage seek & PTS alignment
@@ -7797,12 +8131,11 @@ async function generateClipCaptionsWithGemini(
         });
         allAlignedBeats.push(...segBeats);
       }
-    } catch (alignErr) {
+    } catch {
       if (getActiveAiMode() === "resilient") {
-        console.warn("[Smart Hybrid Mode] AI captions failed on spike; returning acoustic speech-burst caption slots.");
         return buildResilientLocalCaptions(envelope.speechWindows);
       }
-      throw alignErr;
+      throw new Error("AI caption alignment failed.");
     }
 
     return normalizeAlignedBeats(
@@ -7850,13 +8183,16 @@ async function generateOnScreenTextForClip(
   const captions = Array.isArray(params.captions) ? params.captions : [];
 
   const buildLocalOnScreenTextItems = (): OnScreenTextItem[] => {
-    const rawText = (title || hook || "WATCH THIS")
-      .replace(/·.*$/, "")
-      .trim()
-      .split(/\s+/)
-      .slice(0, 6)
-      .join(" ")
-      .toUpperCase();
+    const cleanedHook = hook.replace(/·.*$/, "").trim();
+    const rawText = cleanedHook
+      ? cleanedHook
+      : (title || "WATCH THIS")
+          .replace(/·.*$/, "")
+          .trim()
+          .split(/\s+/)
+          .slice(0, 6)
+          .join(" ")
+          .toUpperCase();
     if (mode === "callouts" && dur >= 6) {
       return [
         {
@@ -7931,9 +8267,9 @@ Rules:
     },
   };
 
-  let response;
+  let items: Array<{ text: string; start: number; end: number }> = [];
   try {
-    response = await generateWithFallback(ai, {
+    const response = await generateWithFallback(ai, {
       task: "text_generation",
       contents: promptBody,
       config: {
@@ -7942,18 +8278,17 @@ Rules:
         responseSchema,
       },
     });
+    const parsedItems = JSON.parse((response.text ?? "[]").trim());
+    if (!Array.isArray(parsedItems)) {
+      throw new Error("On-screen text response was not a JSON array.");
+    }
+    items = parsedItems;
   } catch (err) {
     if (getActiveAiMode() === "resilient") {
       return buildLocalOnScreenTextItems();
     }
     throw err;
   }
-
-  const items = JSON.parse((response.text ?? "[]").trim()) as Array<{
-    text: string;
-    start: number;
-    end: number;
-  }>;
 
   return items
     .map((item, idx) => {
@@ -8250,9 +8585,14 @@ Voiceover-Synced Placement Rules:
     if (audioPart) parts.push(audioPart);
     parts.push({ text: promptText });
 
-    let response;
+    let rawList: Array<{
+      sfxId?: string;
+      time?: number;
+      volume?: number;
+      reason?: string;
+    }> = [];
     try {
-      response = await generateWithFallback(ai, {
+      const response = await generateWithFallback(ai, {
         task: "editing_decisions",
         requirements: {
           requiresAudioInput: Boolean(audioPart),
@@ -8265,10 +8605,15 @@ Voiceover-Synced Placement Rules:
           responseSchema: sfxSchema,
         },
       });
+      const parsed = JSON.parse((response.text ?? "[]").trim());
+      if (!Array.isArray(parsed)) {
+        throw new Error("Auto-SFX response was not a JSON array.");
+      }
+      rawList = parsed;
     } catch (audioErr) {
       if (audioPart && (captionTimeline || speechWindowsSummary || pauseGapsSummary)) {
         try {
-          response = await generateWithFallback(ai, {
+          const response = await generateWithFallback(ai, {
             task: "editing_decisions",
             requirements: {
               requiresAudioInput: false,
@@ -8281,6 +8626,11 @@ Voiceover-Synced Placement Rules:
               responseSchema: sfxSchema,
             },
           });
+          const parsed = JSON.parse((response.text ?? "[]").trim());
+          if (!Array.isArray(parsed)) {
+            throw new Error("Auto-SFX text fallback was not a JSON array.");
+          }
+          rawList = parsed;
         } catch (textErr) {
           if (getActiveAiMode() === "resilient") {
             return buildLocalSfxCues("Smart Hybrid local fallback");
@@ -8295,12 +8645,6 @@ Voiceover-Synced Placement Rules:
     }
 
     const validIds = new Set<string>(SFX_CATALOG_SERVER.map((s) => s.id));
-    const rawList = JSON.parse((response.text ?? "[]").trim()) as Array<{
-      sfxId?: string;
-      time?: number;
-      volume?: number;
-      reason?: string;
-    }>;
 
     const minGap = intensity === "hype" ? 1.1 : 1.4;
     const sortedRaw = (Array.isArray(rawList) ? rawList : [])
@@ -9169,53 +9513,7 @@ CRITICAL INSTRUCTIONS:
     required: ["summary", "videoUnderstanding", "config", "decisions"],
   };
 
-  let response;
-  try {
-    response = await generateWithFallback(ai, {
-      task: "editing_decisions",
-      requirements: {
-        requiresVision: signals.keyframes.length > 0,
-        requiresAudioInput: Boolean(signals.audioPart),
-        requiresJson: true,
-      },
-      contents: { parts },
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        responseMimeType: "application/json",
-        responseSchema: schema,
-      },
-    });
-  } catch (err) {
-    if (signals.audioPart && signals.keyframes.length > 0) {
-      try {
-        response = await generateWithFallback(ai, {
-          task: "editing_decisions",
-          requirements: {
-            requiresVision: true,
-            requiresAudioInput: false,
-            requiresJson: true,
-          },
-          contents: { parts: [...signals.keyframes.map((k) => ({ inlineData: k.inlineData })), { text: promptText }] },
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: "application/json",
-            responseSchema: schema,
-          },
-        });
-      } catch (innerErr) {
-        if (getActiveAiMode() === "resilient") {
-          return buildLocalAutoEditFromSignals(signals, "Smart Hybrid fallback");
-        }
-        throw innerErr;
-      }
-    } else if (getActiveAiMode() === "resilient") {
-      return buildLocalAutoEditFromSignals(signals, "Smart Hybrid fallback");
-    } else {
-      throw err;
-    }
-  }
-
-  const parsed = JSON.parse((response.text ?? "{}").trim()) as {
+  let parsed: {
     summary?: string;
     videoUnderstanding?: {
       summary?: string;
@@ -9231,6 +9529,52 @@ CRITICAL INSTRUCTIONS:
     emphasisWords?: Array<{ beatIndex?: number; word?: string }>;
     decisions?: Array<Record<string, unknown>>;
   };
+  try {
+    const response = await generateWithFallback(ai, {
+      task: "editing_decisions",
+      requirements: {
+        requiresVision: signals.keyframes.length > 0,
+        requiresAudioInput: Boolean(signals.audioPart),
+        requiresJson: true,
+      },
+      contents: { parts },
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: "application/json",
+        responseSchema: schema,
+      },
+    });
+    parsed = JSON.parse((response.text ?? "{}").trim()) as typeof parsed;
+  } catch (err) {
+    if (signals.audioPart && signals.keyframes.length > 0) {
+      try {
+        const response = await generateWithFallback(ai, {
+          task: "editing_decisions",
+          requirements: {
+            requiresVision: true,
+            requiresAudioInput: false,
+            requiresJson: true,
+          },
+          contents: { parts: [...signals.keyframes.map((k) => ({ inlineData: k.inlineData })), { text: promptText }] },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: "application/json",
+            responseSchema: schema,
+          },
+        });
+        parsed = JSON.parse((response.text ?? "{}").trim()) as typeof parsed;
+      } catch (innerErr) {
+        if (getActiveAiMode() === "resilient") {
+          return buildLocalAutoEditFromSignals(signals, "Smart Hybrid fallback");
+        }
+        throw innerErr;
+      }
+    } else if (getActiveAiMode() === "resilient") {
+      return buildLocalAutoEditFromSignals(signals, "Smart Hybrid fallback");
+    } else {
+      throw err;
+    }
+  }
 
   const rawVu = parsed.videoUnderstanding || {};
   const clampRegion = (
@@ -10029,6 +10373,18 @@ async function startServer() {
     if (typeof req.body?.initialSelectedUploadPresetId === "string") {
       userData.selectedUploadPresetId = req.body.initialSelectedUploadPresetId.slice(0, 64);
     }
+    if (Array.isArray(req.body?.initialCustomSkulls)) {
+      const sanitizedSkulls = (req.body.initialCustomSkulls as unknown[])
+        .map(sanitizeCustomSkullAsset)
+        .filter((s): s is CustomSkullAsset => Boolean(s))
+        .slice(0, 16);
+      if (sanitizedSkulls.length > 0) {
+        userData.customSkulls = sanitizedSkulls;
+      }
+    }
+    if (typeof req.body?.initialActiveCustomSkullId === "string") {
+      userData.activeCustomSkullId = req.body.initialActiveCustomSkullId.slice(0, 64);
+    }
     userData.updatedAt = new Date().toISOString();
     saveUserData();
 
@@ -10110,6 +10466,15 @@ async function startServer() {
     }
     if (typeof req.body?.selectedUploadPresetId === "string") {
       data.selectedUploadPresetId = req.body.selectedUploadPresetId.slice(0, 64);
+    }
+    if (Array.isArray(req.body?.customSkulls)) {
+      data.customSkulls = (req.body.customSkulls as unknown[])
+        .map(sanitizeCustomSkullAsset)
+        .filter((s): s is CustomSkullAsset => Boolean(s))
+        .slice(0, 16);
+    }
+    if (typeof req.body?.activeCustomSkullId === "string") {
+      data.activeCustomSkullId = req.body.activeCustomSkullId.slice(0, 64);
     }
     data.updatedAt = new Date().toISOString();
     saveUserData();
@@ -10518,7 +10883,16 @@ async function startServer() {
       if (meta.hasVideo) {
         isBrowserPlayableVideo(pending.filePath)
           .then((ok) => {
-            if (!ok) return ensurePreviewMp4(id, pending.filePath);
+            if (
+              !ok ||
+              shouldBuildPreviewProxy({
+                sizeBytes: stat.size,
+                width: meta.width,
+                fps: meta.fps,
+              })
+            ) {
+              return ensurePreviewMp4(id, pending.filePath);
+            }
           })
           .catch(() => undefined);
       }
@@ -10577,7 +10951,16 @@ async function startServer() {
       saveProjects();
       isBrowserPlayableVideo(req.file.path)
         .then((ok) => {
-          if (!ok) return ensurePreviewMp4(id, req.file!.path);
+          if (
+            !ok ||
+            shouldBuildPreviewProxy({
+              sizeBytes: stat.size,
+              width: meta.width,
+              fps: meta.fps,
+            })
+          ) {
+            return ensurePreviewMp4(id, req.file!.path);
+          }
         })
         .catch(() => undefined);
       res.json({ project: toPublicProject(project) });
@@ -10905,8 +11288,23 @@ async function startServer() {
     }
     try {
       const forceTranscode = req.query.forceTranscode === "1";
+      const existingPreview = getPreviewProxyPath(project.id);
+      if (fs.existsSync(existingPreview) && fs.statSync(existingPreview).size > 1024) {
+        res.setHeader("X-Preview-Proxy", "ready");
+        streamFileWithRange(req, res, existingPreview, "video/mp4", {
+          cacheControl: "private, max-age=300",
+        });
+        return;
+      }
+
       if (!forceTranscode && (await isBrowserPlayableVideo(project.filePath))) {
         await ensureFastStartMp4(project.filePath);
+        if (project.hasVideo !== false && shouldBuildPreviewProxy(project)) {
+          res.setHeader("X-Preview-Proxy", "building");
+          ensurePreviewMp4(project.id, project.filePath).catch(() => undefined);
+        } else {
+          res.setHeader("X-Preview-Proxy", "native");
+        }
         const contentType = inferVideoMimeType(project.filePath, project.mimeType);
         streamFileWithRange(req, res, project.filePath, contentType, {
           cacheControl: "private, max-age=300",
@@ -10914,6 +11312,7 @@ async function startServer() {
         return;
       }
       const previewPath = await ensurePreviewMp4(project.id, project.filePath);
+      res.setHeader("X-Preview-Proxy", "ready");
       streamFileWithRange(req, res, previewPath, "video/mp4", {
         cacheControl: "private, max-age=300",
       });
@@ -10926,6 +11325,18 @@ async function startServer() {
   };
   app.head("/api/videos/:id/preview", handleVideoPreview);
   app.get("/api/videos/:id/preview", handleVideoPreview);
+
+  app.get("/api/videos/:id/preview-status", (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project || !fs.existsSync(project.filePath)) {
+      res.status(404).json({ error: "Video not found." });
+      return;
+    }
+    const previewPath = getPreviewProxyPath(project.id);
+    const ready = fs.existsSync(previewPath) && fs.statSync(previewPath).size > 1024;
+    const building = !ready && previewTranscodeInProgress.has(project.id);
+    res.json({ ready, building });
+  });
 
   app.get("/api/videos/:id/thumbnail/:idx", async (req, res) => {
     const idx = clamp(parseInt(req.params.idx, 10) || 0, 0, 7);
@@ -11169,29 +11580,23 @@ async function startServer() {
       );
 
       let updatedCount = 0;
-      const concurrency = 2;
-      for (let i = 0; i < targets.length; i += concurrency) {
-        const batch = targets.slice(i, i + concurrency);
-        await Promise.all(
-          batch.map(async (clip) => {
-            const hint = [clip.title, project.analysisSettings?.focusTopic || ""].filter(Boolean).join(" · ");
-            const aligned = await generateClipCaptionsWithGemini(
-              project,
-              clip.startTime,
-              clip.endTime,
-              hint,
-              language
-            );
-            if (aligned.length > 0) {
-              clip.captions = aligned;
-              clip.subtitleLanguage = language;
-              if (clip.captionStyle === "none") {
-                clip.captionStyle = clip.cropMode === "split" ? "reaction-pop" : "hormozi";
-              }
-              updatedCount++;
-            }
-          })
+      for (const clip of targets) {
+        const hint = [clip.title, project.analysisSettings?.focusTopic || ""].filter(Boolean).join(" · ");
+        const aligned = await generateClipCaptionsWithGemini(
+          project,
+          clip.startTime,
+          clip.endTime,
+          hint,
+          language
         );
+        if (aligned.length > 0) {
+          clip.captions = aligned;
+          clip.subtitleLanguage = language;
+          if (clip.captionStyle === "none") {
+            clip.captionStyle = clip.cropMode === "split" ? "reaction-pop" : "hormozi";
+          }
+          updatedCount++;
+        }
       }
 
       saveProjects();
@@ -11355,29 +11760,27 @@ async function startServer() {
         ? await generateClipCaptionsWithGemini(project, startTime, endTime, hint, language)
         : existing?.captions || [];
 
-      const [onScreenTexts, sfxCues] = await Promise.all([
-        generateOnScreenTextForClip(project, {
-          startTime,
-          endTime,
-          mode: "hook",
-          customPrompt: "",
-          title,
-          hook,
-          captions,
-        }),
-        generateAutoSfxForClip(project, {
-          startTime,
-          endTime,
-          title,
-          hook,
-          endingEffect,
-          beatPulse,
-          impactShake,
-          intensity,
-          videoMode: project.videoMode || "standard",
-          captions,
-        }),
-      ]);
+      const onScreenTexts = await generateOnScreenTextForClip(project, {
+        startTime,
+        endTime,
+        mode: "hook",
+        customPrompt: "",
+        title,
+        hook,
+        captions,
+      });
+      const sfxCues = await generateAutoSfxForClip(project, {
+        startTime,
+        endTime,
+        title,
+        hook,
+        endingEffect,
+        beatPulse,
+        impactShake,
+        intensity,
+        videoMode: project.videoMode || "standard",
+        captions,
+      });
 
       const resolvedCaptionStyle =
         !existing || existing.captionStyle === "none"
@@ -11568,9 +11971,13 @@ Rules:
         required: ["startTime", "endTime", "reason"],
       };
 
-      let response;
+      let parsed: {
+        startTime?: number;
+        endTime?: number;
+        reason?: string;
+      };
       try {
-        response = await generateWithFallback(ai, {
+        const response = await generateWithFallback(ai, {
           task: "editing_decisions",
           contents: prompt,
           config: {
@@ -11579,6 +11986,7 @@ Rules:
             responseSchema: schema,
           },
         });
+        parsed = JSON.parse((response.text ?? "{}").trim()) as typeof parsed;
       } catch (trimErr) {
         if (getActiveAiMode() === "resilient") {
           await runLocalTrim("Smart Hybrid: AI providers busy — applied local acoustic silence trim.");
@@ -11586,12 +11994,6 @@ Rules:
         }
         throw trimErr;
       }
-
-      const parsed = JSON.parse((response.text ?? "{}").trim()) as {
-        startTime?: number;
-        endTime?: number;
-        reason?: string;
-      };
       const minLen = Math.min(4, project.duration);
       const nextStart = Number(
         clamp(Number(parsed.startTime) ?? currentStart, winStart, Math.max(winStart, winEnd - minLen)).toFixed(2)
@@ -11702,9 +12104,14 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
         },
       };
 
-      let response;
+      let options: Array<{
+        title: string;
+        hook: string;
+        angle: string;
+        onScreenBanner: string;
+      }> = [];
       try {
-        response = await generateWithFallback(ai, {
+        const response = await generateWithFallback(ai, {
           task: "text_generation",
           contents: prompt,
           config: {
@@ -11713,6 +12120,11 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
             responseSchema: schema,
           },
         });
+        const parsedOptions = JSON.parse((response.text ?? "[]").trim());
+        if (!Array.isArray(parsedOptions) || parsedOptions.length === 0) {
+          throw new Error("AI rewrite returned empty options.");
+        }
+        options = parsedOptions;
       } catch (rwErr) {
         if (getActiveAiMode() === "resilient") {
           res.json({ options: buildLocalRewrites("Smart Hybrid Template") });
@@ -11720,13 +12132,6 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
         }
         throw rwErr;
       }
-
-      const options = JSON.parse((response.text ?? "[]").trim()) as Array<{
-        title: string;
-        hook: string;
-        angle: string;
-        onScreenBanner: string;
-      }>;
       res.json({ options: options.slice(0, 3) });
     } catch (err) {
       console.error("AI rewrite error:", err);
@@ -11848,9 +12253,9 @@ Rules:
         required: ["summary", "captionStyle", "captionMode", "captionAnimation"],
       };
 
-      let response;
+      let raw: Record<string, unknown>;
       try {
-        response = await generateWithFallback(ai, {
+        const response = await generateWithFallback(ai, {
           task: "editing_decisions",
           contents: prompt,
           config: {
@@ -11859,6 +12264,7 @@ Rules:
             responseSchema: schema,
           },
         });
+        raw = JSON.parse((response.text ?? "{}").trim()) as Record<string, unknown>;
       } catch (editErr) {
         if (getActiveAiMode() === "resilient") {
           const lowerInst = `${mode === "custom" ? instruction : "polish"}`.toLowerCase();
@@ -11909,8 +12315,6 @@ Rules:
         }
         throw editErr;
       }
-
-      const raw = JSON.parse((response.text ?? "{}").trim()) as Record<string, unknown>;
       const validStyles = [
         "hormozi",
         "speed-viral",
@@ -12209,6 +12613,8 @@ Rules:
       captionMode = "phrase",
       captionOffset = 0,
       captionPosition = "bottom",
+      captionX,
+      captionY,
       captionSize = "md",
       neonOutlineConfig,
       cinematicGlowConfig,
@@ -12218,6 +12624,9 @@ Rules:
       onScreenTextPosition = "top",
       onScreenTextX,
       onScreenTextY,
+      onScreenTextSize = 1,
+      onScreenTextBoxWidth,
+      onScreenTextBoxHeight,
       onScreenTexts = [],
       gamingHookBanner,
       sfxEnabled = false,
@@ -12319,6 +12728,8 @@ Rules:
       captionMode?: "phrase" | "single-word";
       captionOffset?: number;
       captionPosition?: "bottom" | "middle" | "top";
+      captionX?: number;
+      captionY?: number;
       captionSize?: "sm" | "md" | "lg";
       neonOutlineConfig?: NeonOutlineConfig;
       cinematicGlowConfig?: CinematicGlowConfig;
@@ -12365,6 +12776,9 @@ Rules:
       onScreenTextPosition?: "top" | "upper-middle" | "lower-middle";
       onScreenTextX?: number;
       onScreenTextY?: number;
+      onScreenTextSize?: number;
+      onScreenTextBoxWidth?: number;
+      onScreenTextBoxHeight?: number;
       onScreenTexts?: OnScreenTextItem[];
       gamingHookBanner?: GamingHookBannerConfig;
       sfxEnabled?: boolean;
@@ -12482,6 +12896,7 @@ Rules:
     onStage?.("Building captions, graphics & timeline filters...");
     let assPath: string | null = null;
     let wmPath: string | null = null;
+    let customSkullTempPath: string | null = null;
     try {
       if (hasCaptions || hasOnScreen || hasHookBanner || hasEndingStamp || hasPinnedTag || hasTextWatermark) {
         const assContent = buildAssContent({
@@ -12492,6 +12907,8 @@ Rules:
           mode: captionMode,
           offset: Number(captionOffset) || 0,
           position: captionPosition,
+          captionX: typeof captionX === "number" ? captionX : undefined,
+          captionY: typeof captionY === "number" ? captionY : undefined,
           size: captionSize,
           neonOutlineConfig,
           cinematicGlowConfig,
@@ -12504,6 +12921,11 @@ Rules:
           onScreenTextPosition,
           onScreenTextX: typeof onScreenTextX === "number" ? onScreenTextX : undefined,
           onScreenTextY: typeof onScreenTextY === "number" ? onScreenTextY : undefined,
+          onScreenTextSize: typeof onScreenTextSize === "number" ? onScreenTextSize : 1,
+          onScreenTextBoxWidth:
+            typeof onScreenTextBoxWidth === "number" ? onScreenTextBoxWidth : undefined,
+          onScreenTextBoxHeight:
+            typeof onScreenTextBoxHeight === "number" ? onScreenTextBoxHeight : undefined,
           onScreenTexts,
           gamingHookBanner: resolvedHookBanner,
           splitRatio: cropMode === "split" ? safeSplitRatio : undefined,
@@ -12582,7 +13004,19 @@ Rules:
           typeof splitYRatio === "number" && captionPosition === "middle"
             ? Math.round(outH * splitYRatio)
             : null;
-        const centerX = Math.round(outW / 2);
+        const hasCustomCapX = typeof captionX === "number" && Number.isFinite(captionX);
+        const hasCustomCapY = typeof captionY === "number" && Number.isFinite(captionY);
+        const capCenterX = hasCustomCapX
+          ? Math.round(outW * (clamp(captionX!, 5, 95) / 100))
+          : Math.round(outW / 2);
+        const defaultCapY =
+          captionPosition === "top"
+            ? 15
+            : captionPosition === "middle"
+            ? typeof splitYRatio === "number"
+              ? Math.round(splitYRatio * 100)
+              : 50
+            : 85;
         const capOffset = Number(captionOffset) || 0;
         const out: Array<{
           x: number;
@@ -12628,15 +13062,18 @@ Rules:
           const sOut = relStart + tl.exitStart;
           const eOut = relStart + tl.exitEnd;
           if (eOut <= 0 || sIn >= clipDur) continue;
-          const groupCenterY =
-            captionPosition === "top"
-              ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
-              : captionPosition === "bottom"
-              ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
-              : customSplitY ?? Math.round(outH / 2);
+          const groupCenterY = hasCustomCapY
+            ? Math.round(outH * (clamp(captionY!, 5, 95) / 100))
+            : hasCustomCapX
+            ? Math.round(outH * (defaultCapY / 100))
+            : captionPosition === "top"
+            ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
+            : captionPosition === "bottom"
+            ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
+            : customSplitY ?? Math.round(outH / 2);
           const sizePx = even(clamp(Math.round(metrics.hammerSizePx), 16, Math.round(Math.min(outW, outH) * 0.6)));
           out.push({
-            x: Math.round(centerX + metrics.hammerCenterOffsetX - sizePx / 2),
+            x: Math.round(capCenterX + metrics.hammerCenterOffsetX - sizePx / 2),
             y: Math.round(groupCenterY + metrics.hammerCenterOffsetY - sizePx / 2),
             sizePx,
             fadeInStart: sIn,
@@ -12649,29 +13086,85 @@ Rules:
       })();
 
       const targetExportFps = Math.round(clamp(project.fps || 30, 24, 60));
-      const skullAssetPath = path.resolve(
+      const resolvedSkullExport = resolveSkullConfig(
+        skullConfig,
+        cropMode,
+        safeSplitRatio
+      );
+      const skullTimingExport =
+        endingEffect === "skull"
+          ? getSkullEndingTiming(clipDur, resolvedSkullExport.freezeDurationSec)
+          : null;
+
+      let skullAssetPath = path.resolve(
         typeof import.meta.dirname === "string" ? import.meta.dirname : process.cwd(),
         "public/assets/ending-skull.png"
       );
-      const endingFreezeDurExport = getEndingFreezeDurationSec(
-        endingEffect,
-        clipDur,
-        skullConfig?.freezeDurationSec
-      );
+      if (endingEffect === "skull" && resolvedSkullExport.customImageDataUrl) {
+        const skMatch = resolvedSkullExport.customImageDataUrl.match(
+          /^data:image\/(png|jpeg|jpg|webp)(?:;[^;,]+)*;base64,([A-Za-z0-9+/=\s]+)$/i
+        );
+        if (skMatch) {
+          const skBuf = Buffer.from(skMatch[2].replace(/\s+/g, ""), "base64");
+          if (skBuf.length > 0 && skBuf.length <= 4 * 1024 * 1024) {
+            const skExt = skMatch[1].toLowerCase() === "jpeg" ? "jpg" : skMatch[1].toLowerCase();
+            customSkullTempPath = path.join(EXPORT_DIR, `skull_${exportId}.${skExt}`);
+            fs.writeFileSync(customSkullTempPath, skBuf);
+            skullAssetPath = customSkullTempPath;
+          }
+        }
+      }
+
       const useSkullOverlay =
         endingEffect === "skull" &&
-        endingFreezeDurExport > 0 &&
-        clipDur >= 2.2 &&
+        Boolean(skullTimingExport?.active) &&
         fs.existsSync(skullAssetPath);
       void skullFraming;
 
+      let skullNatW = 512;
+      let skullNatH = 512;
+      if (useSkullOverlay) {
+        try {
+          const { stdout: probeOut } = await execFileAsync(
+            FFPROBE_BIN,
+            [
+              "-v",
+              "error",
+              "-select_streams",
+              "v:0",
+              "-show_entries",
+              "stream=width,height",
+              "-of",
+              "json",
+              skullAssetPath,
+            ],
+            { timeout: 6000 }
+          );
+          const parsedProbe = JSON.parse(probeOut) as {
+            streams?: Array<{ width?: number; height?: number }>;
+          };
+          const s0 = parsedProbe.streams?.[0];
+          if (s0?.width && s0?.height) {
+            skullNatW = Math.max(16, Math.round(s0.width));
+            skullNatH = Math.max(16, Math.round(s0.height));
+          }
+        } catch {
+          // fallback 1:1
+        }
+      }
+
+      const musicHitClipSec =
+        endingEffect === "skull" && skullTimingExport?.active
+          ? skullTimingExport.revealStartSec
+          : undefined;
       const musicPlan =
         backgroundMusicEnabled && backgroundMusicTrack && backgroundMusicTrack !== "none"
           ? computeBackgroundMusicPlan(
               clipDur,
               backgroundMusicTrack,
               backgroundMusicStartBoundSec,
-              backgroundMusicEndSec
+              backgroundMusicEndSec,
+              musicHitClipSec
             )
           : null;
       const resolvedMusicPath = musicPlan
@@ -12700,7 +13193,8 @@ Rules:
         ? baseInputCount + (wmPath ? 1 : 0) + (useHammerOverlay ? 1 : 0)
         : -1;
       if (useSkullOverlay) {
-        args.push("-loop", "1", "-t", (clipDur + 0.5).toFixed(3), "-i", skullAssetPath);
+        // Single-frame image input: shadow + glow composite runs once before looping
+        args.push("-i", skullAssetPath);
       }
       const sfxInputStart =
         baseInputCount +
@@ -12780,6 +13274,7 @@ Rules:
         aiEditStyle,
         aiEditDecisions,
         cinematicSmokeBackdrop,
+        includeSkullFlashAndBlur: false,
       });
       const fxChain = fxFilters.length > 0 ? `,${fxFilters.join(",")}` : "";
       const hookDrawboxSuffix = (() => {
@@ -12896,42 +13391,132 @@ Rules:
       };
 
       const buildSkullOverlayStage = (inLabel: string, outLabel: string): string => {
-        if (!useSkullOverlay || skullInputIdx < 0) return "";
-        const fxStartSec = Math.max(0.2, clipDur - endingFreezeDurExport);
-        const fxStartStr = fxStartSec.toFixed(2);
-        const fadeOutPart =
-          endingFreezeDurExport > 0.9
-            ? `,fade=t=out:st=${(fxStartSec + Math.max(0.4, endingFreezeDurExport - 0.85)).toFixed(2)}:d=1.18:alpha=1`
+        if (!useSkullOverlay || skullInputIdx < 0 || !skullTimingExport?.active) return "";
+        const metrics = computeSkullMetrics(outW, outH, resolvedSkullExport);
+        const fitScale = metrics.boxSizePx / Math.max(1, Math.max(skullNatW, skullNatH));
+        const baseW = even(Math.max(16, Math.round(skullNatW * fitScale)));
+        const baseH = even(Math.max(16, Math.round(skullNatH * fitScale)));
+
+        const shadowPad =
+          metrics.shadowAlpha > 0.02
+            ? Math.ceil(metrics.shadowBlurPx * 2.2 + Math.abs(metrics.shadowOffYPx))
+            : 0;
+        const glowPad =
+          metrics.glowOuterAlpha > 0.02 ? Math.ceil(metrics.glowOuterPx * 2.1) : 0;
+        const padPx = even(Math.max(16, Math.min(260, Math.max(shadowPad, glowPad))));
+        const canvasW = baseW + padPx * 2;
+        const canvasH = baseH + padPx * 2;
+
+        const hasShadow = metrics.shadowAlpha > 0.02 && metrics.shadowBlurPx > 0.4;
+        const hasGlow = metrics.glowOuterAlpha > 0.02 && metrics.glowOuterPx > 0.4;
+        const glowRgb = hexToRgbTuple(metrics.glowColorHex);
+
+        const branchCount = 1 + (hasShadow ? 1 : 0) + (hasGlow ? 1 : 0);
+        const parts: string[] = [];
+        const basePrep = `[${skullInputIdx}:v]scale=${baseW}:${baseH}:flags=lanczos,format=rgba,pad=w=${canvasW}:h=${canvasH}:x=${padPx}:y=${padPx}:color=0x00000000`;
+
+        if (branchCount === 1) {
+          parts.push(`${basePrep}[sk_comp]`);
+        } else {
+          const splitTags = [
+            ...(hasShadow ? ["[sk_s0]"] : []),
+            ...(hasGlow ? ["[sk_g0]"] : []),
+            "[sk_m0]",
+          ].join("");
+          parts.push(`${basePrep},split=${branchCount}${splitTags}`);
+          parts.push(`color=c=0x00000000:s=${canvasW}x${canvasH}:d=0.04,format=rgba[sk_blank]`);
+          let compCur = "sk_blank";
+          if (hasShadow) {
+            const shSigma = Math.max(0.8, metrics.shadowBlurPx * 0.55).toFixed(2);
+            const shOffY = Math.round(metrics.shadowOffYPx);
+            parts.push(
+              `[sk_s0]geq=r=0:g=0:b=0:a='alpha(X,Y)*${metrics.shadowAlpha.toFixed(3)}',gblur=sigma=${shSigma}[sk_shad]`,
+              `[${compCur}][sk_shad]overlay=0:${shOffY}:format=rgb:shortest=1[sk_c1]`
+            );
+            compCur = "sk_c1";
+          }
+          if (hasGlow) {
+            const glSigma = Math.max(1.2, metrics.glowOuterPx * 0.45).toFixed(2);
+            const glAlpha = clamp(metrics.glowOuterAlpha * 1.15, 0.05, 0.92).toFixed(3);
+            parts.push(
+              `[sk_g0]geq=r=${glowRgb.r}:g=${glowRgb.g}:b=${glowRgb.b}:a='alpha(X,Y)*${glAlpha}',gblur=sigma=${glSigma}[sk_glow]`,
+              `[${compCur}][sk_glow]overlay=0:0:format=rgb:shortest=1[sk_c2]`
+            );
+            compCur = "sk_c2";
+          }
+          parts.push(`[${compCur}][sk_m0]overlay=0:0:format=rgb:shortest=1[sk_comp]`);
+        }
+
+        const opacityFilter =
+          resolvedSkullExport.opacity < 0.995
+            ? `,colorchannelmixer=aa=${resolvedSkullExport.opacity.toFixed(3)}`
             : "";
-        const minDim = Math.min(outW, outH);
-        const skScale = clamp(Number(skullConfig?.scale ?? 1), 0.6, 1.6);
-        const ghostSize = even(clamp(Math.round(minDim * 0.56 * skScale), 48, Math.round(minDim * 0.94)));
-        const mainSize = even(clamp(Math.round(minDim * 0.32 * skScale), 32, Math.round(minDim * 0.78)));
-        const haloSize = even(clamp(Math.round(mainSize * 1.18), mainSize + 8, Math.round(minDim * 0.86)));
-        const skPos = skullConfig?.position || "center";
-        const yExpr =
-          skPos === "split-line"
-            ? `(${Math.round(outH * (cropMode === "split" ? safeSplitRatio : 0.44))}-h/2)`
-            : skPos === "top"
-            ? `(H*0.24-h/2)`
-            : skPos === "bottom"
-            ? `(H*0.76-h/2)`
-            : `(H-h)/2`;
-        const crimsonShift =
-          skullConfig?.variant === "crimson-rage"
-            ? ",colorbalance=rs=0.45:gs=-0.22:bs=-0.22"
-            : "";
-        const haloColorShift =
-          skullConfig?.variant === "crimson-rage"
-            ? ",colorbalance=rs=0.75:gs=-0.45:bs=-0.45"
-            : skullConfig?.variant === "gta-police"
-            ? ",colorbalance=rs=-0.25:gs=0.10:bs=0.75"
-            : "";
-        const haloBlur = Math.max(5, Math.round(minDim * 0.008));
-        return `;[${skullInputIdx}:v]fps=${targetExportFps},setpts=PTS-STARTPTS,split=3[sk_g_raw][sk_h_raw][sk_m_raw];[sk_g_raw]scale=${ghostSize}:${ghostSize},format=rgba${crimsonShift},gblur=sigma=1.2,colorchannelmixer=aa=0.20,fade=t=in:st=${fxStartStr}:d=0.12:alpha=1${fadeOutPart}[sk_ghost];[sk_h_raw]scale=${haloSize}:${haloSize},format=rgba${haloColorShift},gblur=sigma=${haloBlur},colorchannelmixer=aa=0.44,fade=t=in:st=${fxStartStr}:d=0.14:alpha=1${fadeOutPart}[sk_halo];[sk_m_raw]scale=${mainSize}:${mainSize},format=rgba${crimsonShift},fade=t=in:st=${fxStartStr}:d=0.14:alpha=1${fadeOutPart}[sk_main];[${inLabel}][sk_ghost]overlay=x=(W-w)/2:y=${yExpr}:enable='gte(t,${fxStartStr})':eof_action=pass[vsk_g];[vsk_g][sk_halo]overlay=x=(W-w)/2:y=${yExpr}:enable='gte(t,${fxStartStr})':eof_action=pass[vsk_h];[vsk_h][sk_main]overlay=x=(W-w)/2:y=${yExpr}:enable='gte(t,${fxStartStr})':eof_action=pass,format=yuv420p[${outLabel}]`;
+
+        const hasRot = Math.abs(resolvedSkullExport.rotation) > 0.1;
+        const rotRad = (resolvedSkullExport.rotation * Math.PI) / 180;
+        const rotW = hasRot
+          ? even(Math.max(16, Math.ceil(Math.abs(canvasW * Math.cos(rotRad)) + Math.abs(canvasH * Math.sin(rotRad)))))
+          : canvasW;
+        const rotH = hasRot
+          ? even(Math.max(16, Math.ceil(Math.abs(canvasW * Math.sin(rotRad)) + Math.abs(canvasH * Math.cos(rotRad)))))
+          : canvasH;
+        const rotFilter = hasRot
+          ? `,rotate=${rotRad.toFixed(4)}:c=0x00000000:ow=${rotW}:oh=${rotH}`
+          : "";
+
+        const revStart = skullTimingExport.revealStartSec;
+        const revFadeDur = Math.max(
+          0.04,
+          skullTimingExport.revealFadeEndSec - skullTimingExport.revealStartSec
+        );
+        const revDur = Math.max(
+          0.06,
+          skullTimingExport.revealEndSec - skullTimingExport.revealStartSec
+        );
+        const revEnd = skullTimingExport.revealEndSec;
+        const revStartStr = revStart.toFixed(3);
+        const revEndStr = revEnd.toFixed(3);
+        const revDurStr = revDur.toFixed(3);
+
+        // Cubic ease-out reveal scale: 2.35x -> 1.00x (zero bounce, zero unwanted rotation)
+        const scaleFactorExpr = `if(lt(t\\,${revStartStr})\\,2.35\\,if(lt(t\\,${revEndStr})\\,1+1.35*pow(1-(t-${revStartStr})/${revDurStr}\\,3)\\,1))`;
+        const wAnimExpr = `max(32\\,trunc(${rotW}*(${scaleFactorExpr})/2)*2)`;
+        const hAnimExpr = `max(32\\,trunc(${rotH}*(${scaleFactorExpr})/2)*2)`;
+
+        // Soft reveal blur clearing into crisp focus as skull settles
+        const revMidStr = (revStart + revDur * 0.52).toFixed(3);
+        const revBlur1 = Math.max(2, Math.round((Math.min(outW, outH) / 1080) * 6));
+        const revBlur2 = Math.max(1, Math.round((Math.min(outW, outH) / 1080) * 3));
+
+        // Pad per-frame into a constant-size transparent canvas so FFmpeg overlay never caches stale t=0 w/h offsets
+        const maxCanvasW = even(Math.max(outW, Math.ceil(rotW * 2.4) + 16));
+        const maxCanvasH = even(Math.max(outH, Math.ceil(rotH * 2.4) + 16));
+        const xStaticOverlay = Math.round(outW * (resolvedSkullExport.xPct / 100) - maxCanvasW / 2);
+        const yStaticOverlay = Math.round(outH * (resolvedSkullExport.yPct / 100) - maxCanvasH / 2);
+
+        parts.push(
+          `[sk_comp]format=rgba${opacityFilter}${rotFilter},loop=-1:size=1:start=0,fps=${targetExportFps},trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,scale=w='${wAnimExpr}':h='${hAnimExpr}':eval=frame,format=rgba,avgblur=sizeX=${revBlur1}:sizeY=${revBlur1}:enable='between(t,${revStartStr},${revMidStr})',avgblur=sizeX=${revBlur2}:sizeY=${revBlur2}:enable='between(t,${revMidStr},${revEndStr})',pad=w=${maxCanvasW}:h=${maxCanvasH}:x='(${maxCanvasW}-iw)/2':y='(${maxCanvasH}-ih)/2':color=0x00000000:eval=frame,fade=t=in:st=${revStartStr}:d=${revFadeDur.toFixed(3)}:alpha=1[sk_anim]`,
+          `[${inLabel}][sk_anim]overlay=x=${xStaticOverlay}:y=${yStaticOverlay}:enable='gte(t,${revStartStr})':eof_action=pass,format=yuv420p[${outLabel}]`
+        );
+        return `;${parts.join(";")}`;
       };
 
-      const hasAnyVideoOverlay = Boolean((wmPath && wmInputIdx >= 0 && safeWatermark) || useHammerOverlay || useSkullOverlay);
+      const skullBlackoutSuffix =
+        endingEffect === "skull" && skullTimingExport?.active
+          ? `,fade=t=out:st=${skullTimingExport.fadeStartSec.toFixed(3)}:d=${Math.max(
+              0.1,
+              skullTimingExport.endSec - skullTimingExport.fadeStartSec
+            ).toFixed(3)}:color=black`
+          : "";
+
+      const useSkullStage2Filters =
+        endingEffect === "skull" && Boolean(skullTimingExport?.active);
+      const hasAnyVideoOverlay = Boolean(
+        (wmPath && wmInputIdx >= 0 && safeWatermark) ||
+          useHammerOverlay ||
+          useSkullOverlay ||
+          useSkullStage2Filters
+      );
       const applyWatermarkAndSubs = (baseChainWithOutLabel: string, baseLabel: string): string => {
         if (!hasAnyVideoOverlay) {
           return `${baseChainWithOutLabel}`;
@@ -12953,11 +13538,28 @@ Rules:
           chain = `${chain}${buildHammerOverlayStage(curLabel, "vhm")}`;
           curLabel = "vhm";
         }
+        if (hookDrawboxSuffix || subSuffix) {
+          chain = `${chain};[${curLabel}]format=yuv420p${hookDrawboxSuffix}${subSuffix}[vpre]`;
+          curLabel = "vpre";
+        }
+        if (useSkullStage2Filters) {
+          const s2Filters = buildSkullStage2FlashAndBlurFilters({
+            outW,
+            outH,
+            clipDur,
+            endingEffect,
+            skullConfig,
+          });
+          if (s2Filters.length > 0) {
+            chain = `${chain};[${curLabel}]format=yuv420p,${s2Filters.join(",")}[vs2]`;
+            curLabel = "vs2";
+          }
+        }
         if (useSkullOverlay) {
           chain = `${chain}${buildSkullOverlayStage(curLabel, "vsk")}`;
           curLabel = "vsk";
         }
-        return `${chain};[${curLabel}]format=yuv420p${hookDrawboxSuffix}${subSuffix}[vout]`;
+        return `${chain};[${curLabel}]format=yuv420p${skullBlackoutSuffix}[vout]`;
       };
 
       const needsEarlyFpsCap = (project.fps || 30) > 62;
@@ -12995,18 +13597,19 @@ Rules:
         return `,fps=${targetExportFps},zoompan=z='min(2.35\\,1+${zTerms})':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${paneW}x${paneH}:fps=${targetExportFps},setpts=PTS-STARTPTS`;
       };
 
-      // Mid-clip framing mode switch (e.g., split <-> fill facecam punch-in)
-      const altFramingDecision = Array.isArray(aiEditDecisions)
-        ? aiEditDecisions.find(
-            (d) =>
-              d &&
-              d.enabled !== false &&
-              d.endTime > safeStart &&
-              d.startTime < safeEnd &&
-              ((d.cropMode && d.cropMode !== cropMode) ||
-                (d.type === "split-screen" && cropMode !== "split"))
-          )
-        : undefined;
+      // Mid-clip framing mode switch (e.g., split <-> fill facecam punch-in; disabled when Whole Video 'fit' mode is explicitly active)
+      const altFramingDecision =
+        cropMode !== "fit" && Array.isArray(aiEditDecisions)
+          ? aiEditDecisions.find(
+              (d) =>
+                d &&
+                d.enabled !== false &&
+                d.endTime > safeStart &&
+                d.startTime < safeEnd &&
+                ((d.cropMode && d.cropMode !== cropMode) ||
+                  (d.type === "split-screen" && cropMode !== "split"))
+            )
+          : undefined;
 
       let videoFilterGraph = "";
       let useSimpleVf = false;
@@ -13259,11 +13862,17 @@ Rules:
           const label = `[bgm${idx}]`;
           extraAudioLabels.push(label);
           const fadeInPart =
-            idx === 0 && seg.durationSec > 0.3 ? `,afade=t=in:st=0:d=0.12` : "";
+            idx === 0 && seg.durationSec > 0.3
+              ? `,afade=t=in:st=0:d=0.12`
+              : idx > 0 && seg.durationSec > 0.1
+              ? `,afade=t=in:st=0:d=0.04`
+              : "";
           const fadeOutDur = Math.min(0.25, Math.max(0.05, seg.durationSec * 0.4));
           const fadeOutPart =
             idx === bgMusicSegments.length - 1
               ? `,afade=t=out:st=${Math.max(0, seg.durationSec - fadeOutDur).toFixed(3)}:d=${fadeOutDur.toFixed(3)}`
+              : seg.durationSec > 0.1
+              ? `,afade=t=out:st=${Math.max(0, seg.durationSec - 0.04).toFixed(3)}:d=0.04`
               : "";
           const delayMs = Math.max(0, Math.round(seg.clipOffsetSec * 1000));
           const delayPart = delayMs > 0 ? `,adelay=${delayMs}|${delayMs}` : "";
@@ -13271,26 +13880,40 @@ Rules:
           if (
             endingEffect === "skull" &&
             skullConfig?.dropBoost !== false &&
-            clipDur >= 2.2
+            skullTimingExport?.active
           ) {
-            const fxStartClipSec = Math.max(
-              0.2,
-              clipDur - getEndingFreezeDurationSec("skull", clipDur, skullConfig?.freezeDurationSec)
-            );
-            const dropClipSec = fxStartClipSec - 0.15;
-            const segDropOffset = dropClipSec - seg.clipOffsetSec;
-            const duckVol = (bgMusicVolumeVal * getPhonkDropVolumeMultiplier(0, clipDur, "skull", true, skullConfig?.freezeDurationSec)).toFixed(3);
-            const dropVol = (bgMusicVolumeVal * getPhonkDropVolumeMultiplier(clipDur - 0.05, clipDur, "skull", true, skullConfig?.freezeDurationSec)).toFixed(3);
-            if (segDropOffset <= 0) {
+            const hitClipSec = skullTimingExport.revealStartSec;
+            const rampStartClipSec = Math.max(0, hitClipSec - MUSIC_DROP_RAMP_SEC);
+            const segRampStart = rampStartClipSec - seg.clipOffsetSec;
+            const segHitOffset = hitClipSec - seg.clipOffsetSec;
+            const duckVol = (bgMusicVolumeVal * MUSIC_PRE_HIT_MULTIPLIER).toFixed(3);
+            const dropVol = (bgMusicVolumeVal * MUSIC_DROP_PEAK_MULTIPLIER).toFixed(3);
+            if (segHitOffset <= 0) {
               volPart = `volume=${dropVol}`;
-            } else if (segDropOffset >= seg.durationSec) {
+            } else if (segRampStart >= seg.durationSec) {
               volPart = `volume=${duckVol}`;
             } else {
-              volPart = `volume='if(lt(t\\,${segDropOffset.toFixed(3)})\\,${duckVol}\\,${dropVol})':eval=frame`;
+              const rStart = Math.max(0, segRampStart).toFixed(3);
+              const rEnd = Math.max(Number(rStart) + 0.01, segHitOffset).toFixed(3);
+              const rSpan = Math.max(0.01, segHitOffset - Math.max(0, segRampStart)).toFixed(3);
+              const startSlopeVol =
+                segRampStart < 0
+                  ? (
+                      bgMusicVolumeVal *
+                      getPhonkDropVolumeMultiplier(
+                        seg.clipOffsetSec,
+                        clipDur,
+                        "skull",
+                        true,
+                        skullConfig?.freezeDurationSec
+                      )
+                    ).toFixed(3)
+                  : duckVol;
+              volPart = `volume='if(lt(t\\,${rStart})\\,${duckVol}\\,if(lt(t\\,${rEnd})\\,${startSlopeVol}+(${dropVol}-${startSlopeVol})*(t-${rStart})/${rSpan}\\,${dropVol}))':eval=frame`;
             }
           }
           filterParts.push(
-            `[${inputIdx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,${volPart}${fadeInPart}${fadeOutPart}${delayPart}[bgm${idx}]`
+            `[${inputIdx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,asetpts=PTS-STARTPTS,${volPart}${fadeInPart}${fadeOutPart}${delayPart}[bgm${idx}]`
           );
         });
 
@@ -13409,6 +14032,13 @@ Rules:
       if (wmPath && fs.existsSync(wmPath)) {
         try {
           fs.unlinkSync(wmPath);
+        } catch {
+          // ignore
+        }
+      }
+      if (customSkullTempPath && fs.existsSync(customSkullTempPath)) {
+        try {
+          fs.unlinkSync(customSkullTempPath);
         } catch {
           // ignore
         }

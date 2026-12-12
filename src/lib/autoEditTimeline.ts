@@ -161,7 +161,9 @@ export function evaluateAutoEditFrame(
     }
 
     if (d.type === 'split-screen') {
-      activeCropMode = d.cropMode || 'split';
+      if (baseCropMode !== 'fit') {
+        activeCropMode = d.cropMode || 'split';
+      }
       if (typeof d.splitRatio === 'number') {
         activeSplitRatio = clampVal(d.splitRatio, 0.25, 0.75);
       }
@@ -176,7 +178,7 @@ export function evaluateAutoEditFrame(
     }
 
     if (d.type === 'crop') {
-      if (d.cropMode) activeCropMode = d.cropMode;
+      if (d.cropMode && baseCropMode !== 'fit') activeCropMode = d.cropMode;
       if (d.targetPane === 'top') {
         if (typeof d.targetX === 'number') topCrop.x = clampVal(d.targetX, 0, 1);
         if (typeof d.targetY === 'number') topCrop.y = clampVal(d.targetY, 0, 1);
@@ -185,7 +187,7 @@ export function evaluateAutoEditFrame(
         if (typeof d.targetX === 'number') bottomCrop.x = clampVal(d.targetX, 0, 1);
         if (typeof d.targetY === 'number') bottomCrop.y = clampVal(d.targetY, 0, 1);
         if (typeof d.zoomScale === 'number') bottomCrop.zoom = clampVal(d.zoomScale, 1, 5);
-      } else {
+      } else if (baseCropMode !== 'fit') {
         if (typeof d.targetX === 'number') stageFocusX = clampVal(d.targetX, 0, 1);
         if (typeof d.targetY === 'number') stageFocusY = clampVal(d.targetY, 0, 1);
         if (typeof d.zoomScale === 'number') stageZoom = Math.max(stageZoom, clampVal(d.zoomScale, 1, 2.5));
@@ -193,6 +195,10 @@ export function evaluateAutoEditFrame(
     }
 
     if (d.type === 'zoom' || d.type === 'punch-in' || d.type === 'reaction') {
+      if (baseCropMode === 'fit') {
+        // Keep full frame visible uncropped in Whole Video (fit) mode
+        continue;
+      }
       const targetZ = clampVal(
         Number(d.zoomScale ?? (d.type === 'punch-in' ? 1.28 : d.type === 'reaction' ? 1.22 : 1.18)),
         1,

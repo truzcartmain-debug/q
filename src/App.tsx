@@ -21,6 +21,7 @@ import {
   AnalysisSettings,
   AuthUser,
   ClipCandidate,
+  CustomSkullAsset,
   ExportQuality,
   ExportRecord,
   OnScreenTextAiMode,
@@ -51,6 +52,14 @@ import {
   saveSelectedUploadPresetId,
 } from './lib/presets';
 import { DEFAULT_GAMING_HOOK_BANNER } from './lib/gamingHookBanner';
+import {
+  loadActiveSkullId,
+  loadLocalSkullLibrary,
+  mergeSkullLibraries,
+  normalizeCustomSkullFile,
+  saveActiveSkullId,
+  saveLocalSkullLibrary,
+} from './lib/skullEnding';
 
 async function safeParseJson<T = Record<string, unknown>>(res: Response): Promise<T> {
   const text = await res.text();
@@ -251,6 +260,12 @@ export default function App() {
   const [selectedUploadPresetId, setSelectedUploadPresetId] = useState<string>(() =>
     loadSelectedUploadPresetId()
   );
+  const [customSkulls, setCustomSkulls] = useState<CustomSkullAsset[]>(() =>
+    loadLocalSkullLibrary()
+  );
+  const [activeCustomSkullId, setActiveCustomSkullId] = useState<string>(() =>
+    loadActiveSkullId()
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
@@ -277,6 +292,8 @@ export default function App() {
       settings?: AnalysisSettings;
       autoAnalyze?: boolean;
       selectedUploadPresetId?: string;
+      customSkulls?: CustomSkullAsset[];
+      activeCustomSkullId?: string;
     }) => {
       if (!authUser) return;
       if (userDataSyncTimerRef.current) {
@@ -580,6 +597,21 @@ export default function App() {
             const mergedUser = mergePresetLists(serverUserPresets, localUserPresets);
             setSavedPresets(mergedUser);
             saveLocalPresets(mergedUser, signedInUser.id);
+
+            const serverSkulls = Array.isArray(userDataRes.data?.customSkulls)
+              ? userDataRes.data!.customSkulls
+              : [];
+            const localUserSkulls = loadLocalSkullLibrary(signedInUser.id);
+            const mergedSkulls = mergeSkullLibraries(serverSkulls, localUserSkulls);
+            setCustomSkulls(mergedSkulls);
+            saveLocalSkullLibrary(mergedSkulls, signedInUser.id);
+            const nextSkullId =
+              typeof userDataRes.data?.activeCustomSkullId === 'string' &&
+              userDataRes.data.activeCustomSkullId
+                ? userDataRes.data.activeCustomSkullId
+                : loadActiveSkullId(signedInUser.id) || mergedSkulls[0]?.id || '';
+            setActiveCustomSkullId(nextSkullId);
+            saveActiveSkullId(nextSkullId, signedInUser.id);
             if (userDataRes.data?.settings) {
               const rawUserModel = userDataRes.data.settings.aiModel;
               const userModel =
@@ -611,6 +643,11 @@ export default function App() {
           } catch {
             const localUserPresets = loadLocalPresets(signedInUser.id);
             setSavedPresets(localUserPresets);
+            const localUserSkulls = loadLocalSkullLibrary(signedInUser.id);
+            setCustomSkulls(localUserSkulls);
+            setActiveCustomSkullId(
+              loadActiveSkullId(signedInUser.id) || localUserSkulls[0]?.id || ''
+            );
           } finally {
             skipNextUserDataSyncRef.current = false;
           }
@@ -645,12 +682,24 @@ export default function App() {
       setMediaToken(mediaToken || null);
       setAuthUser(user);
 
-      // Merge any current guest presets into the signed-in account cleanly
+      // Merge any current guest presets and custom skulls into the signed-in account cleanly
       const serverPresets = Array.isArray(data.presets) ? data.presets : [];
       const localUserPresets = loadLocalPresets(user.id);
       const merged = mergePresetLists(serverPresets, [...savedPresets, ...localUserPresets]);
       setSavedPresets(merged);
       saveLocalPresets(merged, user.id);
+
+      const serverSkulls = Array.isArray(data.customSkulls) ? data.customSkulls : [];
+      const localUserSkulls = loadLocalSkullLibrary(user.id);
+      const mergedSkulls = mergeSkullLibraries(serverSkulls, [...customSkulls, ...localUserSkulls]);
+      setCustomSkulls(mergedSkulls);
+      saveLocalSkullLibrary(mergedSkulls, user.id);
+      const nextActiveSkullId =
+        typeof data.activeCustomSkullId === 'string' && data.activeCustomSkullId
+          ? data.activeCustomSkullId
+          : activeCustomSkullId || loadActiveSkullId(user.id) || mergedSkulls[0]?.id || '';
+      setActiveCustomSkullId(nextActiveSkullId);
+      saveActiveSkullId(nextActiveSkullId, user.id);
 
       const nextSettings = data.settings || settings;
       const nextAutoAnalyze =
@@ -670,7 +719,11 @@ export default function App() {
       setSelectedUploadPresetId(nextUploadPresetId);
       saveSelectedUploadPresetId(nextUploadPresetId, user.id);
 
-      if (merged.length > serverPresets.length || !data.settings) {
+      if (
+        merged.length > serverPresets.length ||
+        mergedSkulls.length > serverSkulls.length ||
+        !data.settings
+      ) {
         apiFetch('/api/user/data', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -679,13 +732,23 @@ export default function App() {
             settings: nextSettings,
             autoAnalyze: nextAutoAnalyze,
             selectedUploadPresetId: nextUploadPresetId,
+            customSkulls: mergedSkulls,
+            activeCustomSkullId: nextActiveSkullId,
           }),
         }).catch(() => undefined);
       }
 
       await refreshWorkspaceVideosAndExports();
     },
-    [savedPresets, settings, autoAnalyze, selectedUploadPresetId, refreshWorkspaceVideosAndExports]
+    [
+      savedPresets,
+      customSkulls,
+      activeCustomSkullId,
+      settings,
+      autoAnalyze,
+      selectedUploadPresetId,
+      refreshWorkspaceVideosAndExports,
+    ]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -700,6 +763,9 @@ export default function App() {
     const guestPresets = loadLocalPresets(null);
     setSavedPresets(guestPresets);
     setSelectedUploadPresetId(loadSelectedUploadPresetId(null));
+    const guestSkulls = loadLocalSkullLibrary(null);
+    setCustomSkulls(guestSkulls);
+    setActiveCustomSkullId(loadActiveSkullId(null) || guestSkulls[0]?.id || '');
     await refreshWorkspaceVideosAndExports();
   }, [refreshWorkspaceVideosAndExports]);
 
@@ -1156,9 +1222,130 @@ export default function App() {
     const coalesceKey = `clip:${clipId}:${Object.keys(patch).sort().join(',')}`;
     commitClipsWithHistory(
       activeProject.id,
-      (prevClips) => prevClips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
+      (prevClips) =>
+        prevClips.map((c) => {
+          if (c.id !== clipId) return c;
+          const nextClip: ClipCandidate = { ...c, ...patch };
+          if (
+            nextClip.endingEffect === 'skull' &&
+            !nextClip.skullConfig?.customImageDataUrl &&
+            patch.skullConfig?.customImageDataUrl === undefined
+          ) {
+            const activeAsset =
+              customSkulls.find((s) => s.id === activeCustomSkullId) || customSkulls[0];
+            if (activeAsset) {
+              nextClip.skullConfig = {
+                ...(nextClip.skullConfig || {}),
+                customImageId: activeAsset.id,
+                customImageName: activeAsset.name,
+                customImageDataUrl: activeAsset.dataUrl,
+              };
+            }
+          }
+          return nextClip;
+        }),
       { coalesceKey }
     );
+  };
+
+  const handleUploadCustomSkull = async (
+    file: File,
+    clipId?: string
+  ): Promise<CustomSkullAsset | null> => {
+    const asset = await normalizeCustomSkullFile(file);
+    const nextList = [asset, ...customSkulls.filter((s) => s.id !== asset.id)].slice(0, 16);
+    setCustomSkulls(nextList);
+    setActiveCustomSkullId(asset.id);
+    saveLocalSkullLibrary(nextList, authUser?.id);
+    saveActiveSkullId(asset.id, authUser?.id);
+    if (authUser) {
+      queueUserDataSync({ customSkulls: nextList, activeCustomSkullId: asset.id });
+    }
+    if (clipId && activeProject) {
+      commitClipsWithHistory(
+        activeProject.id,
+        (prevClips) =>
+          prevClips.map((c) =>
+            c.id === clipId
+              ? {
+                  ...c,
+                  endingEffect: 'skull',
+                  skullConfig: {
+                    ...(c.skullConfig || {}),
+                    customImageId: asset.id,
+                    customImageName: asset.name,
+                    customImageDataUrl: asset.dataUrl,
+                  },
+                }
+              : c
+          ),
+        { coalesceKey: `skull-upload:${clipId}` }
+      );
+    }
+    return asset;
+  };
+
+  const handleSelectCustomSkull = (asset: CustomSkullAsset | null, clipId?: string) => {
+    const nextId = asset?.id || '';
+    if (asset) {
+      setActiveCustomSkullId(nextId);
+      saveActiveSkullId(nextId, authUser?.id);
+      if (authUser) {
+        queueUserDataSync({ activeCustomSkullId: nextId });
+      }
+    }
+    if (clipId && activeProject) {
+      commitClipsWithHistory(
+        activeProject.id,
+        (prevClips) =>
+          prevClips.map((c) => {
+            if (c.id !== clipId) return c;
+            const prevCfg = { ...(c.skullConfig || {}) };
+            if (asset) {
+              prevCfg.customImageId = asset.id;
+              prevCfg.customImageName = asset.name;
+              prevCfg.customImageDataUrl = asset.dataUrl;
+            } else {
+              delete prevCfg.customImageId;
+              delete prevCfg.customImageName;
+              delete prevCfg.customImageDataUrl;
+            }
+            return {
+              ...c,
+              skullConfig: prevCfg,
+            };
+          }),
+        { coalesceKey: `skull-select:${clipId}` }
+      );
+    }
+  };
+
+  const handleDeleteCustomSkull = (skullId: string) => {
+    const nextList = customSkulls.filter((s) => s.id !== skullId);
+    const nextActiveId =
+      activeCustomSkullId === skullId ? nextList[0]?.id || '' : activeCustomSkullId;
+    setCustomSkulls(nextList);
+    setActiveCustomSkullId(nextActiveId);
+    saveLocalSkullLibrary(nextList, authUser?.id);
+    saveActiveSkullId(nextActiveId, authUser?.id);
+    if (authUser) {
+      queueUserDataSync({ customSkulls: nextList, activeCustomSkullId: nextActiveId });
+    }
+    if (activeProject) {
+      commitClipsWithHistory(
+        activeProject.id,
+        (prevClips) =>
+          prevClips.map((c) => {
+            if (c.skullConfig?.customImageId !== skullId) return c;
+            const nextCfg = { ...c.skullConfig };
+            delete nextCfg.customImageId;
+            delete nextCfg.customImageName;
+            delete nextCfg.customImageDataUrl;
+            return { ...c, skullConfig: nextCfg };
+          }),
+        { coalesceKey: `skull-delete:${skullId}` }
+      );
+    }
   };
 
   const handleApplyWatermarkToAll = (watermark: WatermarkConfig | undefined) => {
@@ -1328,6 +1515,7 @@ export default function App() {
       onScreenTextPosition: 'top',
       onScreenTextX: 50,
       onScreenTextY: 12,
+      onScreenTextSize: 1,
       onScreenTexts: [],
       gamingHookBanner: isGamingHookMode
         ? { ...DEFAULT_GAMING_HOOK_BANNER, enabled: true }
@@ -1796,6 +1984,8 @@ export default function App() {
           captionMode: clip.captionMode || 'phrase',
           captionOffset: clip.captionOffset || 0,
           captionPosition: clip.captionPosition,
+          captionX: typeof clip.captionX === 'number' ? clip.captionX : undefined,
+          captionY: typeof clip.captionY === 'number' ? clip.captionY : undefined,
           captionSize: clip.captionSize,
           onScreenTextEnabled: Boolean(clip.onScreenTextEnabled),
           onScreenTextStyle: clip.onScreenTextStyle || 'white-box',
@@ -1803,6 +1993,12 @@ export default function App() {
           onScreenTextPosition: clip.onScreenTextPosition || 'top',
           onScreenTextX: typeof clip.onScreenTextX === 'number' ? clip.onScreenTextX : undefined,
           onScreenTextY: typeof clip.onScreenTextY === 'number' ? clip.onScreenTextY : undefined,
+          onScreenTextSize:
+            typeof clip.onScreenTextSize === 'number' ? clip.onScreenTextSize : undefined,
+          onScreenTextBoxWidth:
+            typeof clip.onScreenTextBoxWidth === 'number' ? clip.onScreenTextBoxWidth : undefined,
+          onScreenTextBoxHeight:
+            typeof clip.onScreenTextBoxHeight === 'number' ? clip.onScreenTextBoxHeight : undefined,
           onScreenTexts: clip.onScreenTexts || [],
           gamingHookBanner: clip.gamingHookBanner,
           sfxEnabled: Boolean(clip.sfxEnabled),
@@ -2007,6 +2203,11 @@ export default function App() {
             onApplyPresetToClip={handleApplyPresetToClip}
             onApplyPresetToAllClips={handleApplyPresetToAllClips}
             onDeletePreset={handleDeletePreset}
+            customSkulls={customSkulls}
+            activeCustomSkullId={activeCustomSkullId}
+            onUploadCustomSkull={handleUploadCustomSkull}
+            onSelectCustomSkull={handleSelectCustomSkull}
+            onDeleteCustomSkull={handleDeleteCustomSkull}
             onCreateCustomClip={(s, e) => handleCreateCustomClip(s, e)}
             onDuplicateClip={handleDuplicateClip}
             onDeleteClip={handleDeleteClip}
@@ -2087,6 +2288,8 @@ export default function App() {
         initialSettings={settings}
         initialAutoAnalyze={autoAnalyze}
         initialSelectedUploadPresetId={selectedUploadPresetId}
+        initialCustomSkulls={customSkulls}
+        initialActiveCustomSkullId={activeCustomSkullId}
         onAuthSuccess={handleAuthSuccess}
       />
     </div>

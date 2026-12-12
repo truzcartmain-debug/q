@@ -116,8 +116,11 @@ export function resolveSkullConfig(
     cfg?.position === 'split-line' ||
     cfg?.position === 'top' ||
     cfg?.position === 'bottom' ||
+    cfg?.position === 'center' ||
     cfg?.position === 'custom'
       ? cfg.position
+      : cropMode === 'split'
+      ? 'split-line'
       : 'center';
 
   const xPct =
@@ -174,7 +177,7 @@ export function resolveSkullConfig(
 
   const freezeDurationSec =
     typeof cfg?.freezeDurationSec === 'number' && Number.isFinite(cfg.freezeDurationSec)
-      ? clamp(cfg.freezeDurationSec, 1.2, 4.0)
+      ? clamp(cfg.freezeDurationSec, 0.9, 4.0)
       : 2.6;
 
   const customImageDataUrl =
@@ -238,7 +241,7 @@ export function computeSkullMetrics(
   const scaleRef = minDim / 1080;
 
   const boxSizePx = clamp(
-    Math.round(minDim * 0.34 * cfg.scale),
+    Math.round(minDim * 0.26 * cfg.scale),
     24,
     Math.round(minDim * 0.92)
   );
@@ -358,6 +361,185 @@ export function evaluateSkullAnimationFrame(
     echoOpacity,
     echoScale,
     glitchShiftPx,
+  };
+}
+
+export interface SkullEndingTiming {
+  active: boolean;
+  clipDur: number;
+  totalDur: number;
+  startSec: number;
+  flashPeakSec: number;
+  flashEndSec: number;
+  blurPeakSec: number;
+  blurEndSec: number;
+  revealStartSec: number;
+  revealFadeEndSec: number;
+  revealEndSec: number;
+  fadeStartSec: number;
+  endSec: number;
+}
+
+export interface ReferenceSkullFrameState {
+  active: boolean;
+  flashAlpha: number;
+  verticalBlurStrength: number;
+  cssBlurPx: number;
+  verticalStretch: number;
+  skullVisible: boolean;
+  skullOpacity: number;
+  skullScale: number;
+  skullBlurPx: number;
+  masterBlackoutAlpha: number;
+}
+
+/**
+ * Computes exact proportional timing for the 5-stage reference ending sequence
+ * (42.10–44.02s = 1.92s in the 44.02s reference video) relative to any clip duration.
+ */
+export function getSkullEndingTiming(
+  clipDur: number,
+  customDurationSec?: number
+): SkullEndingTiming {
+  const safeDur = Math.max(0, Number(clipDur) || 0);
+  if (safeDur < 0.8) {
+    return {
+      active: false,
+      clipDur: safeDur,
+      totalDur: 0,
+      startSec: safeDur,
+      flashPeakSec: safeDur,
+      flashEndSec: safeDur,
+      blurPeakSec: safeDur,
+      blurEndSec: safeDur,
+      revealStartSec: safeDur,
+      revealFadeEndSec: safeDur,
+      revealEndSec: safeDur,
+      fadeStartSec: safeDur,
+      endSec: safeDur,
+    };
+  }
+
+  const baseTarget =
+    typeof customDurationSec === 'number' && Number.isFinite(customDurationSec) && customDurationSec > 0.2
+      ? clamp(customDurationSec, 0.9, 4.0)
+      : 2.6;
+
+  const targetDur =
+    safeDur >= 4.5
+      ? Math.min(safeDur - 0.5, baseTarget)
+      : Math.min(baseTarget, Math.max(0.75, safeDur * 0.46));
+
+  const startSec = Math.max(0.15, safeDur - targetDur);
+  const totalDur = Math.max(0.5, safeDur - startSec);
+  const ratio = (refOffsetSec: number) => startSec + totalDur * (refOffsetSec / 1.92);
+
+  return {
+    active: true,
+    clipDur: safeDur,
+    totalDur,
+    startSec,
+    flashPeakSec: ratio(0.03),
+    flashEndSec: ratio(0.20),
+    blurPeakSec: ratio(0.09),
+    blurEndSec: ratio(0.40),
+    revealStartSec: ratio(0.18),
+    revealFadeEndSec: ratio(0.30),
+    revealEndSec: ratio(0.40),
+    fadeStartSec: ratio(1.20),
+    endSec: safeDur,
+  };
+}
+
+/**
+ * Evaluates a single frame of the reference ending animation for ClipPlayer.tsx
+ * in exact synchronization with the server.ts FFmpeg filtergraph.
+ */
+export function evaluateReferenceSkullEnding(
+  relTimeSec: number,
+  timing: SkullEndingTiming,
+  cfg: ResolvedSkullConfig,
+  width: number,
+  height: number
+): ReferenceSkullFrameState {
+  if (!timing.active || relTimeSec < timing.startSec) {
+    return {
+      active: false,
+      flashAlpha: 0,
+      verticalBlurStrength: 0,
+      cssBlurPx: 0,
+      verticalStretch: 1,
+      skullVisible: false,
+      skullOpacity: 0,
+      skullScale: 1,
+      skullBlurPx: 0,
+      masterBlackoutAlpha: 0,
+    };
+  }
+
+  const minDim = Math.max(120, Math.min(width, height));
+  const scaleRef = minDim / 1080;
+
+  // Stage 2a: Powerful bright white flash (42.10 -> 42.30s)
+  let flashAlpha = 0;
+  if (relTimeSec <= timing.flashPeakSec) {
+    const upSpan = Math.max(0.012, timing.flashPeakSec - timing.startSec);
+    flashAlpha = clamp((relTimeSec - timing.startSec) / upSpan, 0, 1);
+  } else if (relTimeSec <= timing.flashEndSec) {
+    const downSpan = Math.max(0.04, timing.flashEndSec - timing.flashPeakSec);
+    const p = clamp((relTimeSec - timing.flashPeakSec) / downSpan, 0, 1);
+    flashAlpha = Math.pow(1 - p, 1.65);
+  }
+
+  // Stage 2b: Fast vertical motion blur (peaks right after flash, resolves by 42.50s)
+  let verticalBlurStrength = 0;
+  if (relTimeSec >= timing.startSec && relTimeSec <= timing.blurEndSec) {
+    if (relTimeSec <= timing.blurPeakSec) {
+      const upSpan = Math.max(0.02, timing.blurPeakSec - timing.startSec);
+      verticalBlurStrength = clamp((relTimeSec - timing.startSec) / upSpan, 0, 1);
+    } else {
+      const downSpan = Math.max(0.06, timing.blurEndSec - timing.blurPeakSec);
+      const p = clamp((relTimeSec - timing.blurPeakSec) / downSpan, 0, 1);
+      verticalBlurStrength = Math.pow(1 - p, 1.55);
+    }
+  }
+  const cssBlurPx = verticalBlurStrength * 16 * Math.max(0.55, scaleRef);
+  const verticalStretch = 1 + verticalBlurStrength * 0.16;
+
+  // Stage 3 & 4: Skull reveal (42.30 -> 42.50s) + clean steady hold (42.50 -> 43.30s)
+  const skullVisible = relTimeSec >= timing.revealStartSec;
+  let skullOpacity = 0;
+  let skullScale = 1;
+  let skullBlurPx = 0;
+  if (skullVisible) {
+    const fadeInSpan = Math.max(0.04, timing.revealFadeEndSec - timing.revealStartSec);
+    const revSpan = Math.max(0.06, timing.revealEndSec - timing.revealStartSec);
+    const fadeInProg = clamp((relTimeSec - timing.revealStartSec) / fadeInSpan, 0, 1);
+    const revProg = clamp((relTimeSec - timing.revealStartSec) / revSpan, 0, 1);
+    const easeOut = 1 - Math.pow(1 - revProg, 3);
+    skullOpacity = cfg.opacity * fadeInProg;
+    skullScale = 2.35 - 1.35 * easeOut;
+    skullBlurPx = 8.5 * Math.max(0.5, scaleRef) * (1 - easeOut);
+  }
+
+  // Stage 5: Final fade of the complete composition to black (43.30 -> 44.02s)
+  let masterBlackoutAlpha = 0;
+  if (relTimeSec >= timing.fadeStartSec) {
+    const fadeSpan = Math.max(0.08, timing.endSec - timing.fadeStartSec);
+    masterBlackoutAlpha = clamp((relTimeSec - timing.fadeStartSec) / fadeSpan, 0, 1);
+  }
+
+  return {
+    active: true,
+    flashAlpha: clamp(flashAlpha, 0, 1),
+    verticalBlurStrength: clamp(verticalBlurStrength, 0, 1),
+    cssBlurPx,
+    verticalStretch,
+    skullVisible,
+    skullOpacity: clamp(skullOpacity, 0, 1),
+    skullScale,
+    skullBlurPx,
+    masterBlackoutAlpha: clamp(masterBlackoutAlpha, 0, 1),
   };
 }
 

@@ -88,8 +88,9 @@ export interface GamingHookBannerConfig {
   textAlign?: GamingHookBannerAlign;
   textColor?: string; // hex default '#000000'
   backgroundColor?: string; // hex default '#FFFFFF'
-  heightPct?: number; // % of frame height (6 to 28, default 11.5)
-  xPct?: number; // % of frame width (-30 to 30, default 0)
+  heightPct?: number; // % of frame height (4 to 40, default 11.5)
+  widthPct?: number; // % of frame width (30 to 100, default 100)
+  xPct?: number; // % of frame width (-50 to 50, default 0)
   yPct?: number; // % of frame height (0 to 85, default 0)
   startTime?: number; // clip-relative seconds (default 0)
   duration?: number; // seconds (<= 0 or undefined = full clip)
@@ -482,6 +483,8 @@ export interface ClipCandidate {
   captionMode?: CaptionMode;
   captionOffset?: number;
   captionPosition: CaptionPosition;
+  captionX?: number; // 5 to 95 horizontal %, default 50
+  captionY?: number; // 5 to 95 vertical %, default mapped from preset
   captionSize: CaptionSize;
   subtitleLanguage?: SubtitleLanguage;
   onScreenTextEnabled?: boolean;
@@ -490,6 +493,9 @@ export interface ClipCandidate {
   onScreenTextPosition?: OnScreenTextPosition;
   onScreenTextX?: number; // 8 to 92 horizontal %, default 50
   onScreenTextY?: number; // 5 to 90 vertical %, default mapped from preset
+  onScreenTextSize?: number; // scale multiplier 0.5 to 2.5 (default 1.0)
+  onScreenTextBoxWidth?: number; // label box width % (0 = auto, 25 to 96)
+  onScreenTextBoxHeight?: number; // label box height % (0 = auto, 4 to 35)
   onScreenTexts?: OnScreenTextItem[];
   gamingHookBanner?: GamingHookBannerConfig;
   sfxEnabled?: boolean;
@@ -640,6 +646,8 @@ export interface ClipPresetSettings {
   captionMode?: CaptionMode;
   captionOffset?: number;
   captionPosition: CaptionPosition;
+  captionX?: number;
+  captionY?: number;
   captionSize: CaptionSize;
   subtitleLanguage?: SubtitleLanguage;
   onScreenTextEnabled?: boolean;
@@ -648,6 +656,9 @@ export interface ClipPresetSettings {
   onScreenTextPosition?: OnScreenTextPosition;
   onScreenTextX?: number;
   onScreenTextY?: number;
+  onScreenTextSize?: number;
+  onScreenTextBoxWidth?: number;
+  onScreenTextBoxHeight?: number;
   gamingHookBanner?: GamingHookBannerConfig;
   sfxEnabled?: boolean;
   sfxVolume?: number;

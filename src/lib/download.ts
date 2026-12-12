@@ -23,7 +23,11 @@ async function readErrorMessage(res: Response): Promise<string> {
   return msg;
 }
 
-export async function fetchBinaryInChunks(url: string, fallbackMime = 'video/mp4'): Promise<Blob> {
+export async function fetchBinaryInChunks(
+  url: string,
+  fallbackMime = 'video/mp4',
+  onProgress?: (percent: number) => void
+): Promise<Blob> {
   const targetUrl = apiUrl(url);
   const firstRes = await fetch(targetUrl, {
     method: 'GET',
@@ -52,6 +56,7 @@ export async function fetchBinaryInChunks(url: string, fallbackMime = 'video/mp4
     if (blob.type.toLowerCase().includes('text/html')) {
       throw new Error('Download returned HTML instead of MP4 video.');
     }
+    onProgress?.(100);
     return blob.type && blob.type !== 'application/octet-stream'
       ? blob
       : new Blob([blob], { type: resolvedMime });
@@ -62,6 +67,7 @@ export async function fetchBinaryInChunks(url: string, fallbackMime = 'video/mp4
   const firstBuf = await firstRes.arrayBuffer();
   if (!match || match[3] === '*') {
     if (firstBuf.byteLength === 0) throw new Error('Downloaded file was empty.');
+    onProgress?.(100);
     return new Blob([firstBuf], { type: resolvedMime });
   }
 
@@ -69,8 +75,12 @@ export async function fetchBinaryInChunks(url: string, fallbackMime = 'video/mp4
   const totalBytes = parseInt(match[3], 10);
   if (!Number.isFinite(totalBytes) || firstEnd + 1 >= totalBytes) {
     if (firstBuf.byteLength === 0) throw new Error('Downloaded file was empty.');
+    onProgress?.(100);
     return new Blob([firstBuf], { type: resolvedMime });
   }
+
+  let loadedBytes = firstBuf.byteLength;
+  onProgress?.(Math.min(99, Math.round((loadedBytes / totalBytes) * 100)));
 
   const ranges: Array<{ start: number; end: number; idx: number }> = [];
   let cursor = firstEnd + 1;
@@ -102,7 +112,10 @@ export async function fetchBinaryInChunks(url: string, fallbackMime = 'video/mp4
         throw new Error(await readErrorMessage(res));
       }
       assertNotHtmlResponse(res);
-      chunks[task.idx] = await res.arrayBuffer();
+      const buf = await res.arrayBuffer();
+      chunks[task.idx] = buf;
+      loadedBytes += buf.byteLength;
+      onProgress?.(Math.min(99, Math.round((loadedBytes / totalBytes) * 100)));
     }
   };
 
@@ -114,6 +127,7 @@ export async function fetchBinaryInChunks(url: string, fallbackMime = 'video/mp4
   if (blob.size === 0) {
     throw new Error('Downloaded file was empty.');
   }
+  onProgress?.(100);
   return blob;
 }
 

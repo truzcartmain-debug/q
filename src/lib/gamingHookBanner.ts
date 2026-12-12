@@ -18,6 +18,7 @@ export interface ResolvedGamingHookBannerConfig {
   textColor: string;
   backgroundColor: string;
   heightPct: number;
+  widthPct: number;
   xPct: number;
   yPct: number;
   startTime: number;
@@ -39,6 +40,7 @@ export const DEFAULT_GAMING_HOOK_BANNER: ResolvedGamingHookBannerConfig = {
   textColor: '#000000',
   backgroundColor: '#FFFFFF',
   heightPct: 11.5,
+  widthPct: 100,
   xPct: 0,
   yPct: 0,
   startTime: 0,
@@ -127,11 +129,16 @@ export function resolveGamingHookBannerConfig(
     ),
     heightPct: clampVal(
       Number(c.heightPct ?? DEFAULT_GAMING_HOOK_BANNER.heightPct),
-      6,
-      28
+      1,
+      1000
     ),
-    xPct: clampVal(Number(c.xPct ?? DEFAULT_GAMING_HOOK_BANNER.xPct), -30, 30),
-    yPct: clampVal(Number(c.yPct ?? DEFAULT_GAMING_HOOK_BANNER.yPct), 0, 85),
+    widthPct: clampVal(
+      Number(c.widthPct ?? DEFAULT_GAMING_HOOK_BANNER.widthPct),
+      1,
+      1000
+    ),
+    xPct: clampVal(Number(c.xPct ?? DEFAULT_GAMING_HOOK_BANNER.xPct), -100, 100),
+    yPct: clampVal(Number(c.yPct ?? DEFAULT_GAMING_HOOK_BANNER.yPct), -50, 150),
     startTime: Math.max(0, Number(c.startTime ?? DEFAULT_GAMING_HOOK_BANNER.startTime) || 0),
     duration: Math.max(0, Number(c.duration ?? DEFAULT_GAMING_HOOK_BANNER.duration) || 0),
     uppercase:
@@ -370,12 +377,12 @@ export function computeGamingHookBannerMetrics(params: {
   const safeW = Math.max(120, width);
   const safeH = Math.max(120, height);
 
-  const bannerW = safeW;
+  const bannerW = (safeW * cfg.widthPct) / 100;
   const bannerH = (safeH * cfg.heightPct) / 100;
-  const bannerX = (safeW * cfg.xPct) / 100;
+  const bannerX = (safeW - bannerW) / 2 + (safeW * cfg.xPct) / 100;
   const bannerY = (safeH * cfg.yPct) / 100;
   const padX = safeW * 0.035;
-  const maxTextW = Math.max(40, bannerW - padX * 2);
+  const maxTextW = Math.max(40, safeW - padX * 2);
 
   const fontPx = Math.max(8, (safeH * cfg.fontSize) / 1000);
   const letterSpacingPx = fontPx * cfg.letterSpacing;
@@ -401,12 +408,13 @@ export function computeGamingHookBannerMetrics(params: {
     (_, idx) => bannerCenterY + (idx - (lines.length - 1) / 2) * lineStepPx
   );
 
+  const xShiftPx = (safeW * cfg.xPct) / 100;
   const anchorX =
     cfg.textAlign === 'left'
-      ? bannerX + padX
+      ? xShiftPx + padX
       : cfg.textAlign === 'right'
-      ? bannerX + bannerW - padX
-      : bannerX + bannerW / 2;
+      ? safeW + xShiftPx - padX
+      : safeW / 2 + xShiftPx;
 
   return {
     bannerX,

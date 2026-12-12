@@ -1,4 +1,10 @@
 import type { EndingEffect } from '../types.ts';
+import { getSkullEndingTiming } from './skullEnding.ts';
+
+export const MUSIC_TRACK_MAX_SEC = 179.5;
+export const MUSIC_PRE_HIT_MULTIPLIER = 0.52;
+export const MUSIC_DROP_PEAK_MULTIPLIER = 1.95;
+export const MUSIC_DROP_RAMP_SEC = 0.12;
 
 export interface BackgroundMusicTrackMeta {
   id: 'joyful-chess';
@@ -8,7 +14,10 @@ export interface BackgroundMusicTrackMeta {
   filePath: string;
   defaultStartBoundSec: number; // 0:46
   defaultEndSec: number; // 1:53
-  dropOffsetBeforeEndSec: number; // 1:50 drop is 3s before 1:53
+  buildupStartSec: number; // 1:29 (89.0s — calm melodic buildup after 1:28 drums)
+  buildupLoopEndSec: number; // 1:47.6 (107.6s — clean loop end before 1:49 silence)
+  detectedDropSec: number; // 1:50.22 (110.22s — detected +16.6dB 808 drop into 1:50-1:53)
+  dropOffsetBeforeEndSec: number;
 }
 
 export const BACKGROUND_MUSIC_TRACKS: Record<'joyful-chess', BackgroundMusicTrackMeta> = {
@@ -20,7 +29,10 @@ export const BACKGROUND_MUSIC_TRACKS: Record<'joyful-chess', BackgroundMusicTrac
     filePath: 'public/assets/aistudio/joyful_-_chess__super_slowed__5a50979f.mp3',
     defaultStartBoundSec: 46,
     defaultEndSec: 113,
-    dropOffsetBeforeEndSec: 3.0,
+    buildupStartSec: 89.0,
+    buildupLoopEndSec: 107.6,
+    detectedDropSec: 110.22,
+    dropOffsetBeforeEndSec: 2.78,
   },
 };
 
@@ -35,8 +47,10 @@ export interface BackgroundMusicPlan {
   startBoundSec: number;
   endSec: number;
   clipDurationSec: number;
+  hitClipSec: number;
+  hitTrackSec: number;
   effectiveStartSec: number; // Track timestamp where clip t=0 begins
-  effectiveEndSec: number; // Track timestamp where clip ends (always <= endSec, aligned to endSec)
+  effectiveEndSec: number; // Track timestamp where clip ends (plays through 1:50-1:53 drop)
   segments: BackgroundMusicSegment[];
 }
 
@@ -54,47 +68,81 @@ export function clampMusicBounds(
 }
 
 /**
- * Computes an end-aligned music plan between [startBoundSec (46s), endSec (113s = 1:53)].
- * - For clips <= 67s (the 0:46..1:53 span), starts at `max(46, 113 - clipDur)` so the last ~5s
- *   always covers `1:48..1:53` and finishes cleanly at `1:53` without ever playing past `1:53`.
- * - For clips > 67s, begins at 0:46, cleanly loops the steady groove [46s, 86s) for the prefix,
- *   then plays the full continuous [46s -> 113s] finale so the ending still lands at exact `1:53`.
+ * Computes a hit-aligned music plan synchronized to the audio-analyzed track drop:
+ * - When `hitClipSec` is provided (Skull reveal timestamp `revealStartSec`, ~2.36s before clip end):
+ *   Uses the detected calm buildup [1:29.0 .. 1:47.6] -> pre-drop pause [1:48.8 .. 1:50.2] ->
+ *   EXACT 808 drop hit at `110.22s` (`1:50.22`) aligned directly to `hitClipSec`, then plays
+ *   through the heavy `1:50-1:53+` drop section until clip end!
+ *   This guarantees zero mid-video beat drops on any clip length (short or long).
+ * - For non-skull clips (`hitClipSec` omitted), aligns `endBound` (`1:53`) to clip end.
  */
 export function computeBackgroundMusicPlan(
   clipDurationSec: number,
   trackId: string = 'joyful-chess',
   startBoundSec = 46,
-  endSec = 113
+  endSec = 113,
+  hitClipSec?: number
 ): BackgroundMusicPlan | null {
   if (trackId === 'none') return null;
   const track = BACKGROUND_MUSIC_TRACKS['joyful-chess'];
   const dur = Math.max(0.2, Number(clipDurationSec) || 0.2);
   const { startBound, endBound } = clampMusicBounds(startBoundSec, endSec);
-  const span = Math.max(5, endBound - startBound);
 
-  if (dur <= span + 0.001) {
-    const startSec = Number(Math.max(startBound, endBound - dur).toFixed(3));
+  const hasHitAlign = typeof hitClipSec === 'number' && Number.isFinite(hitClipSec);
+  const isDefaultEndBound = Math.abs(endBound - track.defaultEndSec) < 0.05;
+  const isDefaultStartBound = startBound <= track.defaultStartBoundSec + 0.05;
+
+  // For skull endings using default track bounds, lock to the detected buildup (1:29) -> drop (1:50.22 -> 1:53)
+  const effectiveHitTrackSec =
+    hasHitAlign && isDefaultEndBound ? track.detectedDropSec : endBound;
+  const effectiveBuildupStart =
+    hasHitAlign && isDefaultStartBound
+      ? Math.min(track.buildupStartSec, effectiveHitTrackSec - 6)
+      : Math.min(startBound, effectiveHitTrackSec - 5);
+
+  const span = Math.max(5, effectiveHitTrackSec - effectiveBuildupStart);
+  const safeHitClip = hasHitAlign
+    ? Math.max(0.05, Math.min(dur, hitClipSec))
+    : dur;
+  const preHitDur = safeHitClip;
+  const rawPostDur = Math.max(0, dur - safeHitClip);
+  const maxPostDur = Math.max(0, MUSIC_TRACK_MAX_SEC - effectiveHitTrackSec);
+  const postDur = Math.min(rawPostDur, maxPostDur);
+
+  if (preHitDur <= span + 0.001) {
+    const startSec = Number(
+      Math.max(effectiveBuildupStart, effectiveHitTrackSec - preHitDur).toFixed(3)
+    );
+    const segDur = Number(
+      Math.min(MUSIC_TRACK_MAX_SEC - startSec, preHitDur + postDur).toFixed(3)
+    );
+    const effEnd = Number(Math.min(MUSIC_TRACK_MAX_SEC, startSec + segDur).toFixed(3));
     return {
       track,
-      startBoundSec: startBound,
-      endSec: endBound,
+      startBoundSec: effectiveBuildupStart,
+      endSec: effectiveHitTrackSec,
       clipDurationSec: dur,
+      hitClipSec: Number(safeHitClip.toFixed(3)),
+      hitTrackSec: Number(effectiveHitTrackSec.toFixed(3)),
       effectiveStartSec: startSec,
-      effectiveEndSec: Number(endBound.toFixed(3)),
+      effectiveEndSec: effEnd,
       segments: [
         {
           clipOffsetSec: 0,
           trackStartSec: startSec,
-          durationSec: Number(dur.toFixed(3)),
+          durationSec: segDur,
         },
       ],
     };
   }
 
-  // Long clip > 67s: start at startBound (0:46) and end right at endBound (1:53)
-  const loopMax = Math.min(startBound + 40, endBound - 10);
-  const loopLen = Math.max(8, loopMax - startBound);
-  let remainingPrefix = dur - span;
+  // Long clip where pre-hit > calm buildup span: loop ONLY calm melodic buildup [1:29 -> 1:47.6)
+  // so no bass drop ever hits in the middle of the video before the ending skull drop.
+  const loopMax = hasHitAlign
+    ? Math.min(track.buildupLoopEndSec, effectiveHitTrackSec - 2.6)
+    : Math.min(effectiveBuildupStart + 40, effectiveHitTrackSec - 10);
+  const loopLen = Math.max(8, loopMax - effectiveBuildupStart);
+  let remainingPrefix = preHitDur - span;
   let cursor = 0;
   const segments: BackgroundMusicSegment[] = [];
 
@@ -102,26 +150,33 @@ export function computeBackgroundMusicPlan(
     const chunk = Math.min(loopLen, remainingPrefix);
     segments.push({
       clipOffsetSec: Number(cursor.toFixed(3)),
-      trackStartSec: Number(startBound.toFixed(3)),
+      trackStartSec: Number(effectiveBuildupStart.toFixed(3)),
       durationSec: Number(chunk.toFixed(3)),
     });
     cursor += chunk;
     remainingPrefix -= chunk;
   }
 
+  const finalSegDur = Number(
+    Math.min(MUSIC_TRACK_MAX_SEC - effectiveBuildupStart, span + postDur).toFixed(3)
+  );
   segments.push({
     clipOffsetSec: Number(cursor.toFixed(3)),
-    trackStartSec: Number(startBound.toFixed(3)),
-    durationSec: Number(span.toFixed(3)),
+    trackStartSec: Number(effectiveBuildupStart.toFixed(3)),
+    durationSec: finalSegDur,
   });
 
   return {
     track,
-    startBoundSec: startBound,
-    endSec: endBound,
+    startBoundSec: effectiveBuildupStart,
+    endSec: effectiveHitTrackSec,
     clipDurationSec: dur,
-    effectiveStartSec: Number(startBound.toFixed(3)),
-    effectiveEndSec: Number(endBound.toFixed(3)),
+    hitClipSec: Number(safeHitClip.toFixed(3)),
+    hitTrackSec: Number(effectiveHitTrackSec.toFixed(3)),
+    effectiveStartSec: Number(effectiveBuildupStart.toFixed(3)),
+    effectiveEndSec: Number(
+      Math.min(MUSIC_TRACK_MAX_SEC, effectiveHitTrackSec + postDur).toFixed(3)
+    ),
     segments,
   };
 }
@@ -130,16 +185,24 @@ export function getBackgroundMusicTimeAtClipRel(
   relSec: number,
   clipDurationSec: number,
   startBoundSec = 46,
-  endSec = 113
+  endSec = 113,
+  hitClipSec?: number
 ): number {
-  const plan = computeBackgroundMusicPlan(clipDurationSec, 'joyful-chess', startBoundSec, endSec);
+  const plan = computeBackgroundMusicPlan(
+    clipDurationSec,
+    'joyful-chess',
+    startBoundSec,
+    endSec,
+    hitClipSec
+  );
   if (!plan) return startBoundSec;
+  const maxTrackTime = Math.max(plan.endSec, plan.effectiveEndSec);
   const clampedRel = Math.max(0, Math.min(plan.clipDurationSec, relSec));
   for (let i = plan.segments.length - 1; i >= 0; i--) {
     const seg = plan.segments[i];
     if (clampedRel >= seg.clipOffsetSec - 0.001) {
       const inside = Math.min(seg.durationSec, Math.max(0, clampedRel - seg.clipOffsetSec));
-      return Math.min(plan.endSec, Number((seg.trackStartSec + inside).toFixed(3)));
+      return Math.min(maxTrackTime, Number((seg.trackStartSec + inside).toFixed(3)));
     }
   }
   return plan.effectiveStartSec;
@@ -157,20 +220,23 @@ export function getEndingFreezeDurationSec(
   clipDur: number,
   customFreezeSec?: number
 ): number {
-  if (!endingEffect || endingEffect === 'none' || clipDur < 2.2) return 0;
+  if (!endingEffect || endingEffect === 'none' || clipDur < 0.8) return 0;
   if (endingEffect === 'skull') {
-    if (typeof customFreezeSec === 'number' && customFreezeSec > 0.2) {
-      return Number(Math.min(clipDur * 0.5, Math.max(0.8, customFreezeSec)).toFixed(2));
+    const baseTarget =
+      typeof customFreezeSec === 'number' && customFreezeSec > 0.2
+        ? Math.min(4.0, Math.max(0.9, customFreezeSec))
+        : 2.6;
+    if (clipDur >= 4.5) {
+      return Number(Math.min(clipDur - 0.5, baseTarget).toFixed(2));
     }
-    if (clipDur >= 4.0) return 2.6;
-    return Number(Math.min(1.8, Math.max(0.8, clipDur * 0.42)).toFixed(2));
+    return Number(Math.min(baseTarget, Math.max(0.75, clipDur * 0.46)).toFixed(2));
   }
-  return 1.8;
+  return clipDur < 2.2 ? 0 : 1.8;
 }
 
 /**
- * Computes background music volume multiplier so dialogue stays crisp before the drop
- * and the Phonk bass drop swells on the Skull freeze-frame hit.
+ * Computes background music volume multiplier so dialogue stays clear before the 1:50-1:53 hit
+ * and slams noticeably louder right when the skull reveals on the beat drop.
  */
 export function getPhonkDropVolumeMultiplier(
   relSec: number,
@@ -179,14 +245,15 @@ export function getPhonkDropVolumeMultiplier(
   dropBoost = true,
   customFreezeSec?: number
 ): number {
-  if (!dropBoost || endingEffect !== 'skull' || clipDurationSec < 2.2) return 1;
-  const freezeDur = getEndingFreezeDurationSec(endingEffect, clipDurationSec, customFreezeSec);
-  if (freezeDur <= 0) return 1;
-  const freezeStart = Math.max(0.2, clipDurationSec - freezeDur);
-  if (relSec < freezeStart - 0.15) return 0.82;
-  if (relSec < freezeStart) {
-    const t = (relSec - (freezeStart - 0.15)) / 0.15;
-    return 0.82 + t * (1.38 - 0.82);
+  if (!dropBoost || endingEffect !== 'skull') return 1;
+  const timing = getSkullEndingTiming(clipDurationSec, customFreezeSec);
+  if (!timing.active) return 1;
+  const hitSec = timing.revealStartSec;
+  const rampStart = Math.max(0, hitSec - MUSIC_DROP_RAMP_SEC);
+  if (relSec <= rampStart) return MUSIC_PRE_HIT_MULTIPLIER;
+  if (relSec < hitSec) {
+    const t = (relSec - rampStart) / Math.max(0.01, hitSec - rampStart);
+    return MUSIC_PRE_HIT_MULTIPLIER + t * (MUSIC_DROP_PEAK_MULTIPLIER - MUSIC_PRE_HIT_MULTIPLIER);
   }
-  return 1.38;
+  return MUSIC_DROP_PEAK_MULTIPLIER;
 }

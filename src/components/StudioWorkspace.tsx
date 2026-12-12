@@ -22,6 +22,7 @@ import {
   Sparkles,
   Trash2,
   Tv,
+  Type,
   Undo2,
   Redo2,
   Upload,
@@ -48,6 +49,7 @@ import {
   ClipCandidate,
   ColorGrade,
   CropMode,
+  CustomSkullAsset,
   EndingEffect,
   ExportQuality,
   ExportRecord,
@@ -91,6 +93,7 @@ import {
   SubtitleUploadTimingMode,
 } from '../utils/format';
 import { ClipPlayer } from './ClipPlayer';
+import { CaptionPositionControls } from './CaptionPositionControls';
 import { CinematicGlowControls } from './CinematicGlowControls';
 import { GamingHookBannerControls } from './GamingHookBannerControls';
 import {
@@ -115,6 +118,12 @@ import {
   computeBackgroundMusicPlan,
   formatMusicClock,
 } from '../lib/backgroundMusic';
+import {
+  getPresetDefaultYPct,
+  getSkullEndingTiming,
+  normalizeCustomSkullFile,
+  resolveSkullConfig,
+} from '../lib/skullEnding';
 
 interface StudioWorkspaceProps {
   project: VideoProject;
@@ -138,6 +147,11 @@ interface StudioWorkspaceProps {
   onApplyPresetToClip?: (clipId: string, preset: SavedClipPreset) => void;
   onApplyPresetToAllClips?: (preset: SavedClipPreset) => void;
   onDeletePreset?: (presetId: string) => void;
+  customSkulls?: CustomSkullAsset[];
+  activeCustomSkullId?: string;
+  onUploadCustomSkull?: (file: File, clipId?: string) => Promise<CustomSkullAsset | null>;
+  onSelectCustomSkull?: (asset: CustomSkullAsset | null, clipId?: string) => void;
+  onDeleteCustomSkull?: (skullId: string) => void;
   onCreateCustomClip: (startTime: number, endTime: number) => void;
   onDuplicateClip: (clip: ClipCandidate) => void;
   onDeleteClip: (clipId: string) => void;
@@ -248,6 +262,11 @@ export function StudioWorkspace({
   onApplyPresetToClip,
   onApplyPresetToAllClips,
   onDeletePreset,
+  customSkulls = [],
+  activeCustomSkullId = '',
+  onUploadCustomSkull,
+  onSelectCustomSkull,
+  onDeleteCustomSkull,
   onCreateCustomClip,
   onDuplicateClip,
   onDeleteClip,
@@ -353,6 +372,9 @@ export function StudioWorkspace({
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const subtitleUploadInputRef = useRef<HTMLInputElement | null>(null);
   const watermarkFileInputRef = useRef<HTMLInputElement | null>(null);
+  const skullFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [skullUploadBusy, setSkullUploadBusy] = useState(false);
+  const [skullUploadError, setSkullUploadError] = useState<string | null>(null);
   const [watermarkDragOver, setWatermarkDragOver] = useState(false);
   const [watermarkAppliedNote, setWatermarkAppliedNote] = useState(false);
   const [watermarkError, setWatermarkError] = useState<string | null>(null);
@@ -434,6 +456,8 @@ export function StudioWorkspace({
       cmd: activeClip.captionMode,
       cof: activeClip.captionOffset,
       cps: activeClip.captionPosition,
+      cpx: activeClip.captionX,
+      cpy: activeClip.captionY,
       csz: activeClip.captionSize,
       noc: activeClip.neonOutlineConfig,
       cgc: activeClip.cinematicGlowConfig,
@@ -444,6 +468,9 @@ export function StudioWorkspace({
       osp: activeClip.onScreenTextPosition,
       osx: activeClip.onScreenTextX,
       osy: activeClip.onScreenTextY,
+      osz: activeClip.onScreenTextSize,
+      osw: activeClip.onScreenTextBoxWidth,
+      osh: activeClip.onScreenTextBoxHeight,
       ost: activeClip.onScreenTexts,
       ghb: activeClip.gamingHookBanner,
       sfe: activeClip.sfxEnabled,
@@ -799,7 +826,7 @@ export function StudioWorkspace({
 
   const cropChoices: Array<{ id: CropMode; label: string }> = [
     { id: 'fill', label: 'Smart Fill' },
-    { id: 'fit', label: 'Fit (Blur)' },
+    { id: 'fit', label: 'Whole Video' },
     { id: 'split', label: 'Reaction Split' },
   ];
 
@@ -832,6 +859,8 @@ export function StudioWorkspace({
       splitBottomCrop: { x: 0.5, y: 0.72, zoom: 1 },
       captionStyle: 'speed-viral',
       captionPosition: 'middle',
+      captionX: undefined,
+      captionY: undefined,
       captionAnimation: 'blur-slam',
       colorGrade: 'speed-crisp',
       sharpness: 65,
@@ -853,106 +882,321 @@ export function StudioWorkspace({
     );
   };
 
-  const resolvedSkullCfg: Required<SkullConfig> = {
-    variant: activeClip.skullConfig?.variant || 'classic-phonk',
-    position: activeClip.skullConfig?.position || 'center',
-    scale:
-      typeof activeClip.skullConfig?.scale === 'number'
-        ? Math.max(0.6, Math.min(1.6, activeClip.skullConfig.scale))
-        : 1,
-    freezeDurationSec:
-      typeof activeClip.skullConfig?.freezeDurationSec === 'number'
-        ? activeClip.skullConfig.freezeDurationSec
-        : 2.6,
-    dropBoost: activeClip.skullConfig?.dropBoost !== false,
-  };
+  const resolvedSkullCfg = resolveSkullConfig(
+    activeClip.skullConfig,
+    activeClip.cropMode,
+    activeClip.splitRatio
+  );
 
   const updateSkullConfig = (patch: Partial<SkullConfig>) => {
+    const existing = activeClip.skullConfig || {};
+    const nextCfg: SkullConfig = {
+      ...existing,
+      ...patch,
+    };
+    if (patch.position !== undefined) {
+      if (patch.position === 'split-line') {
+        delete nextCfg.xPct;
+        delete nextCfg.yPct;
+      } else if (patch.position !== 'custom') {
+        nextCfg.xPct = 50;
+        nextCfg.yPct = getPresetDefaultYPct(
+          patch.position,
+          activeClip.cropMode,
+          activeClip.splitRatio
+        );
+      }
+    } else if (patch.xPct !== undefined || patch.yPct !== undefined) {
+      nextCfg.position = 'custom';
+    }
     onUpdateClip(activeClip.id, {
-      skullConfig: {
-        ...resolvedSkullCfg,
-        ...patch,
-      },
+      skullConfig: nextCfg,
     });
   };
 
-  const renderSkullPackControls = (compact = false) => (
-    <div className="rounded-lg border border-zinc-200 bg-zinc-50/90 p-2.5 space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-zinc-900">Skull Style Pack</span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => updateSkullConfig({ dropBoost: !resolvedSkullCfg.dropBoost })}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
-              resolvedSkullCfg.dropBoost
-                ? 'bg-zinc-950 text-white border-zinc-950'
-                : 'bg-white text-zinc-600 border-zinc-300'
-            }`}
-          >
-            {resolvedSkullCfg.dropBoost ? 'Drop Swell ON' : 'Drop Swell OFF'}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateClip(activeClip.id, { censorProfanity: !Boolean(activeClip.censorProfanity) })
-            }
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
-              activeClip.censorProfanity
-                ? 'bg-zinc-950 text-white border-zinc-950'
-                : 'bg-white text-zinc-600 border-zinc-300'
-            }`}
-          >
-            {activeClip.censorProfanity ? 'Bleep Censor ON' : 'Bleep Censor OFF'}
-          </button>
-        </div>
-      </div>
+  const handleSkullFileUpload = async (file: File | null | undefined) => {
+    if (!file) return;
+    setSkullUploadError(null);
+    setSkullUploadBusy(true);
+    try {
+      if (onUploadCustomSkull) {
+        await onUploadCustomSkull(file, activeClip.id);
+      } else {
+        const asset = await normalizeCustomSkullFile(file);
+        onUpdateClip(activeClip.id, {
+          endingEffect: 'skull',
+          skullConfig: {
+            ...(activeClip.skullConfig || {}),
+            customImageId: asset.id,
+            customImageName: asset.name,
+            customImageDataUrl: asset.dataUrl,
+          },
+        });
+      }
+    } catch (err) {
+      setSkullUploadError(err instanceof Error ? err.message : 'Failed to load skull image.');
+    } finally {
+      setSkullUploadBusy(false);
+      if (skullFileInputRef.current) {
+        skullFileInputRef.current.value = '';
+      }
+    }
+  };
 
-      <div className="space-y-1">
-        <span className="block text-[10px] font-medium text-zinc-500">Skull Look</span>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
-          {(
-            [
-              { id: 'classic-phonk', label: 'Classic Phonk' },
-              { id: 'gta-police', label: 'GTA Police' },
-              { id: 'crimson-rage', label: 'Crimson Rage' },
-              { id: 'manga-contrast', label: 'Manga Ink' },
-            ] as Array<{ id: SkullVariant; label: string }>
-          ).map((sv) => (
+  const handlePreviewSkullEnding = () => {
+    const dur = Math.max(0.5, activeClip.endTime - activeClip.startTime);
+    const timing = getSkullEndingTiming(dur, resolvedSkullCfg.freezeDurationSec);
+    const seekTarget = timing.active
+      ? Math.max(activeClip.startTime, activeClip.startTime + timing.startSec - 0.35)
+      : Math.max(activeClip.startTime, activeClip.endTime - Math.min(2.5, dur * 0.6));
+    onSeekTo(Number(seekTarget.toFixed(2)));
+  };
+
+  const renderSkullPackControls = (_compact = false) => {
+    const hasCustomImg = Boolean(resolvedSkullCfg.customImageDataUrl);
+    const previewImgSrc = resolvedSkullCfg.customImageDataUrl || '/assets/ending-skull.png';
+    const glowSwatches = [
+      { id: 'auto', label: 'Auto', color: '' },
+      { id: '#FFFFFF', label: 'White', color: '#FFFFFF' },
+      { id: '#EF4444', label: 'Red', color: '#EF4444' },
+      { id: '#3B82F6', label: 'Blue', color: '#3B82F6' },
+      { id: '#FACC15', label: 'Gold', color: '#FACC15' },
+      { id: '#A855F7', label: 'Purple', color: '#A855F7' },
+    ];
+    const currentPickerHex = /^#[0-9a-fA-F]{6}$/.test(resolvedSkullCfg.glowColor)
+      ? resolvedSkullCfg.glowColor
+      : '#FFFFFF';
+
+    return (
+      <div className="rounded-lg border border-zinc-200 bg-zinc-50/90 p-2.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="text-[11px] font-semibold text-zinc-900">Skull Ending Animation</span>
+          <div className="flex flex-wrap items-center gap-1">
             <button
-              key={sv.id}
               type="button"
-              onClick={() => {
-                updateSkullConfig({ variant: sv.id });
-                if (sv.id === 'gta-police') {
-                  onUpdateClip(activeClip.id, {
-                    impactFlash: true,
-                    impactFlashMode: 'police',
-                    skullConfig: { ...resolvedSkullCfg, variant: sv.id },
-                  });
-                }
-              }}
-              className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
-                resolvedSkullCfg.variant === sv.id
+              onClick={handlePreviewSkullEnding}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border border-zinc-950 bg-zinc-950 text-white hover:bg-zinc-800 cursor-pointer transition-colors"
+            >
+              <Play className="w-2.5 h-2.5" aria-hidden="true" />
+              Preview Ending
+            </button>
+            <button
+              type="button"
+              onClick={() => updateSkullConfig({ dropBoost: !resolvedSkullCfg.dropBoost })}
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
+                resolvedSkullCfg.dropBoost
                   ? 'bg-zinc-950 text-white border-zinc-950'
-                  : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                  : 'bg-white text-zinc-600 border-zinc-300'
               }`}
             >
-              {sv.label}
+              {resolvedSkullCfg.dropBoost ? 'Drop Swell ON' : 'Drop Swell OFF'}
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateClip(activeClip.id, { censorProfanity: !Boolean(activeClip.censorProfanity) })
+              }
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
+                activeClip.censorProfanity
+                  ? 'bg-zinc-950 text-white border-zinc-950'
+                  : 'bg-white text-zinc-600 border-zinc-300'
+              }`}
+            >
+              {activeClip.censorProfanity ? 'Bleep Censor ON' : 'Bleep Censor OFF'}
+            </button>
+          </div>
         </div>
-      </div>
 
-      {!compact && (
+        {/* Dedicated Custom Skull Upload Section */}
+        <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-zinc-900">Custom Skull Upload</span>
+            <span className="text-[10px] text-zinc-500">Transparent PNG / WebP</span>
+          </div>
+
+          <input
+            ref={skullFileInputRef}
+            type="file"
+            accept="image/png,image/webp,image/jpeg,image/jpg"
+            className="hidden"
+            onChange={(e) => handleSkullFileUpload(e.target.files?.[0])}
+          />
+
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-14 h-14 shrink-0 rounded-lg border border-zinc-200 flex items-center justify-center p-1 overflow-hidden"
+              style={{
+                backgroundColor: '#f4f4f5',
+                backgroundImage:
+                  'linear-gradient(45deg, #e4e4e7 25%, transparent 25%), linear-gradient(-45deg, #e4e4e7 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e4e4e7 75%), linear-gradient(-45deg, transparent 75%, #e4e4e7 75%)',
+                backgroundSize: '12px 12px',
+                backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
+              }}
+            >
+              <img
+                src={previewImgSrc}
+                alt={resolvedSkullCfg.customImageName || 'Ending skull preview'}
+                className="w-full h-full object-contain"
+              />
+            </div>
+
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-medium text-zinc-800 truncate">
+                  {hasCustomImg
+                    ? resolvedSkullCfg.customImageName || 'Custom Skull Image'
+                    : 'Default Skull Asset'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={skullUploadBusy}
+                  onClick={() => skullFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-zinc-950 text-white hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                >
+                  <Upload className="w-3 h-3" aria-hidden="true" />
+                  {skullUploadBusy ? 'Loading...' : hasCustomImg ? 'Replace Image' : 'Upload PNG / WebP'}
+                </button>
+                {hasCustomImg && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onSelectCustomSkull) {
+                        onSelectCustomSkull(null, activeClip.id);
+                      } else {
+                        const nextCfg = { ...(activeClip.skullConfig || {}) };
+                        delete nextCfg.customImageId;
+                        delete nextCfg.customImageName;
+                        delete nextCfg.customImageDataUrl;
+                        onUpdateClip(activeClip.id, { skullConfig: nextCfg });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {skullUploadError && (
+            <p className="text-[10px] text-red-600 font-medium">{skullUploadError}</p>
+          )}
+
+          {customSkulls.length > 0 && (
+            <div className="pt-1.5 border-t border-zinc-100 space-y-1">
+              <span className="block text-[10px] font-medium text-zinc-500">
+                Saved Across Projects ({customSkulls.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {customSkulls.map((asset) => {
+                  const isActive =
+                    resolvedSkullCfg.customImageId === asset.id ||
+                    (!resolvedSkullCfg.customImageId && activeCustomSkullId === asset.id && hasCustomImg);
+                  return (
+                    <div key={asset.id} className="relative group">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onSelectCustomSkull) {
+                            onSelectCustomSkull(asset, activeClip.id);
+                          } else {
+                            onUpdateClip(activeClip.id, {
+                              skullConfig: {
+                                ...(activeClip.skullConfig || {}),
+                                customImageId: asset.id,
+                                customImageName: asset.name,
+                                customImageDataUrl: asset.dataUrl,
+                              },
+                            });
+                          }
+                        }}
+                        title={`Use "${asset.name}"`}
+                        className={`w-10 h-10 rounded-md border p-1 flex items-center justify-center cursor-pointer transition-colors bg-zinc-100 ${
+                          isActive
+                            ? 'border-zinc-950 ring-1 ring-zinc-950'
+                            : 'border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        <img
+                          src={asset.dataUrl}
+                          alt={asset.name}
+                          className="w-full h-full object-contain"
+                        />
+                      </button>
+                      {onDeleteCustomSkull && (
+                        <button
+                          type="button"
+                          aria-label={`Delete saved skull ${asset.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteCustomSkull(asset.id);
+                          }}
+                          className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-zinc-900 text-white text-[9px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer shadow"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Skull Look */}
+        <div className="space-y-1">
+          <span className="block text-[10px] font-medium text-zinc-500">Skull Look</span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
+            {(
+              [
+                { id: 'classic-phonk', label: 'Classic Phonk' },
+                { id: 'gta-police', label: 'GTA Police' },
+                { id: 'crimson-rage', label: 'Crimson Rage' },
+                { id: 'manga-contrast', label: 'Manga Ink' },
+              ] as Array<{ id: SkullVariant; label: string }>
+            ).map((sv) => (
+              <button
+                key={sv.id}
+                type="button"
+                onClick={() => {
+                  if (sv.id === 'gta-police') {
+                    onUpdateClip(activeClip.id, {
+                      impactFlash: true,
+                      impactFlashMode: 'police',
+                      skullConfig: { ...(activeClip.skullConfig || {}), variant: sv.id },
+                    });
+                  } else {
+                    updateSkullConfig({ variant: sv.id });
+                  }
+                }}
+                className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                  resolvedSkullCfg.variant === sv.id
+                    ? 'bg-zinc-950 text-white border-zinc-950'
+                    : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                }`}
+              >
+                {sv.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Placement Presets & Ending Length */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className="space-y-1">
-            <span className="block text-[10px] font-medium text-zinc-500">Skull Placement</span>
+            <span className="block text-[10px] font-medium text-zinc-500">
+              Skull Placement {resolvedSkullCfg.position === 'custom' ? '(Custom XY)' : ''}
+            </span>
             <div className="grid grid-cols-4 gap-1">
               {(
                 [
-                  { id: 'center', label: 'Center' },
                   { id: 'split-line', label: 'Split Seam' },
+                  { id: 'center', label: 'Center' },
                   { id: 'top', label: 'Top' },
                   { id: 'bottom', label: 'Bottom' },
                 ] as Array<{ id: SkullPosition; label: string }>
@@ -974,45 +1218,182 @@ export function StudioWorkspace({
           </div>
 
           <div className="space-y-1">
-            <span className="block text-[10px] font-medium text-zinc-500">Freeze Duration</span>
+            <span className="block text-[10px] font-medium text-zinc-500">Ending Length</span>
             <div className="grid grid-cols-3 gap-1">
-              {[1.6, 2.6, 3.4].map((dur) => (
+              {[
+                { dur: 1.92, label: '1.9s Fast' },
+                { dur: 2.6, label: '2.6s (2-3s)' },
+                { dur: 3.2, label: '3.2s Long' },
+              ].map((opt) => (
                 <button
-                  key={dur}
+                  key={opt.dur}
                   type="button"
-                  onClick={() => updateSkullConfig({ freezeDurationSec: dur })}
+                  onClick={() => updateSkullConfig({ freezeDurationSec: opt.dur })}
                   className={`py-1 px-1.5 rounded text-[10px] font-mono font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
-                    Math.abs(resolvedSkullCfg.freezeDurationSec - dur) < 0.15
+                    Math.abs(resolvedSkullCfg.freezeDurationSec - opt.dur) < 0.2
                       ? 'bg-zinc-950 text-white border-zinc-950'
                       : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
                   }`}
                 >
-                  {dur.toFixed(1)}s
+                  {opt.label}
                 </button>
               ))}
             </div>
           </div>
         </div>
-      )}
 
-      <div className="flex items-center gap-2">
-        <span className="text-[10px] font-medium text-zinc-500 shrink-0">Skull Size</span>
-        <input
-          type="range"
-          aria-label="Skull overlay size"
-          min={0.6}
-          max={1.6}
-          step={0.05}
-          value={resolvedSkullCfg.scale}
-          onChange={(e) => updateSkullConfig({ scale: Number(e.target.value) })}
-          className="w-full accent-zinc-950 cursor-pointer"
-        />
-        <span className="text-[10px] font-mono text-zinc-800 tabular-nums shrink-0">
-          {resolvedSkullCfg.scale.toFixed(2)}x
-        </span>
+        {/* Transform Sliders: Size, X, Y, Opacity */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Size</span>
+            <input
+              type="range"
+              aria-label="Skull overlay size"
+              min={0.3}
+              max={2.2}
+              step={0.05}
+              value={resolvedSkullCfg.scale}
+              onChange={(e) => updateSkullConfig({ scale: Number(e.target.value) })}
+              className="w-full accent-zinc-950 cursor-pointer"
+            />
+            <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+              {resolvedSkullCfg.scale.toFixed(2)}x
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Opacity</span>
+            <input
+              type="range"
+              aria-label="Skull overlay opacity"
+              min={0.1}
+              max={1.0}
+              step={0.05}
+              value={resolvedSkullCfg.opacity}
+              onChange={(e) => updateSkullConfig({ opacity: Number(e.target.value) })}
+              className="w-full accent-zinc-950 cursor-pointer"
+            />
+            <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+              {Math.round(resolvedSkullCfg.opacity * 100)}%
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">X Pos</span>
+            <input
+              type="range"
+              aria-label="Skull X position"
+              min={10}
+              max={90}
+              step={1}
+              value={Math.round(resolvedSkullCfg.xPct)}
+              onChange={(e) => updateSkullConfig({ xPct: Number(e.target.value) })}
+              className="w-full accent-zinc-950 cursor-pointer"
+            />
+            <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+              {Math.round(resolvedSkullCfg.xPct)}%
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Y Pos</span>
+            <input
+              type="range"
+              aria-label="Skull Y position"
+              min={10}
+              max={90}
+              step={1}
+              value={Math.round(resolvedSkullCfg.yPct)}
+              onChange={(e) => updateSkullConfig({ yPct: Number(e.target.value) })}
+              className="w-full accent-zinc-950 cursor-pointer"
+            />
+            <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+              {Math.round(resolvedSkullCfg.yPct)}%
+            </span>
+          </div>
+        </div>
+
+        {/* Glow & Shadow Controls */}
+        <div className="space-y-2 pt-1 border-t border-zinc-200/80">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Glow</span>
+              <input
+                type="range"
+                aria-label="Skull glow intensity"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(resolvedSkullCfg.glow)}
+                onChange={(e) => updateSkullConfig({ glow: Number(e.target.value) })}
+                className="w-full accent-zinc-950 cursor-pointer"
+              />
+              <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+                {Math.round(resolvedSkullCfg.glow)}%
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Shadow</span>
+              <input
+                type="range"
+                aria-label="Skull shadow intensity"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(resolvedSkullCfg.shadow)}
+                onChange={(e) => updateSkullConfig({ shadow: Number(e.target.value) })}
+                className="w-full accent-zinc-950 cursor-pointer"
+              />
+              <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+                {Math.round(resolvedSkullCfg.shadow)}%
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-medium text-zinc-500 shrink-0">Glow Color</span>
+            <div className="flex flex-wrap items-center gap-1">
+              {glowSwatches.map((sw) => {
+                const selected =
+                  resolvedSkullCfg.glowColor.toUpperCase() === sw.id.toUpperCase();
+                return (
+                  <button
+                    key={sw.id}
+                    type="button"
+                    onClick={() => updateSkullConfig({ glowColor: sw.id })}
+                    title={sw.label}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer flex items-center gap-1 ${
+                      selected
+                        ? 'bg-zinc-950 text-white border-zinc-950'
+                        : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                    }`}
+                  >
+                    {sw.color && (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-zinc-300"
+                        style={{ backgroundColor: sw.color }}
+                      />
+                    )}
+                    {sw.label}
+                  </button>
+                );
+              })}
+              <input
+                type="color"
+                aria-label="Custom glow color"
+                value={currentPickerHex}
+                onChange={(e) =>
+                  updateSkullConfig({ glowColor: e.target.value.toUpperCase() })
+                }
+                className="w-6 h-5 p-0 border border-zinc-300 rounded cursor-pointer bg-white"
+              />
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const captionAnimationChoices: Array<{ id: CaptionAnimation; label: string }> = [
     { id: 'ae-ember-type', label: 'AE Crimson-White' },
@@ -1253,26 +1634,12 @@ export function StudioWorkspace({
           </label>
         </div>
 
-        {/* Caption Position */}
-        <div className="space-y-1">
-          <span className="block text-[11px] font-medium text-zinc-600">Caption Position</span>
-          <div className="grid grid-cols-3 gap-1">
-            {(['bottom', 'middle', 'top'] as CaptionPosition[]).map((pos) => (
-              <button
-                key={pos}
-                type="button"
-                onClick={() => onUpdateClip(activeClip.id, { captionPosition: pos })}
-                className={`py-1 rounded text-[11px] capitalize cursor-pointer border ${
-                  activeClip.captionPosition === pos
-                    ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                    : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                }`}
-              >
-                {pos}
-              </button>
-            ))}
-          </div>
-        </div>
+        {/* Caption Position & X/Y Sliders */}
+        <CaptionPositionControls
+          clip={activeClip}
+          onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+          compact
+        />
 
         {/* Line 1 Color & Line 2 Color */}
         <div className="grid grid-cols-2 gap-2">
@@ -2469,9 +2836,17 @@ export function StudioWorkspace({
                             splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
                             splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 },
                           });
-                        } else {
-                          onUpdateClip(activeClip.id, { cropMode: opt.id });
-                        }
+                          } else if (opt.id === 'fit') {
+                            const curZoom = Number(activeClip.videoZoom ?? 1);
+                            onUpdateClip(
+                              activeClip.id,
+                              curZoom > 1.02
+                                ? { cropMode: 'fit', videoZoom: 1, focusX: 0.5, focusY: 0.5 }
+                                : { cropMode: 'fit' }
+                            );
+                          } else {
+                            onUpdateClip(activeClip.id, { cropMode: opt.id });
+                          }
                       }}
                       className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer border whitespace-nowrap ${
                         activeClip.cropMode === opt.id
@@ -2548,25 +2923,45 @@ export function StudioWorkspace({
                   const fy = Number(activeClip.focusY ?? 0.5);
                   return (
                     <div className="space-y-2.5 pt-2.5 border-t border-zinc-100">
-                      <div className="flex items-center justify-between text-[11px]">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
                         <span className="font-semibold text-zinc-800">Video Zoom &amp; Pan</span>
-                        {(Math.abs(vidZoom - 1) > 0.01 ||
-                          Math.abs(activeClip.focusX - 0.5) > 0.01 ||
-                          Math.abs(fy - 0.5) > 0.01) && (
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() =>
                               onUpdateClip(activeClip.id, {
+                                cropMode: 'fit',
                                 videoZoom: 1,
                                 focusX: 0.5,
                                 focusY: 0.5,
                               })
                             }
-                            className="text-[10px] font-semibold text-zinc-600 hover:text-zinc-950 underline cursor-pointer"
+                            className={`px-2 py-0.5 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                              activeClip.cropMode === 'fit' && Math.abs(vidZoom - 1) <= 0.02
+                                ? 'bg-zinc-950 text-white border-zinc-950'
+                                : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                            }`}
                           >
-                            Reset
+                            Whole Video
                           </button>
-                        )}
+                          {(Math.abs(vidZoom - 1) > 0.01 ||
+                            Math.abs(activeClip.focusX - 0.5) > 0.01 ||
+                            Math.abs(fy - 0.5) > 0.01) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateClip(activeClip.id, {
+                                  videoZoom: 1,
+                                  focusX: 0.5,
+                                  focusY: 0.5,
+                                })
+                              }
+                              className="text-[10px] font-semibold text-zinc-600 hover:text-zinc-950 underline cursor-pointer whitespace-nowrap"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
@@ -2920,6 +3315,8 @@ export function StudioWorkspace({
                         splitDivider: false,
                         captionStyle: 'speed-viral' as CaptionStyle,
                         captionPosition: 'middle' as CaptionPosition,
+                        captionX: undefined,
+                        captionY: undefined,
                         captionAnimation: 'blur-slam' as CaptionAnimation,
                         colorGrade: 'speed-crisp' as ColorGrade,
                         sharpness: 65,
@@ -2944,6 +3341,8 @@ export function StudioWorkspace({
                         splitDivider: true,
                         captionStyle: 'hormozi' as CaptionStyle,
                         captionPosition: 'middle' as CaptionPosition,
+                        captionX: undefined,
+                        captionY: undefined,
                         captionAnimation: 'word-pop' as CaptionAnimation,
                         colorGrade: 'viral-hdr' as ColorGrade,
                         beatPulse: true,
@@ -2964,6 +3363,8 @@ export function StudioWorkspace({
                         splitDivider: true,
                         captionStyle: 'reaction-pop' as CaptionStyle,
                         captionPosition: 'middle' as CaptionPosition,
+                        captionX: undefined,
+                        captionY: undefined,
                         captionAnimation: 'word-pop' as CaptionAnimation,
                         colorGrade: 'cinematic' as ColorGrade,
                         beatPulse: false,
@@ -2984,6 +3385,8 @@ export function StudioWorkspace({
                         splitDivider: true,
                         captionStyle: 'reaction-pop' as CaptionStyle,
                         captionPosition: 'middle' as CaptionPosition,
+                        captionX: undefined,
+                        captionY: undefined,
                         captionAnimation: 'zoom-slam' as CaptionAnimation,
                         colorGrade: 'high-contrast' as ColorGrade,
                         beatPulse: true,
@@ -3029,6 +3432,8 @@ export function StudioWorkspace({
                       onUpdateClip(activeClip.id, {
                         captionStyle: 'speed-viral',
                         captionPosition: 'middle',
+                        captionX: undefined,
+                        captionY: undefined,
                         captionAnimation: 'blur-slam',
                       })
                     }
@@ -3350,25 +3755,27 @@ export function StudioWorkspace({
 
                   {activeClip.endingEffect && activeClip.endingEffect !== 'none' && (
                     <div className="space-y-2 pt-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-zinc-500 shrink-0">Emoji</span>
-                        <div className="flex items-center gap-1">
-                          {['', '😂', '💀', '🔥', '🤯'].map((em) => (
-                            <button
-                              key={em || 'none'}
-                              type="button"
-                              onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
-                              className={`px-2 py-1 rounded text-xs cursor-pointer border ${
-                                (activeClip.endingEmoji || '') === em
-                                  ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
-                                  : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
-                              }`}
-                            >
-                              {em || 'None'}
-                            </button>
-                          ))}
+                      {activeClip.endingEffect !== 'skull' && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-zinc-500 shrink-0">Emoji</span>
+                          <div className="flex items-center gap-1">
+                            {['', '😂', '💀', '🔥', '🤯'].map((em) => (
+                              <button
+                                key={em || 'none'}
+                                type="button"
+                                onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
+                                className={`px-2 py-1 rounded text-xs cursor-pointer border ${
+                                  (activeClip.endingEmoji || '') === em
+                                    ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
+                                    : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
+                                }`}
+                              >
+                                {em || 'None'}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
+                      )}
                       {activeClip.endingEffect === 'skull' && renderSkullPackControls(true)}
                     </div>
                   )}
@@ -3387,11 +3794,22 @@ export function StudioWorkspace({
                     activeClip.backgroundMusicTrack &&
                     activeClip.backgroundMusicTrack !== 'none'
                 );
+                const hitClipSec =
+                  activeClip.endingEffect === 'skull'
+                    ? (() => {
+                        const t = getSkullEndingTiming(
+                          clipDur,
+                          activeClip.skullConfig?.freezeDurationSec
+                        );
+                        return t.active ? t.revealStartSec : undefined;
+                      })()
+                    : undefined;
                 const plan = computeBackgroundMusicPlan(
                   clipDur,
                   'joyful-chess',
                   activeClip.backgroundMusicStartBoundSec ?? 46,
-                  activeClip.backgroundMusicEndSec ?? 113
+                  activeClip.backgroundMusicEndSec ?? 113,
+                  hitClipSec
                 );
                 return (
                   <div className="rounded-xl border border-zinc-200 bg-zinc-50/80 p-3 space-y-2.5">
@@ -3402,7 +3820,9 @@ export function StudioWorkspace({
                           <span>Phonk Music Sync</span>
                         </h3>
                         <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
-                          joyful — chess (super slowed) · ends right at 1:53 drop
+                          {activeClip.endingEffect === 'skull'
+                            ? 'joyful — chess (super slowed) · detected 1:50–1:53 drop locked to skull'
+                            : 'joyful — chess (super slowed) · ends right at 1:53 drop'}
                         </p>
                       </div>
                       <button
@@ -3434,7 +3854,11 @@ export function StudioWorkspace({
                             Track Slice: {formatMusicClock(plan.effectiveStartSec)} →{' '}
                             {formatMusicClock(plan.effectiveEndSec)}
                           </span>
-                          <span className="text-zinc-500">Drop: 1:48–1:53</span>
+                          <span className="text-zinc-500">
+                            {activeClip.endingEffect === 'skull'
+                              ? `Drop: ${formatMusicClock(plan.hitTrackSec)}–1:53`
+                              : 'Drop: 1:48–1:53'}
+                          </span>
                         </div>
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px]">
@@ -3926,7 +4350,7 @@ export function StudioWorkspace({
                                 skullFraming:
                                   activeClip.skullFraming ||
                                   (activeClip.cropMode === 'split' ? 'split' : 'auto'),
-                                skullConfig: resolvedSkullCfg,
+                                skullConfig: activeClip.skullConfig || {},
                                 censorProfanity: activeClip.censorProfanity ?? true,
                                 endingEffect: 'skull',
                                 impactFlash: true,
@@ -4037,11 +4461,22 @@ export function StudioWorkspace({
                         activeClip.backgroundMusicEnabled &&
                           activeClip.backgroundMusicTrack === 'joyful-chess'
                       );
+                      const hitClipSec =
+                        activeClip.endingEffect === 'skull'
+                          ? (() => {
+                              const t = getSkullEndingTiming(
+                                clipDur,
+                                activeClip.skullConfig?.freezeDurationSec
+                              );
+                              return t.active ? t.revealStartSec : undefined;
+                            })()
+                          : undefined;
                       const plan = computeBackgroundMusicPlan(
                         clipDur,
                         'joyful-chess',
                         activeClip.backgroundMusicStartBoundSec ?? 46,
-                        activeClip.backgroundMusicEndSec ?? 113
+                        activeClip.backgroundMusicEndSec ?? 113,
+                        hitClipSec
                       );
                       return (
                         <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-2">
@@ -4049,7 +4484,7 @@ export function StudioWorkspace({
                             <div className="flex items-center gap-1.5 min-w-0">
                               <Music className="w-3.5 h-3.5 text-zinc-900 shrink-0" aria-hidden="true" />
                               <span className="text-[11px] font-semibold text-zinc-950 truncate">
-                                Chess Phonk (0:46–1:53)
+                                Chess Phonk (0:46–1:53 Hit)
                               </span>
                             </div>
                             <button
@@ -4076,8 +4511,8 @@ export function StudioWorkspace({
                             <>
                               <p className="text-[10px] font-mono text-zinc-600">
                                 Plays {formatMusicClock(plan.effectiveStartSec)} →{' '}
-                                {formatMusicClock(plan.effectiveEndSec)} (last 5s covers 1:48–1:53 ·
-                                Zero-shake flashes + Skull end)
+                                {formatMusicClock(plan.effectiveEndSec)} (calm buildup, 1:50–1:53
+                                drop locked to skull)
                               </p>
                               <div className="flex items-center gap-2">
                                 <span className="text-[10px] text-zinc-500 shrink-0">Vol</span>
@@ -4400,6 +4835,14 @@ export function StudioWorkspace({
                               splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
                               splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 },
                             });
+                          } else if (opt.id === 'fit') {
+                            const curZoom = Number(activeClip.videoZoom ?? 1);
+                            onUpdateClip(
+                              activeClip.id,
+                              curZoom > 1.02
+                                ? { cropMode: 'fit', videoZoom: 1, focusX: 0.5, focusY: 0.5 }
+                                : { cropMode: 'fit' }
+                            );
                           } else {
                             onUpdateClip(activeClip.id, { cropMode: opt.id });
                           }
@@ -4441,11 +4884,59 @@ export function StudioWorkspace({
                               focusY: 0.5,
                             })
                           }
-                          className="text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 underline cursor-pointer"
+                          className="text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 underline cursor-pointer whitespace-nowrap"
                         >
                           Reset All
                         </button>
                       )}
+                    </div>
+
+                    {/* Whole Video Visibility Presets */}
+                    <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-zinc-700">
+                          Whole Video Visible (Uncropped)
+                        </span>
+                        <span className="text-[10px] text-zinc-500">Full width &amp; height</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateClip(activeClip.id, {
+                              cropMode: 'fit',
+                              videoZoom: 1,
+                              focusX: 0.5,
+                              focusY: 0.5,
+                            })
+                          }
+                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                            activeClip.cropMode === 'fit' && Math.abs(vidZoom - 1) <= 0.02
+                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          }`}
+                        >
+                          Blur Backdrop
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateClip(activeClip.id, {
+                              cropMode: 'fill',
+                              videoZoom: 0.8,
+                              focusX: 0.5,
+                              focusY: 0.5,
+                            })
+                          }
+                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                            activeClip.cropMode === 'fill' && vidZoom <= 0.82
+                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          }`}
+                        >
+                          Black Frame (0.8x)
+                        </button>
+                      </div>
                     </div>
 
                     {/* Full Zoom Slider + Quick Multipliers */}
@@ -4481,18 +4972,18 @@ export function StudioWorkspace({
                         className="w-full accent-zinc-950 cursor-pointer"
                       />
                       <div className="grid grid-cols-5 gap-1 text-[10px] font-mono">
-                        {[0.75, 1, 1.25, 1.5, 2].map((zOpt) => (
+                        {[0.8, 1, 1.25, 1.5, 2].map((zOpt) => (
                           <button
                             key={zOpt}
                             type="button"
                             onClick={() => onUpdateClip(activeClip.id, { videoZoom: zOpt })}
-                            className={`py-1 rounded border cursor-pointer transition-colors ${
+                            className={`py-1 rounded border cursor-pointer transition-colors whitespace-nowrap ${
                               Math.abs(vidZoom - zOpt) < 0.015
                                 ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
                                 : 'bg-zinc-50 border-zinc-200 hover:border-zinc-400 text-zinc-700'
                             }`}
                           >
-                            {zOpt === 1 ? '1.0x' : `${zOpt}x`}
+                            {zOpt === 0.8 ? 'Full' : zOpt === 1 ? '1.0x' : `${zOpt}x`}
                           </button>
                         ))}
                       </div>
@@ -5186,28 +5677,13 @@ export function StudioWorkspace({
                 </div>
               )}
 
-              {/* Caption Position & Size */}
+              {/* Caption Position (Presets + X/Y Sliders/Inputs) & Size */}
               {activeClip.captionStyle !== 'none' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-zinc-800">Position</label>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(['bottom', 'middle', 'top'] as CaptionPosition[]).map((pos) => (
-                        <button
-                          key={pos}
-                          type="button"
-                          onClick={() => onUpdateClip(activeClip.id, { captionPosition: pos })}
-                          className={`py-1.5 rounded text-[11px] capitalize cursor-pointer border ${
-                            activeClip.captionPosition === pos
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                          }`}
-                        >
-                          {pos}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                <div className="space-y-3 pt-1">
+                  <CaptionPositionControls
+                    clip={activeClip}
+                    onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+                  />
 
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold text-zinc-800">Text Size</label>
@@ -5551,28 +6027,30 @@ export function StudioWorkspace({
 
                   {(activeClip.endingEffect && activeClip.endingEffect !== 'none') && (
                     <div className="space-y-2 pt-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-zinc-600 shrink-0">Stamp Emoji</span>
-                        <div className="flex items-center gap-1">
-                          {['', '😂', '💀', '🔥', '🤯'].map((em) => {
-                            const selected = (activeClip.endingEmoji || '') === em;
-                            return (
-                              <button
-                                key={em || 'none'}
-                                type="button"
-                                onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
-                                className={`px-2 py-1 rounded text-xs cursor-pointer border ${
-                                  selected
-                                    ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
-                                    : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
-                                }`}
-                              >
-                                {em || 'None'}
-                              </button>
-                            );
-                          })}
+                      {activeClip.endingEffect !== 'skull' && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-zinc-600 shrink-0">Stamp Emoji</span>
+                          <div className="flex items-center gap-1">
+                            {['', '😂', '💀', '🔥', '🤯'].map((em) => {
+                              const selected = (activeClip.endingEmoji || '') === em;
+                              return (
+                                <button
+                                  key={em || 'none'}
+                                  type="button"
+                                  onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
+                                  className={`px-2 py-1 rounded text-xs cursor-pointer border ${
+                                    selected
+                                      ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
+                                      : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                                  }`}
+                                >
+                                  {em || 'None'}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
+                      )}
                       {activeClip.endingEffect === 'skull' && renderSkullPackControls(false)}
                     </div>
                   )}
@@ -6756,21 +7234,46 @@ export function StudioWorkspace({
                   />
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isGeneratingOnScreen}
-                  onClick={handleGenerateOnScreen}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                >
-                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {isGeneratingOnScreen
-                      ? 'Generating Text...'
-                      : (activeClip.onScreenTexts?.length || 0) > 0
-                      ? 'Regenerate On-Screen Text'
-                      : 'Generate AI On-Screen Text'}
-                  </span>
-                </button>
+                <div className="flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isGeneratingOnScreen}
+                    onClick={handleGenerateOnScreen}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {isGeneratingOnScreen
+                        ? 'Generating Text...'
+                        : (activeClip.onScreenTexts?.length || 0) > 0
+                        ? 'Regenerate On-Screen Text'
+                        : 'Generate AI On-Screen Text'}
+                    </span>
+                  </button>
+                  {activeClip.hook && activeClip.hook.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const hookText = activeClip.hook.trim();
+                        onUpdateClip(activeClip.id, {
+                          onScreenTextEnabled: true,
+                          onScreenTexts: [
+                            {
+                              id: `ost_hook_${Date.now().toString(36)}`,
+                              text: hookText,
+                              start: activeClip.startTime,
+                              end: activeClip.endTime,
+                            },
+                          ],
+                        });
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:border-zinc-400 text-zinc-900 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Type className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Use Score Opening Hook Line</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Style & Position Controls */}
@@ -6840,6 +7343,224 @@ export function StudioWorkspace({
                     })}
                   </div>
                 </div>
+
+                {/* Text Size & Label Box Dimensions */}
+                {(() => {
+                  const curSize = Math.max(0.5, Math.min(2.5, Number(activeClip.onScreenTextSize ?? 1) || 1));
+                  const curBoxW =
+                    typeof activeClip.onScreenTextBoxWidth === 'number' &&
+                    Number.isFinite(activeClip.onScreenTextBoxWidth) &&
+                    activeClip.onScreenTextBoxWidth >= 1
+                      ? Math.round(activeClip.onScreenTextBoxWidth)
+                      : 0;
+                  const curBoxH =
+                    typeof activeClip.onScreenTextBoxHeight === 'number' &&
+                    Number.isFinite(activeClip.onScreenTextBoxHeight) &&
+                    activeClip.onScreenTextBoxHeight >= 1
+                      ? Math.round(activeClip.onScreenTextBoxHeight)
+                      : 0;
+                  return (
+                    <div className="space-y-3 pt-2 border-t border-zinc-100">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <label className="font-semibold text-zinc-800">On-Screen Text Size</label>
+                          <div className="flex items-center gap-1.5">
+                            <CompactNumberInput
+                              ariaLabel="On-screen text size percentage"
+                              value={curSize}
+                              min={0.5}
+                              max={2.5}
+                              step={0.05}
+                              displayScale={100}
+                              decimals={0}
+                              suffix="%"
+                              onChange={(v) =>
+                                onUpdateClip(activeClip.id, { onScreenTextSize: v })
+                              }
+                            />
+                            {Math.abs(curSize - 1) > 0.01 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateClip(activeClip.id, { onScreenTextSize: 1 })
+                                }
+                                className="text-[10px] text-zinc-500 hover:text-zinc-950 cursor-pointer whitespace-nowrap"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          aria-label="On-screen text size"
+                          min={0.5}
+                          max={2.5}
+                          step={0.05}
+                          value={curSize}
+                          onChange={(e) =>
+                            onUpdateClip(activeClip.id, {
+                              onScreenTextSize: Number(e.target.value),
+                            })
+                          }
+                          className="w-full accent-zinc-950 cursor-pointer"
+                        />
+                        <div className="grid grid-cols-5 gap-1 text-[10px] font-mono">
+                          {[0.75, 1, 1.25, 1.5, 2].map((sOpt) => (
+                            <button
+                              key={sOpt}
+                              type="button"
+                              onClick={() =>
+                                onUpdateClip(activeClip.id, { onScreenTextSize: sOpt })
+                              }
+                              className={`py-1 rounded border cursor-pointer transition-colors whitespace-nowrap ${
+                                Math.abs(curSize - sOpt) < 0.03
+                                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                                  : 'bg-zinc-50 border-zinc-200 hover:border-zinc-400 text-zinc-700'
+                              }`}
+                            >
+                              {Math.round(sOpt * 100)}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-1.5 border-t border-zinc-100">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="text-xs font-semibold text-zinc-800 block">
+                              Label Box Size
+                            </span>
+                            <span className="text-[10px] text-zinc-500 block">
+                              Changes label box only (text stays unchanged)
+                            </span>
+                          </div>
+                          {(curBoxW > 0 || curBoxH > 0) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateClip(activeClip.id, {
+                                  onScreenTextBoxWidth: undefined,
+                                  onScreenTextBoxHeight: undefined,
+                                })
+                              }
+                              className="text-[10px] font-medium text-zinc-600 hover:text-zinc-950 underline cursor-pointer whitespace-nowrap"
+                            >
+                              Auto Both
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-medium text-zinc-700">Width</span>
+                              <div className="flex items-center gap-1.5">
+                                {curBoxW > 0 ? (
+                                  <>
+                                    <CompactNumberInput
+                                      ariaLabel="Label box width percentage"
+                                      value={curBoxW}
+                                      min={1}
+                                      max={1000}
+                                      step={1}
+                                      decimals={0}
+                                      suffix="%"
+                                      onChange={(v) =>
+                                        onUpdateClip(activeClip.id, {
+                                          onScreenTextBoxWidth: v,
+                                        })
+                                      }
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onUpdateClip(activeClip.id, {
+                                          onScreenTextBoxWidth: undefined,
+                                        })
+                                      }
+                                      className="text-[10px] text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                                    >
+                                      Auto
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="font-mono text-[10px] text-zinc-500">Auto</span>
+                                )}
+                              </div>
+                            </div>
+                            <input
+                              type="range"
+                              aria-label="Label box width"
+                              min={1}
+                              max={250}
+                              step={1}
+                              value={curBoxW > 0 ? Math.min(250, curBoxW) : 64}
+                              onChange={(e) =>
+                                onUpdateClip(activeClip.id, {
+                                  onScreenTextBoxWidth: Number(e.target.value),
+                                })
+                              }
+                              className="w-full accent-zinc-950 cursor-pointer"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-medium text-zinc-700">Height</span>
+                              <div className="flex items-center gap-1.5">
+                                {curBoxH > 0 ? (
+                                  <>
+                                    <CompactNumberInput
+                                      ariaLabel="Label box height percentage"
+                                      value={curBoxH}
+                                      min={1}
+                                      max={1000}
+                                      step={1}
+                                      decimals={0}
+                                      suffix="%"
+                                      onChange={(v) =>
+                                        onUpdateClip(activeClip.id, {
+                                          onScreenTextBoxHeight: v,
+                                        })
+                                      }
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onUpdateClip(activeClip.id, {
+                                          onScreenTextBoxHeight: undefined,
+                                        })
+                                      }
+                                      className="text-[10px] text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                                    >
+                                      Auto
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="font-mono text-[10px] text-zinc-500">Auto</span>
+                                )}
+                              </div>
+                            </div>
+                            <input
+                              type="range"
+                              aria-label="Label box height"
+                              min={1}
+                              max={150}
+                              step={1}
+                              value={curBoxH > 0 ? Math.min(150, curBoxH) : 10}
+                              onChange={(e) =>
+                                onUpdateClip(activeClip.id, {
+                                  onScreenTextBoxHeight: Number(e.target.value),
+                                })
+                              }
+                              className="w-full accent-zinc-950 cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -7166,8 +7887,50 @@ export function StudioWorkspace({
               </div>
 
               {activeClip.hook && (
-                <div className="space-y-1.5 pt-3 border-t border-zinc-200">
-                  <p className="text-xs font-semibold text-zinc-800">Opening Hook Line</p>
+                <div className="space-y-2 pt-3 border-t border-zinc-200">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-zinc-800">Opening Hook Line</p>
+                    {(() => {
+                      const hookStr = activeClip.hook.trim();
+                      const isActiveOnScreen =
+                        Boolean(activeClip.onScreenTextEnabled) &&
+                        Boolean(
+                          activeClip.onScreenTexts?.some(
+                            (t) => t.text.trim() === hookStr
+                          )
+                        );
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateClip(activeClip.id, {
+                              onScreenTextEnabled: true,
+                              onScreenTexts: [
+                                {
+                                  id: `ost_hook_${Date.now().toString(36)}`,
+                                  text: hookStr,
+                                  start: activeClip.startTime,
+                                  end: activeClip.endTime,
+                                },
+                              ],
+                            });
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            isActiveOnScreen
+                              ? 'bg-zinc-950 text-white border-zinc-950'
+                              : 'bg-white text-zinc-900 border-zinc-200 hover:border-zinc-400'
+                          }`}
+                        >
+                          <Type className="w-3 h-3" aria-hidden="true" />
+                          <span>
+                            {isActiveOnScreen
+                              ? 'Active as On-Screen Text'
+                              : 'Use as On-Screen Text'}
+                          </span>
+                        </button>
+                      );
+                    })()}
+                  </div>
                   <p className="text-xs text-zinc-800 leading-relaxed bg-zinc-50 border border-zinc-200 rounded-lg p-3">
                     “{activeClip.hook}”
                   </p>

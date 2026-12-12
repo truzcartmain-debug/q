@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { RotateCcw, Sparkles } from 'lucide-react';
 import {
   CaptionBeat,
-  CaptionPosition,
   CinematicGlowConfig,
   CinematicGlowFontFamily,
   CinematicGlowFontWeight,
@@ -10,6 +9,7 @@ import {
   CinematicGlowTimingCurve,
   ClipCandidate,
 } from '../types';
+import { CaptionPositionControls } from './CaptionPositionControls';
 import {
   buildCinematicGlowWordKey,
   CINEMATIC_GLOW_FONT_OPTIONS,
@@ -238,26 +238,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
         </div>
       </div>
 
-      {/* Caption Vertical Position */}
-      <div className="space-y-1">
-        <span className="block text-[11px] font-medium text-zinc-600">Caption Position</span>
-        <div className="grid grid-cols-3 gap-1">
-          {(['bottom', 'middle', 'top'] as CaptionPosition[]).map((pos) => (
-            <button
-              key={pos}
-              type="button"
-              onClick={() => onUpdateClip({ captionPosition: pos })}
-              className={`py-1 rounded text-[11px] capitalize cursor-pointer border ${
-                clip.captionPosition === pos
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-              }`}
-            >
-              {pos}
-            </button>
-          ))}
-        </div>
-      </div>
+      {/* Caption Position & X/Y Sliders */}
+      <CaptionPositionControls
+        clip={clip}
+        onUpdateClip={onUpdateClip}
+        compact
+      />
 
       {/* Category Sub-Tabs */}
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 pt-1 border-t border-zinc-200">

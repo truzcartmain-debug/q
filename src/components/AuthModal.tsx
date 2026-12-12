@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, User, X } from 'lucide-react';
-import { AnalysisSettings, AuthUser, SavedClipPreset, UserSavedData } from '../types';
+import { AnalysisSettings, AuthUser, CustomSkullAsset, SavedClipPreset, UserSavedData } from '../types';
 import { apiFetch } from '../lib/api';
 
 interface AuthModalProps {
@@ -11,6 +11,8 @@ interface AuthModalProps {
   initialSettings: AnalysisSettings;
   initialAutoAnalyze: boolean;
   initialSelectedUploadPresetId: string;
+  initialCustomSkulls?: CustomSkullAsset[];
+  initialActiveCustomSkullId?: string;
   onAuthSuccess: (user: AuthUser, token: string, data: UserSavedData, mediaToken?: string) => void;
 }
 
@@ -22,6 +24,8 @@ export function AuthModal({
   initialSettings,
   initialAutoAnalyze,
   initialSelectedUploadPresetId,
+  initialCustomSkulls,
+  initialActiveCustomSkullId,
   onAuthSuccess,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
@@ -82,6 +86,8 @@ export function AuthModal({
               initialSettings,
               initialAutoAnalyze,
               initialSelectedUploadPresetId,
+              initialCustomSkulls,
+              initialActiveCustomSkullId,
             }
           : {
               email: trimmedEmail,

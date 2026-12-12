@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 
 export type AiProvider = "gemini" | "openai" | "groq";
 
@@ -446,6 +446,51 @@ const modelHealth = new Map<string, ModelHealthState>();
 const providerHardDisableUntil = new Map<AiProvider, number>();
 let lastProbeRunAt = 0;
 
+// Lightweight per-provider concurrency gate + dispatch spacing to prevent thundering-herd 503 spikes
+const PROVIDER_MAX_CONCURRENT: Record<AiProvider, number> = {
+  gemini: 2,
+  openai: 3,
+  groq: 3,
+};
+const providerActiveCount: Record<AiProvider, number> = {
+  gemini: 0,
+  openai: 0,
+  groq: 0,
+};
+const providerLastStartAt: Record<AiProvider, number> = {
+  gemini: 0,
+  openai: 0,
+  groq: 0,
+};
+const providerWaitQueues: Record<AiProvider, Array<() => void>> = {
+  gemini: [],
+  openai: [],
+  groq: [],
+};
+
+async function withProviderConcurrency<T>(provider: AiProvider, fn: () => Promise<T>): Promise<T> {
+  const maxConc = PROVIDER_MAX_CONCURRENT[provider] ?? 2;
+  if (providerActiveCount[provider] >= maxConc) {
+    await new Promise<void>((resolve) => {
+      providerWaitQueues[provider].push(resolve);
+    });
+  }
+  providerActiveCount[provider] += 1;
+  try {
+    const minSpacingMs = provider === "gemini" ? 140 : 60;
+    const elapsed = Date.now() - providerLastStartAt[provider];
+    if (elapsed < minSpacingMs) {
+      await new Promise((r) => setTimeout(r, minSpacingMs - elapsed));
+    }
+    providerLastStartAt[provider] = Date.now();
+    return await fn();
+  } finally {
+    providerActiveCount[provider] = Math.max(0, providerActiveCount[provider] - 1);
+    const next = providerWaitQueues[provider].shift();
+    if (next) next();
+  }
+}
+
 function getHealth(modelId: string): ModelHealthState {
   let state = modelHealth.get(modelId);
   if (!state) {
@@ -667,6 +712,7 @@ export interface TaskCompatibilityRequirements {
   requiresJson?: boolean;
   requiresTts?: boolean;
   hasFileDataUri?: boolean;
+  allowTextFallback?: boolean;
 }
 
 export function isModelCompatibleWithTask(
@@ -830,15 +876,60 @@ export function geminiSchemaToJsonSchema(schema: Record<string, unknown> | undef
   return out;
 }
 
+function extractFirstBalancedJsonSubstring(input: string): string | null {
+  const firstObj = input.indexOf("{");
+  const firstArr = input.indexOf("[");
+  let start = -1;
+  if (firstObj >= 0 && firstArr >= 0) {
+    start = Math.min(firstObj, firstArr);
+  } else {
+    start = Math.max(firstObj, firstArr);
+  }
+  if (start < 0) return null;
+
+  const stack: string[] = [];
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && inString) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (ch === "{") stack.push("}");
+    else if (ch === "[") stack.push("]");
+    else if (ch === "}" || ch === "]") {
+      if (stack.length > 0 && stack[stack.length - 1] === ch) {
+        stack.pop();
+        if (stack.length === 0) {
+          return input.slice(start, i + 1);
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function extractCleanJsonText(rawText: string, expectArray = false): string {
-  let cleaned = (rawText || "").trim();
+  let cleaned = (rawText || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim();
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch && fenceMatch[1]) {
     cleaned = fenceMatch[1].trim();
   }
   if (!cleaned) return expectArray ? "[]" : "{}";
-  try {
-    const parsed = JSON.parse(cleaned) as unknown;
+
+  const unwrapIfNeeded = (parsed: unknown): string => {
     if (expectArray && parsed && !Array.isArray(parsed) && typeof parsed === "object") {
       const obj = parsed as Record<string, unknown>;
       for (const candidateKey of ["items", "data", "results", "options", "captions", "cues", "overlays"]) {
@@ -852,7 +943,19 @@ export function extractCleanJsonText(rawText: string, expectArray = false): stri
       }
     }
     return JSON.stringify(parsed);
+  };
+
+  try {
+    return unwrapIfNeeded(JSON.parse(cleaned));
   } catch {
+    const candidate = extractFirstBalancedJsonSubstring(cleaned);
+    if (candidate) {
+      try {
+        return unwrapIfNeeded(JSON.parse(candidate));
+      } catch {
+        // fall through
+      }
+    }
     return cleaned;
   }
 }
@@ -978,45 +1081,60 @@ async function callOpenAiCompatibleChat(
     content: selectedImages.length > 0 ? contentItems : combinedText,
   });
 
-  const body: Record<string, unknown> = {
-    model: spec.id,
-    messages,
-    temperature: 0.2,
-  };
-  if (wantsJson) {
-    body.response_format = { type: "json_object" };
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90_000);
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    const rawBody = await res.text();
-    if (!res.ok) {
-      const err = new Error(`${spec.provider.toUpperCase()} HTTP ${res.status}: ${rawBody.slice(0, 400)}`) as Error & { status?: number };
-      err.status = res.status;
-      throw err;
-    }
-    const parsed = JSON.parse(rawBody) as {
-      choices?: Array<{ message?: { content?: string } }>;
+  const buildRequestBody = (includeResponseFormat: boolean) => {
+    const body: Record<string, unknown> = {
+      model: spec.id,
+      messages,
+      temperature: 0.2,
     };
-    const rawContent = parsed.choices?.[0]?.message?.content ?? "";
-    const text = wantsJson ? extractCleanJsonText(rawContent, expectArray) : rawContent.trim();
-    if (!text) {
-      throw new Error(`${spec.provider.toUpperCase()} returned empty completion.`);
+    if (spec.provider === "groq" && spec.id.startsWith("openai/gpt-oss")) {
+      body.reasoning_effort = "low";
     }
-    return { text };
-  } finally {
-    clearTimeout(timer);
+    if (wantsJson && includeResponseFormat) {
+      body.response_format = { type: "json_object" };
+    }
+    return body;
+  };
+
+  const doPost = async (includeResponseFormat: boolean): Promise<{ res: Response; rawBody: string }> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90_000);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(buildRequestBody(includeResponseFormat)),
+        signal: controller.signal,
+      });
+      const rawBody = await res.text();
+      return { res, rawBody };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let { res, rawBody } = await doPost(wantsJson);
+  if (!res.ok && res.status === 400 && wantsJson) {
+    // Some models/providers reject response_format json_object on certain prompts; retry once with schema prompt only
+    ({ res, rawBody } = await doPost(false));
   }
+  if (!res.ok) {
+    const err = new Error(`${spec.provider.toUpperCase()} HTTP ${res.status}: ${rawBody.slice(0, 400)}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  const parsed = JSON.parse(rawBody) as {
+    choices?: Array<{ message?: { content?: string | null } }>;
+  };
+  const rawContent = parsed.choices?.[0]?.message?.content ?? "";
+  const text = wantsJson ? extractCleanJsonText(rawContent, expectArray) : rawContent.trim();
+  if (!text) {
+    throw new Error(`${spec.provider.toUpperCase()} returned empty completion.`);
+  }
+  return { text };
 }
 
 async function callMultipartWhisper(
@@ -1173,47 +1291,63 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
     activeContents: unknown
   ): Promise<TaskRunResult | null> => {
     const executeSingleSpec = async (spec: ModelSpec): Promise<string> => {
-      let text = "";
-      if (opts.customExecutor) {
-        const customRes = await opts.customExecutor(spec, activeContents, opts.config);
-        text = (customRes.text ?? "").trim();
-      } else if (spec.provider === "gemini") {
-        const cfg = { ...(opts.config || {}) };
-        if (!spec.supportsThinkingLevel || opts.task === "audio_transcription") {
-          delete cfg.thinkingConfig;
+      const runProviderCall = async (): Promise<string> => {
+        let text = "";
+        if (opts.customExecutor) {
+          const customRes = await opts.customExecutor(spec, activeContents, opts.config);
+          text = (customRes.text ?? "").trim();
+        } else if (spec.provider === "gemini") {
+          const cfg = { ...(opts.config || {}) };
+          if (!spec.supportsThinkingLevel || opts.task === "audio_transcription") {
+            delete cfg.thinkingConfig;
+          }
+          const invokeGemini = async (apiVersion?: "v1beta") => {
+            const client = getGeminiClient(apiVersion);
+            const resp = await client.models.generateContent({
+              model: spec.id,
+              contents: activeContents as never,
+              config: Object.keys(cfg).length > 0 ? (cfg as never) : undefined,
+            });
+            return (resp.text ?? "").trim();
+          };
+          try {
+            text = await invokeGemini(spec.requiresV1Beta ? "v1beta" : undefined);
+          } catch (gemErr) {
+            const info = classifyError(gemErr);
+            if (info.kind === "not_found" && !spec.requiresV1Beta) {
+              text = await invokeGemini("v1beta");
+            } else {
+              throw gemErr;
+            }
+          }
+        } else if (opts.task === "audio_transcription" && audioInlineParts.length > 0) {
+          const res = await callMultipartWhisper(spec, audioInlineParts[0], opts.asrHint, opts.asrLanguage);
+          text = res.text;
+        } else {
+          const res = await callOpenAiCompatibleChat(spec, activeParts, opts.config);
+          text = res.text;
         }
-        const invokeGemini = async (apiVersion?: "v1beta") => {
-          const client = getGeminiClient(apiVersion);
-          const resp = await client.models.generateContent({
-            model: spec.id,
-            contents: activeContents as never,
-            config: Object.keys(cfg).length > 0 ? (cfg as never) : undefined,
-          });
-          return (resp.text ?? "").trim();
-        };
-        try {
-          text = await invokeGemini(spec.requiresV1Beta ? "v1beta" : undefined);
-        } catch (gemErr) {
-          const info = classifyError(gemErr);
-          if (info.kind === "not_found" && !spec.requiresV1Beta) {
-            text = await invokeGemini("v1beta");
-          } else {
-            throw gemErr;
+
+        if (!text) {
+          throw new Error(`${spec.id} returned an empty response.`);
+        }
+
+        if (inferredReqs.requiresJson) {
+          const expectArr =
+            normalizeSchemaType((opts.config?.responseSchema as Record<string, unknown> | undefined)?.type) === "array";
+          text = extractCleanJsonText(text, expectArr);
+          try {
+            JSON.parse(text);
+          } catch {
+            throw new Error(`${spec.id} returned invalid JSON output.`);
           }
         }
-      } else if (opts.task === "audio_transcription" && audioInlineParts.length > 0) {
-        const res = await callMultipartWhisper(spec, audioInlineParts[0], opts.asrHint, opts.asrLanguage);
-        text = res.text;
-      } else {
-        const res = await callOpenAiCompatibleChat(spec, activeParts, opts.config);
-        text = res.text;
-      }
-      if (inferredReqs.requiresJson && text) {
-        const expectArr =
-          normalizeSchemaType((opts.config?.responseSchema as Record<string, unknown> | undefined)?.type) === "array";
-        text = extractCleanJsonText(text, expectArr);
-      }
-      return text;
+        return text;
+      };
+
+      return opts.customExecutor
+        ? runProviderCall()
+        : withProviderConcurrency(spec.provider, runProviderCall);
     };
 
     let currentPassQueue = queue;
@@ -1221,8 +1355,8 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
 
     for (let pass = 0; pass < maxPasses && currentPassQueue.length > 0; pass++) {
       if (pass > 0) {
-        const baseDelay = pass === 1 ? 1200 : 2600;
-        const delayMs = baseDelay + Math.floor(Math.random() * 450);
+        const baseDelay = pass === 1 ? 1400 : 2800;
+        const delayMs = baseDelay + Math.floor(Math.random() * 500);
         await new Promise((r) => setTimeout(r, delayMs));
       }
       const nextRetryable: ModelSpec[] = [];
@@ -1236,11 +1370,6 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
           const text = await executeSingleSpec(spec);
           recordModelSuccess(spec.id);
           attempts.push({ model: spec.id, provider: spec.provider, ok: true });
-          if (attempts.length > 1) {
-            console.log(
-              `[AI Router] mode=${mode} task=${opts.task} succeeded on fallback/retry model=${spec.id} (${spec.provider}) after ${attempts.length - 1} failure(s).`
-            );
-          }
           return { text, modelUsed: spec.id, providerUsed: spec.provider, attempts };
         } catch (err) {
           lastErr = err;
@@ -1255,18 +1384,24 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
           if (info.kind === "transient" || info.kind === "rate_limit") {
             nextRetryable.push(spec);
           }
-          const hasMoreInPass = i + 1 < currentPassQueue.length;
-          const willRetry = !hasMoreInPass && pass + 1 < maxPasses && nextRetryable.length > 0;
-          const logFn = hasMoreInPass || willRetry ? console.info : console.warn;
-          logFn(
-            `[AI Router] mode=${mode} task=${opts.task} model=${spec.id} (${spec.provider}) failed [${info.kind}]: ${info.message.slice(0, 140)}${
-              hasMoreInPass
-                ? ` -> trying next compatible model (${currentPassQueue[i + 1].id})`
-                : willRetry
-                ? ` -> retrying ${nextRetryable.length} model(s) after backoff`
-                : " -> checking remaining fallbacks"
-            }`
-          );
+          const nextSpec = i + 1 < currentPassQueue.length ? currentPassQueue[i + 1] : null;
+          // Pause briefly before trying another model on the same provider after a 503 demand spike
+          if (!opts.customExecutor && info.kind === "transient" && nextSpec && nextSpec.provider === spec.provider) {
+            await new Promise((r) => setTimeout(r, 420 + Math.floor(Math.random() * 220)));
+          }
+          if (process.env.DEBUG_AI_ROUTER === "1") {
+            const hasMoreInPass = Boolean(nextSpec);
+            const willRetry = !hasMoreInPass && pass + 1 < maxPasses && nextRetryable.length > 0;
+            console.debug(
+              `[AI Router] mode=${mode} task=${opts.task} model=${spec.id} (${spec.provider}) unavailable [${info.kind}]${
+                hasMoreInPass
+                  ? ` -> switching to ${nextSpec!.id}`
+                  : willRetry
+                  ? ` -> retrying ${nextRetryable.length} model(s) after backoff`
+                  : " -> exhausted pass"
+              }`
+            );
+          }
         }
       }
       currentPassQueue = nextRetryable;
@@ -1297,7 +1432,7 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
     inferredReqs.requiresAudioInput &&
     !inferredReqs.requiresAudioTranscription &&
     !inferredReqs.requiresTts &&
-    (imageParts.length > 0 || textParts.length > 0);
+    imageParts.length > 0;
 
   if (canDegradeAudioInResilient) {
     const triedIds = new Set(queue.map((m) => m.id));
@@ -1316,9 +1451,6 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
       (m) => !triedIds.has(m.id)
     );
     if (visionQueue.length > 0) {
-      console.info(
-        `[AI Router] mode=resilient task=${opts.task} dropping audio input to unlock cross-provider vision fallback (${visionQueue.map((m) => m.id).join(", ")}).`
-      );
       const res = await executeQueue(visionQueue, visionParts, visionParts);
       if (res) return res;
       for (const m of visionQueue) triedIds.add(m.id);
@@ -1326,9 +1458,12 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
   }
 
   // Graceful degradation: if vision-capable models were unavailable or all failed,
-  // retry with text-only compatible models (e.g. Groq Llama 3.3 70B / GPT-OSS 120B) when prompt text exists
+  // retry with text-only compatible models when prompt text exists and text fallback is meaningful
   const canFallbackToTextOnly =
-    (inferredReqs.requiresVision || (mode === "resilient" && inferredReqs.requiresAudioInput)) &&
+    (inferredReqs.requiresVision ||
+      (mode === "resilient" &&
+        inferredReqs.requiresAudioInput &&
+        opts.requirements?.allowTextFallback === true)) &&
     (mode === "resilient" || opts.requirements?.requiresVision !== true) &&
     textParts.length > 0 &&
     !inferredReqs.requiresAudioTranscription &&
@@ -1351,9 +1486,6 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
       (m) => !triedIds.has(m.id)
     );
     if (textQueue.length > 0) {
-      console.info(
-        `[AI Router] task=${opts.task} falling back to text-context models (${textQueue.map((m) => m.id).join(", ")}) after vision models unavailable/failed.`
-      );
       const res = await executeQueue(textQueue, textParts, textParts);
       if (res) return res;
     }
@@ -1463,16 +1595,20 @@ export async function probeModelsHealth(force = false): Promise<{
           return;
         }
         try {
-          if (spec.provider === "gemini") {
-            const client = getGeminiClient(spec.requiresV1Beta ? "v1beta" : undefined);
-            await client.models.generateContent({
-              model: spec.id,
-              contents: [{ role: "user", parts: [{ text: "Reply OK" }] }],
-              config: { maxOutputTokens: 4 } as never,
-            });
-          } else {
-            await callOpenAiCompatibleChat(spec, [{ text: "Reply OK" }]);
-          }
+          await withProviderConcurrency(spec.provider, async () => {
+            if (spec.provider === "gemini") {
+              const client = getGeminiClient(spec.requiresV1Beta ? "v1beta" : undefined);
+              await client.models.generateContent({
+                model: spec.id,
+                contents: [{ role: "user", parts: [{ text: "Reply OK" }] }],
+                config: spec.supportsThinkingLevel
+                  ? ({ thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } as never)
+                  : undefined,
+              });
+            } else {
+              await callOpenAiCompatibleChat(spec, [{ text: "Reply OK" }]);
+            }
+          });
           recordModelSuccess(spec.id);
         } catch (err) {
           recordModelFailure(spec.id, err);

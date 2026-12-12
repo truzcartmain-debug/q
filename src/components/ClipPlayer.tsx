@@ -10,9 +10,9 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { CaptionBeat, ClipCandidate, SplitRegionConfig, VideoProject } from '../types';
+import { CaptionBeat, ClipCandidate, SfxId, SplitRegionConfig, VideoProject } from '../types';
 import { formatTimecode } from '../utils/format';
-import { apiUrl, mediaUrl } from '../lib/api';
+import { apiFetch, apiUrl, mediaUrl } from '../lib/api';
 import { fetchBinaryInChunks } from '../lib/download';
 import { SFX_BY_ID } from '../data/sfxLibrary';
 import {
@@ -51,6 +51,13 @@ import {
   findProfanityAudioRanges,
   maskProfanityText,
 } from '../lib/profanity';
+import {
+  computeSkullMetrics,
+  evaluateReferenceSkullEnding,
+  getSkullEndingTiming,
+  hexToRgbTuple,
+  resolveSkullConfig,
+} from '../lib/skullEnding';
 
 interface ClipPlayerProps {
   project: VideoProject;
@@ -63,12 +70,12 @@ interface ClipPlayerProps {
   isRegeneratingAi?: boolean;
 }
 
-function computeSplitVideoStyle(
+function computeSplitCropRect(
   srcW: number,
   srcH: number,
   paneAR: number,
   region: SplitRegionConfig = { x: 0.5, y: 0.5, zoom: 1 }
-): React.CSSProperties {
+): { safeW: number; safeH: number; cropX: number; cropY: number; cropW: number; cropH: number } {
   const safeW = Math.max(16, srcW || 1280);
   const safeH = Math.max(16, srcH || 720);
   const srcAR = safeW / safeH;
@@ -81,6 +88,21 @@ function computeSplitVideoStyle(
   const cy = Math.max(0, Math.min(1, Number(region.y ?? 0.5))) * safeH;
   const cropX = Math.max(0, Math.min(safeW - cropW, cx - cropW / 2));
   const cropY = Math.max(0, Math.min(safeH - cropH, cy - cropH / 2));
+  return { safeW, safeH, cropX, cropY, cropW, cropH };
+}
+
+function computeSplitVideoStyle(
+  srcW: number,
+  srcH: number,
+  paneAR: number,
+  region: SplitRegionConfig = { x: 0.5, y: 0.5, zoom: 1 }
+): React.CSSProperties {
+  const { safeW, safeH, cropX, cropY, cropW, cropH } = computeSplitCropRect(
+    srcW,
+    srcH,
+    paneAR,
+    region
+  );
   return {
     position: 'absolute',
     width: `${(safeW / cropW) * 100}%`,
@@ -205,12 +227,14 @@ export function ClipPlayer({
   isRegeneratingAi = false,
 }: ClipPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bottomCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const bottomVideoRef = useRef<HTMLVideoElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [loopClip, setLoopClip] = useState(true);
   const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5 | 2>(1);
@@ -220,6 +244,8 @@ export function ClipPlayer({
   const osDidDragRef = useRef(false);
   const [wmDragPos, setWmDragPos] = useState<{ x: number; y: number } | null>(null);
   const wmDidDragRef = useRef(false);
+  const [capDragPos, setCapDragPos] = useState<{ x: number; y: number } | null>(null);
+  const capDidDragRef = useRef(false);
   const [liveTime, setLiveTime] = useState(currentTime);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() =>
     clip.aspectRatio === '9:16'
@@ -230,30 +256,40 @@ export function ClipPlayer({
   );
   const [videoReady, setVideoReady] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState<string | null>(null);
   const [videoRetryNonce, setVideoRetryNonce] = useState(0);
   const [previewFallbackUrl, setPreviewFallbackUrl] = useState<string | null>(null);
   const [blobFallbackUrl, setBlobFallbackUrl] = useState<string | null>(null);
   const recoveryStageRef = useRef<'direct' | 'blob' | 'transcode' | 'transcode_blob' | 'exhausted'>('direct');
   const recoveringRef = useRef(false);
-  const prevIsSplitRef = useRef(clip.cropMode === 'split');
+  const loadGenerationRef = useRef(0);
   const lastParentSyncRef = useRef(0);
+  const isBufferingRef = useRef(false);
+  const prevPlayheadTimeRef = useRef(currentTime);
+  const lastMusicSeekAtRef = useRef(0);
+  const pendingRestoreSeekRef = useRef<{ time: number; resume: boolean } | null>(null);
+  const proxyReadyForUpgradeRef = useRef(false);
   const triggeredSfxRef = useRef<Set<string>>(new Set());
   const triggeredBleepRef = useRef<Set<string>>(new Set());
-  const bleepAudioCtxRef = useRef<AudioContext | null>(null);
+  const sharedAudioCtxRef = useRef<AudioContext | null>(null);
+  const sfxBufferCacheRef = useRef<Map<string, AudioBuffer>>(new Map());
+  const sfxFetchingRef = useRef<Set<string>>(new Set());
+  const activeSfxNodesRef = useRef<AudioBufferSourceNode[]>([]);
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
-  const freezeCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const freezeCapturedClipRef = useRef<string | null>(null);
-  const [hasFreezeSnapshot, setHasFreezeSnapshot] = useState(false);
+  const musicGainNodeRef = useRef<GainNode | null>(null);
+  const musicSourceElRef = useRef<HTMLAudioElement | null>(null);
+  const mirrorDrawFnRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const el = stageBoxRef.current;
     if (!el) return;
     const syncSize = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 20 && rect.height > 20) {
+      const w = el.clientWidth || el.getBoundingClientRect().width;
+      const h = el.clientHeight || el.getBoundingClientRect().height;
+      if (w > 20 && h > 20) {
         setStageSize((prev) =>
-          Math.abs(prev.width - rect.width) > 1 || Math.abs(prev.height - rect.height) > 1
-            ? { width: rect.width, height: rect.height }
+          Math.abs(prev.width - w) > 0.5 || Math.abs(prev.height - h) > 0.5
+            ? { width: w, height: h }
             : prev
         );
       }
@@ -263,20 +299,38 @@ export function ClipPlayer({
     const obs = new ResizeObserver(syncSize);
     obs.observe(el);
     return () => obs.disconnect();
-  }, [clip.aspectRatio]);
+  }, [clip.aspectRatio, clip.id]);
 
   const clipDuration = Math.max(0.5, clip.endTime - clip.startTime);
+  const defaultSourcePath = `/api/videos/${encodeURIComponent(project.id)}/source`;
+  const defaultPreviewPath = `/api/videos/${encodeURIComponent(project.id)}/preview`;
+  const preferredPreviewPath =
+    !project.sourceUrl || project.sourceUrl === defaultSourcePath
+      ? defaultPreviewPath
+      : project.sourceUrl;
+
   const directVideoSrc = useMemo(() => {
-    const base = mediaUrl(project.sourceUrl || `/api/videos/${encodeURIComponent(project.id)}/preview`);
+    const base = mediaUrl(preferredPreviewPath);
     return videoRetryNonce > 0 ? `${base}${base.includes('?') ? '&' : '?'}v=${videoRetryNonce}` : base;
-  }, [project.id, project.sourceUrl, videoRetryNonce]);
+  }, [preferredPreviewPath, videoRetryNonce]);
   const videoSrc = blobFallbackUrl || previewFallbackUrl || directVideoSrc;
+  const shouldWatchPreviewProxy =
+    preferredPreviewPath === defaultPreviewPath &&
+    ((project.sizeBytes ?? 0) > 12 * 1024 * 1024 ||
+      (project.width ?? 0) > 1280 ||
+      (project.fps ?? 0) > 35);
 
   useEffect(() => {
+    loadGenerationRef.current += 1;
     setVideoReady(false);
+    setIsBuffering(false);
+    isBufferingRef.current = false;
     setVideoError(null);
+    setLoadingDetail(null);
     recoveryStageRef.current = 'direct';
     recoveringRef.current = false;
+    pendingRestoreSeekRef.current = null;
+    proxyReadyForUpgradeRef.current = false;
     setPreviewFallbackUrl(null);
     setBlobFallbackUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
@@ -284,17 +338,77 @@ export function ClipPlayer({
     });
   }, [project.id, project.sourceUrl]);
 
+  // Poll lightweight preview proxy build status for heavy 1080p60/large uploads and upgrade seamlessly
   useEffect(() => {
-    const isSplit = clip.cropMode === 'split';
-    const switchedSplit = prevIsSplitRef.current !== isSplit;
-    prevIsSplitRef.current = isSplit;
-    setVideoError(null);
-    if (switchedSplit) {
-      setVideoReady(false);
+    if (!shouldWatchPreviewProxy || previewFallbackUrl || blobFallbackUrl) return;
+    let cancelled = false;
+    let sawNotReady = false;
+    let attempts = 0;
+
+    const checkProxy = async () => {
+      if (cancelled || attempts >= 36) return;
+      attempts += 1;
+      try {
+        const res = await apiFetch(`/api/videos/${encodeURIComponent(project.id)}/preview-status`);
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { ready?: boolean; building?: boolean };
+        if (!data.ready) {
+          sawNotReady = true;
+          return;
+        }
+        if (sawNotReady) {
+          proxyReadyForUpgradeRef.current = true;
+          const vid = videoRef.current;
+          const bufferingOrPaused = !vid || vid.paused || vid.readyState < 3 || isBufferingRef.current;
+          if (bufferingOrPaused) {
+            pendingRestoreSeekRef.current = {
+              time: vid ? vid.currentTime : liveTime,
+              resume: Boolean(vid && !vid.paused),
+            };
+            proxyReadyForUpgradeRef.current = false;
+            setPreviewFallbackUrl(mediaUrl(`${defaultPreviewPath}?proxy=1`));
+          }
+        }
+        cancelled = true;
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+
+    const initTimer = window.setTimeout(() => {
+      void checkProxy();
+    }, 900);
+    const pollInterval = window.setInterval(() => {
+      if (!cancelled) void checkProxy();
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
+      window.clearInterval(pollInterval);
+    };
+  }, [project.id, shouldWatchPreviewProxy, previewFallbackUrl, blobFallbackUrl]);
+
+  // Apply deferred proxy upgrade once paused or buffering
+  useEffect(() => {
+    if (!proxyReadyForUpgradeRef.current || previewFallbackUrl || blobFallbackUrl) return;
+    if (!isPlaying || isBuffering) {
+      const vid = videoRef.current;
+      pendingRestoreSeekRef.current = {
+        time: vid ? vid.currentTime : liveTime,
+        resume: isPlaying,
+      };
+      proxyReadyForUpgradeRef.current = false;
+      setPreviewFallbackUrl(mediaUrl(`${defaultPreviewPath}?proxy=1`));
     }
+  }, [isPlaying, isBuffering, previewFallbackUrl, blobFallbackUrl, defaultPreviewPath, liveTime]);
+
+  useEffect(() => {
+    setVideoError(null);
     const checkRaf = window.requestAnimationFrame(() => {
       if (videoRef.current && videoRef.current.readyState >= 2) {
         setVideoReady(true);
+        setLoadingDetail(null);
       }
     });
     return () => window.cancelAnimationFrame(checkRaf);
@@ -308,7 +422,19 @@ export function ClipPlayer({
 
   const handleVideoElementError = async (e?: React.SyntheticEvent<HTMLVideoElement>) => {
     if (recoveringRef.current) return;
-    const mediaCode = e?.currentTarget?.error?.code;
+    const currentVid = e?.currentTarget || videoRef.current;
+    // Ignore stale triggers if the video element already finished buffering and has no error
+    if (!e && currentVid && currentVid.readyState >= 2 && !currentVid.error) {
+      setVideoReady(true);
+      setIsBuffering(false);
+      isBufferingRef.current = false;
+      setLoadingDetail(null);
+      setVideoError(null);
+      return;
+    }
+
+    const gen = loadGenerationRef.current;
+    const mediaCode = currentVid?.error?.code;
     const codeLabel =
       mediaCode === 1
         ? 'aborted'
@@ -320,21 +446,76 @@ export function ClipPlayer({
         ? 'unsupported format'
         : 'stream timeout';
 
+    const sourcePath = preferredPreviewPath;
     const transcodePath = `/api/videos/${encodeURIComponent(project.id)}/preview?forceTranscode=1`;
     const transcodeSrc = mediaUrl(transcodePath);
 
     if (recoveryStageRef.current === 'direct') {
       recoveringRef.current = true;
       try {
-        // Try authenticated chunked blob fetch first unless decoder explicitly failed on raw stream
-        if (mediaCode !== 3) {
-          recoveryStageRef.current = 'blob';
+        // First probe 1KB with credentials/auth headers to separate real server errors from codec/cookie stalls
+        let probeTotalBytes: number | null = null;
+        if (mediaCode !== 3 && mediaCode !== 4) {
           try {
-            const videoBlob = await fetchBinaryInChunks(
-              project.sourceUrl || `/api/videos/${encodeURIComponent(project.id)}/preview`,
-              'video/mp4'
-            );
+            const probeRes = await apiFetch(sourcePath, {
+              method: 'GET',
+              headers: { Range: 'bytes=0-1023' },
+            });
+            if (gen !== loadGenerationRef.current) return;
+            if (!probeRes.ok && probeRes.status !== 206) {
+              let msg = `HTTP ${probeRes.status}`;
+              try {
+                const payload = (await probeRes.json()) as { error?: string };
+                if (payload?.error) msg = payload.error;
+              } catch {
+                // ignore
+              }
+              recoveryStageRef.current = 'exhausted';
+              setLoadingDetail(null);
+              setVideoError(`Video preview failed to load (${msg}).`);
+              return;
+            }
+            const cr = probeRes.headers.get('content-range') || '';
+            const m = cr.match(/\/(\d+)$/);
+            if (m) probeTotalBytes = parseInt(m[1], 10);
+          } catch {
+            // Fall through to recovery stages below
+          }
+        }
+
+        if (gen !== loadGenerationRef.current) return;
+        if (videoRef.current && videoRef.current.readyState >= 2 && !videoRef.current.error) {
+          setVideoReady(true);
+          setLoadingDetail(null);
+          setVideoError(null);
+          return;
+        }
+
+        const shouldTryBlob =
+          mediaCode !== 3 &&
+          mediaCode !== 4 &&
+          (mediaCode === 2 ||
+            (currentVid?.readyState ?? 0) === 0 ||
+            (probeTotalBytes !== null && probeTotalBytes <= 45 * 1024 * 1024));
+
+        if (shouldTryBlob) {
+          recoveryStageRef.current = 'blob';
+          setLoadingDetail('Buffering video preview...');
+          try {
+            const videoBlob = await fetchBinaryInChunks(sourcePath, 'video/mp4', (pct) => {
+              if (gen === loadGenerationRef.current) {
+                setLoadingDetail(`Buffering video preview (${pct}%)...`);
+              }
+            });
+            if (gen !== loadGenerationRef.current) return;
+            if (videoRef.current && videoRef.current.readyState >= 2 && !videoRef.current.error) {
+              setVideoReady(true);
+              setLoadingDetail(null);
+              setVideoError(null);
+              return;
+            }
             const nextUrl = URL.createObjectURL(videoBlob);
+            setLoadingDetail(null);
             setBlobFallbackUrl(nextUrl);
             setVideoError(null);
             return;
@@ -342,7 +523,10 @@ export function ClipPlayer({
             // Fall through to H.264 server preview transcode
           }
         }
+
+        if (gen !== loadGenerationRef.current) return;
         recoveryStageRef.current = 'transcode';
+        setLoadingDetail('Preparing browser-compatible preview...');
         setPreviewFallbackUrl(transcodeSrc);
         setVideoError(null);
         return;
@@ -354,11 +538,13 @@ export function ClipPlayer({
     if (recoveryStageRef.current === 'blob') {
       recoveringRef.current = true;
       try {
+        if (gen !== loadGenerationRef.current) return;
         recoveryStageRef.current = 'transcode';
         setBlobFallbackUrl((prev) => {
           if (prev) URL.revokeObjectURL(prev);
           return null;
         });
+        setLoadingDetail('Preparing browser-compatible preview...');
         setPreviewFallbackUrl(transcodeSrc);
         setVideoError(null);
         return;
@@ -370,14 +556,23 @@ export function ClipPlayer({
     if (recoveryStageRef.current === 'transcode') {
       recoveringRef.current = true;
       recoveryStageRef.current = 'transcode_blob';
+      setLoadingDetail('Downloading compatible preview...');
       try {
-        const videoBlob = await fetchBinaryInChunks(transcodePath, 'video/mp4');
+        const videoBlob = await fetchBinaryInChunks(transcodePath, 'video/mp4', (pct) => {
+          if (gen === loadGenerationRef.current) {
+            setLoadingDetail(`Buffering preview (${pct}%)...`);
+          }
+        });
+        if (gen !== loadGenerationRef.current) return;
         const nextUrl = URL.createObjectURL(videoBlob);
+        setLoadingDetail(null);
         setBlobFallbackUrl(nextUrl);
         setVideoError(null);
         return;
       } catch (err) {
+        if (gen !== loadGenerationRef.current) return;
         recoveryStageRef.current = 'exhausted';
+        setLoadingDetail(null);
         const errMsg = err instanceof Error ? err.message : codeLabel;
         setVideoError(`Video preview failed to load (${errMsg}).`);
         return;
@@ -387,23 +582,71 @@ export function ClipPlayer({
     }
 
     recoveryStageRef.current = 'exhausted';
+    setLoadingDetail(null);
     setVideoError(`Video preview failed to load (${codeLabel}).`);
   };
 
-  // Watchdog: if <video> stalls silently (e.g., unsupported codec or blocked 3P cookie without firing onError), escalate recovery
+  // Progress-aware watchdog: polls readyState/buffered progress and only escalates when truly stalled
   useEffect(() => {
     if (videoReady || videoError) return;
-    const timer = window.setTimeout(() => {
+    let lastProgressAt = Date.now();
+    let lastReadyState = videoRef.current?.readyState ?? 0;
+    let lastBufferedEnd = -1;
+
+    const getBufferedEnd = (vid: HTMLVideoElement): number => {
+      try {
+        if (vid.buffered.length > 0) {
+          return vid.buffered.end(vid.buffered.length - 1);
+        }
+      } catch {
+        // ignore
+      }
+      return 0;
+    };
+
+    const interval = window.setInterval(() => {
       const vid = videoRef.current;
-      if (vid && vid.readyState >= 2) {
+      if (!vid) return;
+      if (vid.readyState >= 2 && !vid.error) {
         setVideoReady(true);
+        setLoadingDetail(null);
+        setVideoError(null);
         return;
       }
-      if (recoveryStageRef.current !== 'exhausted') {
+      if (recoveringRef.current) {
+        lastProgressAt = Date.now();
+        return;
+      }
+
+      const bufEnd = getBufferedEnd(vid);
+      if (vid.readyState > lastReadyState || bufEnd > lastBufferedEnd + 0.05) {
+        lastReadyState = vid.readyState;
+        lastBufferedEnd = bufEnd;
+        lastProgressAt = Date.now();
+        return;
+      }
+
+      const stallMs = Date.now() - lastProgressAt;
+      const stage = recoveryStageRef.current;
+      if (stage === 'exhausted') return;
+
+      const isLoading = vid.networkState === HTMLMediaElement.NETWORK_LOADING;
+      const limitMs =
+        stage === 'transcode'
+          ? 45000
+          : !isLoading
+          ? 5500
+          : vid.readyState >= 1
+          ? 14000
+          : 7500;
+
+      if (stallMs >= limitMs) {
+        lastProgressAt = Date.now();
         void handleVideoElementError();
       }
-    }, 4500);
-    return () => window.clearTimeout(timer);
+    }, 1000);
+
+    return () => window.clearInterval(interval);
   }, [videoReady, videoError, videoSrc]);
 
   const secondaryProject = useMemo(() => {
@@ -412,6 +655,16 @@ export function ClipPlayer({
     }
     return allProjects.find((p) => p.id === clip.splitSecondaryProjectId) || null;
   }, [clip.cropMode, clip.splitSource, clip.splitSecondaryProjectId, allProjects]);
+  const secondaryPreviewPath = secondaryProject
+    ? !secondaryProject.sourceUrl ||
+      secondaryProject.sourceUrl === `/api/videos/${encodeURIComponent(secondaryProject.id)}/source`
+      ? `/api/videos/${encodeURIComponent(secondaryProject.id)}/preview`
+      : secondaryProject.sourceUrl
+    : null;
+  const bottomVideoSrc = useMemo(
+    () => (secondaryPreviewPath ? mediaUrl(secondaryPreviewPath) : ''),
+    [secondaryPreviewPath]
+  );
 
   const computeBottomTargetTime = (primaryT: number) => {
     if (!secondaryProject) return primaryT;
@@ -431,21 +684,24 @@ export function ClipPlayer({
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
-    if (vid.readyState >= 1) {
+    if (vid.readyState >= 2) {
       setVideoReady(true);
+      setLoadingDetail(null);
     }
     const targetStart = clip.startTime <= 0.01 && project.duration > 0.2 ? 0.02 : clip.startTime;
     if (vid.currentTime < clip.startTime || vid.currentTime > clip.endTime || (clip.startTime === 0 && vid.currentTime === 0)) {
       vid.currentTime = targetStart;
-      if (bgVideoRef.current) bgVideoRef.current.currentTime = targetStart;
       if (bottomVideoRef.current) bottomVideoRef.current.currentTime = computeBottomTargetTime(targetStart);
+      prevPlayheadTimeRef.current = targetStart;
       setLiveTime(clip.startTime);
       onTimeUpdate(clip.startTime);
     } else {
+      prevPlayheadTimeRef.current = vid.currentTime;
       setLiveTime(vid.currentTime);
       if (bottomVideoRef.current) bottomVideoRef.current.currentTime = computeBottomTargetTime(vid.currentTime);
     }
     triggeredSfxRef.current.clear();
+    mirrorDrawFnRef.current();
   }, [clip.id]);
 
   // Handle external seek requests (e.g., clicking a caption line or transcript row)
@@ -455,11 +711,12 @@ export function ClipPlayer({
     if (!vid) return;
     const target = Math.max(0, Math.min(project.duration, seekRequest.time));
     vid.currentTime = target;
-    if (bgVideoRef.current) bgVideoRef.current.currentTime = target;
     if (bottomVideoRef.current) bottomVideoRef.current.currentTime = computeBottomTargetTime(target);
+    prevPlayheadTimeRef.current = target;
     triggeredSfxRef.current.clear();
     setLiveTime(target);
     onTimeUpdate(target);
+    mirrorDrawFnRef.current();
   }, [seekRequest?.seq]);
 
   const musicEnabled = Boolean(
@@ -477,6 +734,18 @@ export function ClipPlayer({
   const phonkDropBoost = clip.skullConfig?.dropBoost !== false;
   const customSkullFreezeSec = clip.skullConfig?.freezeDurationSec;
 
+  const skullTiming = useMemo(
+    () =>
+      clip.endingEffect === 'skull'
+        ? getSkullEndingTiming(clipDuration, customSkullFreezeSec)
+        : null,
+    [clip.endingEffect, clipDuration, customSkullFreezeSec]
+  );
+  const musicHitClipSec =
+    clip.endingEffect === 'skull' && skullTiming?.active
+      ? skullTiming.revealStartSec
+      : undefined;
+
   const profanityRanges = useMemo(
     () =>
       clip.censorProfanity
@@ -485,19 +754,125 @@ export function ClipPlayer({
     [clip.censorProfanity, clip.captions, clip.startTime, clip.endTime]
   );
 
-  const playCensorBleep = (durationSec: number) => {
-    if (isMuted) return;
+  const getOrCreateAudioContext = (): AudioContext | null => {
     try {
       const AudioCtx =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      if (!bleepAudioCtxRef.current) {
-        bleepAudioCtxRef.current = new AudioCtx();
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sharedAudioCtxRef.current || sharedAudioCtxRef.current.state === 'closed') {
+        sharedAudioCtxRef.current = new AudioCtx();
       }
-      const ctx = bleepAudioCtxRef.current;
+      return sharedAudioCtxRef.current;
+    } catch {
+      return null;
+    }
+  };
+
+  const unlockAudioContext = (): AudioContext | null => {
+    const ctx = getOrCreateAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => undefined);
+    }
+    return ctx;
+  };
+
+  const stopActiveSfxNodes = () => {
+    const nodes = activeSfxNodesRef.current;
+    activeSfxNodesRef.current = [];
+    for (const src of nodes) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+    }
+  };
+
+  // Preload & decode all assigned SFX buffers into Web Audio so cues fire with zero fetch latency
+  useEffect(() => {
+    if (!clip.sfxEnabled || !Array.isArray(clip.sfxCues) || clip.sfxCues.length === 0) return;
+    let cancelled = false;
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+
+    const uniqueUrls = Array.from(
+      new Set(
+        clip.sfxCues
+          .map((c) => SFX_BY_ID[c.sfxId]?.url)
+          .filter((u): u is string => Boolean(u))
+      )
+    );
+
+    for (const url of uniqueUrls) {
+      if (sfxBufferCacheRef.current.has(url) || sfxFetchingRef.current.has(url)) continue;
+      sfxFetchingRef.current.add(url);
+      void (async () => {
+        try {
+          const res = await fetch(apiUrl(url));
+          if (!res.ok || cancelled) return;
+          const raw = await res.arrayBuffer();
+          if (cancelled) return;
+          const decoded = await ctx.decodeAudioData(raw.slice(0));
+          if (!cancelled) {
+            sfxBufferCacheRef.current.set(url, decoded);
+          }
+        } catch {
+          // Fallback to HTMLAudioElement on play
+        } finally {
+          sfxFetchingRef.current.delete(url);
+        }
+      })();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clip.id, clip.sfxEnabled, clip.sfxCues]);
+
+  const playSfxCue = (sfxId: SfxId, cueVolume = 0.9) => {
+    if (isMuted) return;
+    const asset = SFX_BY_ID[sfxId];
+    if (!asset) return;
+    const masterSfxVol = Math.max(0, Math.min(1.5, Number(clip.sfxVolume ?? 1)));
+    const targetVol = Math.max(0, Math.min(1.8, cueVolume * masterSfxVol));
+    if (targetVol <= 0.005) return;
+
+    const ctx = getOrCreateAudioContext();
+    const cachedBuf = sfxBufferCacheRef.current.get(asset.url);
+    if (ctx && cachedBuf) {
       if (ctx.state === 'suspended') {
         ctx.resume().catch(() => undefined);
       }
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = cachedBuf;
+        const gain = ctx.createGain();
+        gain.gain.value = targetVol;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        activeSfxNodesRef.current.push(src);
+        src.onended = () => {
+          activeSfxNodesRef.current = activeSfxNodesRef.current.filter((n) => n !== src);
+        };
+        src.start(0);
+        return;
+      } catch {
+        // Fallback to HTMLAudioElement below
+      }
+    }
+
+    const audio = new Audio(apiUrl(asset.url));
+    audio.volume = Math.max(0, Math.min(1, targetVol));
+    audio.play().catch(() => undefined);
+  };
+
+  const playCensorBleep = (durationSec: number) => {
+    if (isMuted) return;
+    try {
+      const ctx = unlockAudioContext();
+      if (!ctx) return;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
@@ -517,22 +892,72 @@ export function ClipPlayer({
     }
   };
 
-  const syncBackgroundMusicToVideoTime = (videoTime: number, shouldPlay: boolean) => {
+  const ensureMusicGainPipeline = (ma: HTMLAudioElement): GainNode | null => {
+    try {
+      if (musicSourceElRef.current === ma && musicGainNodeRef.current) {
+        if (sharedAudioCtxRef.current?.state === 'suspended') {
+          sharedAudioCtxRef.current.resume().catch(() => undefined);
+        }
+        return musicGainNodeRef.current;
+      }
+      const ctx = unlockAudioContext();
+      if (!ctx) return null;
+      const src = ctx.createMediaElementSource(ma);
+      const gain = ctx.createGain();
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -2;
+      limiter.knee.value = 4;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.08;
+      src.connect(gain);
+      gain.connect(limiter);
+      limiter.connect(ctx.destination);
+      musicSourceElRef.current = ma;
+      musicGainNodeRef.current = gain;
+      return gain;
+    } catch {
+      return null;
+    }
+  };
+
+  const syncBackgroundMusicToVideoTime = (
+    videoTime: number,
+    shouldPlay: boolean,
+    forceTightSync = false
+  ) => {
     const ma = musicAudioRef.current;
     if (!ma || !musicTrackUrl) {
       if (ma && !ma.paused) ma.pause();
       return;
     }
+    const vid = videoRef.current;
+    const videoWaiting = Boolean(shouldPlay && vid && !vid.paused && vid.readyState < 3);
+    if (videoWaiting) {
+      if (!ma.paused) ma.pause();
+      return;
+    }
+
     const rel = Math.max(0, videoTime - clip.startTime);
     const targetSec = getBackgroundMusicTimeAtClipRel(
       rel,
       clipDuration,
       musicStartBound,
-      musicEndBound
+      musicEndBound,
+      musicHitClipSec
     );
-    if (Math.abs(ma.currentTime - targetSec) > 0.24) {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const driftThreshold = forceTightSync ? 0.12 : 0.38;
+    const seekCooldownOk = forceTightSync || nowMs - lastMusicSeekAtRef.current >= 650;
+    if (
+      ma.readyState >= 1 &&
+      !ma.seeking &&
+      seekCooldownOk &&
+      Math.abs(ma.currentTime - targetSec) > driftThreshold
+    ) {
       try {
         ma.currentTime = targetSec;
+        lastMusicSeekAtRef.current = nowMs;
       } catch {
         // Ignore seek before metadata loaded
       }
@@ -546,8 +971,20 @@ export function ClipPlayer({
       phonkDropBoost,
       customSkullFreezeSec
     );
+    const targetGain = Math.max(0, musicMasterVol * dropMult * tailFade);
     ma.muted = isMuted;
-    ma.volume = Math.max(0, Math.min(1, musicMasterVol * dropMult * tailFade));
+
+    const gainNode = shouldPlay ? ensureMusicGainPipeline(ma) : musicGainNodeRef.current;
+    if (gainNode && sharedAudioCtxRef.current?.state === 'running') {
+      ma.volume = 1;
+      gainNode.gain.value = isMuted ? 0 : Math.min(2.4, targetGain);
+    } else {
+      if (gainNode) {
+        gainNode.gain.value = isMuted ? 0 : Math.min(2.4, targetGain);
+      }
+      ma.volume = Math.max(0, Math.min(1, targetGain));
+    }
+
     ma.playbackRate = playbackRate;
     if (shouldPlay) {
       if (ma.paused) ma.play().catch(() => undefined);
@@ -564,44 +1001,63 @@ export function ClipPlayer({
       return;
     }
     ma.muted = isMuted;
-    ma.volume = musicMasterVol;
     ma.playbackRate = playbackRate;
     if (isPlaying) {
-      syncBackgroundMusicToVideoTime(videoRef.current?.currentTime ?? liveTime, true);
+      syncBackgroundMusicToVideoTime(videoRef.current?.currentTime ?? liveTime, true, true);
     } else {
       ma.pause();
     }
-  }, [musicTrackUrl, isMuted, musicMasterVol, playbackRate, isPlaying, clip.id]);
+  }, [musicTrackUrl, isMuted, musicMasterVol, playbackRate, isPlaying, clip.id, musicHitClipSec]);
 
   // Smooth RAF loop locked directly to HTMLVideoElement audio clock (60fps)
   useEffect(() => {
     let rafId = 0;
+    let stopped = false;
+
     const tick = (now: number) => {
+      if (stopped) return;
       const vid = videoRef.current;
-      if (vid && !vid.paused) {
+      if (!vid) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      const waiting = !vid.paused && vid.readyState < 3;
+      if (waiting !== isBufferingRef.current) {
+        isBufferingRef.current = waiting;
+        setIsBuffering(waiting);
+      }
+
+      if (!vid.paused) {
         const t = vid.currentTime;
         if (t >= clip.endTime) {
           if (loopClip) {
             vid.currentTime = clip.startTime;
-            if (bgVideoRef.current) bgVideoRef.current.currentTime = clip.startTime;
             if (bottomVideoRef.current) bottomVideoRef.current.currentTime = computeBottomTargetTime(clip.startTime);
+            prevPlayheadTimeRef.current = clip.startTime - 0.04;
             triggeredSfxRef.current.clear();
             triggeredBleepRef.current.clear();
-            syncBackgroundMusicToVideoTime(clip.startTime, true);
+            stopActiveSfxNodes();
+            syncBackgroundMusicToVideoTime(clip.startTime, true, true);
             setLiveTime(clip.startTime);
             onTimeUpdate(clip.startTime);
             lastParentSyncRef.current = now;
+            mirrorDrawFnRef.current();
           } else {
             vid.pause();
-            if (bgVideoRef.current) bgVideoRef.current.pause();
             if (bottomVideoRef.current) bottomVideoRef.current.pause();
             if (musicAudioRef.current) musicAudioRef.current.pause();
+            stopActiveSfxNodes();
             triggeredSfxRef.current.clear();
             triggeredBleepRef.current.clear();
+            isBufferingRef.current = false;
+            setIsBuffering(false);
             setIsPlaying(false);
             setLiveTime(clip.endTime);
             onTimeUpdate(clip.endTime);
             lastParentSyncRef.current = now;
+            mirrorDrawFnRef.current();
+            return;
           }
         } else {
           syncBackgroundMusicToVideoTime(t, true);
@@ -620,28 +1076,22 @@ export function ClipPlayer({
             vid.muted = isMuted;
           }
           if (!isMuted && clip.sfxEnabled && Array.isArray(clip.sfxCues) && clip.sfxCues.length > 0) {
+            const prevT = prevPlayheadTimeRef.current;
             for (const cue of clip.sfxCues) {
               if (triggeredSfxRef.current.has(cue.id)) continue;
-              if (t >= cue.time - 0.03 && t <= cue.time + 0.25) {
+              if (prevT <= cue.time + 0.05 && t >= cue.time - 0.03 && t - cue.time <= 0.75) {
                 triggeredSfxRef.current.add(cue.id);
-                const asset = SFX_BY_ID[cue.sfxId];
-                if (asset) {
-                  const audio = new Audio(asset.url);
-                  const masterSfxVol = Math.max(0, Math.min(1.5, Number(clip.sfxVolume ?? 1)));
-                  audio.volume = Math.max(0, Math.min(1, (cue.volume ?? 0.9) * masterSfxVol));
-                  audio.play().catch(() => undefined);
-                }
+                playSfxCue(cue.sfxId, cue.volume ?? 0.9);
               }
             }
           }
+          prevPlayheadTimeRef.current = t;
           setLiveTime(t);
           if (now - lastParentSyncRef.current >= 90) {
             onTimeUpdate(t);
             lastParentSyncRef.current = now;
           }
-        }
-        if (bgVideoRef.current && Math.abs(bgVideoRef.current.currentTime - vid.currentTime) > 0.12) {
-          bgVideoRef.current.currentTime = vid.currentTime;
+          mirrorDrawFnRef.current();
         }
         if (bottomVideoRef.current) {
           const targetBottom = computeBottomTargetTime(vid.currentTime);
@@ -649,13 +1099,18 @@ export function ClipPlayer({
             bottomVideoRef.current.currentTime = targetBottom;
           }
         }
-        rafId = requestAnimationFrame(tick);
       }
+
+      rafId = requestAnimationFrame(tick);
     };
+
     if (isPlaying) {
       rafId = requestAnimationFrame(tick);
     }
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(rafId);
+    };
   }, [
     isPlaying,
     isMuted,
@@ -668,6 +1123,7 @@ export function ClipPlayer({
     clip.endingEffect,
     phonkDropBoost,
     customSkullFreezeSec,
+    musicHitClipSec,
     profanityRanges,
     musicTrackUrl,
     musicMasterVol,
@@ -681,41 +1137,67 @@ export function ClipPlayer({
   const togglePlay = async () => {
     const vid = videoRef.current;
     if (!vid) return;
+    unlockAudioContext();
     if (vid.paused) {
       if (vid.currentTime < clip.startTime || vid.currentTime >= clip.endTime - 0.05) {
         vid.currentTime = clip.startTime;
         setLiveTime(clip.startTime);
       }
+      prevPlayheadTimeRef.current = vid.currentTime - 0.04;
       triggeredSfxRef.current.clear();
       triggeredBleepRef.current.clear();
-      if (bgVideoRef.current) {
-        bgVideoRef.current.currentTime = vid.currentTime;
-        bgVideoRef.current.play().catch(() => undefined);
-      }
+      const playPromise = vid.play();
       if (bottomVideoRef.current) {
         bottomVideoRef.current.currentTime = computeBottomTargetTime(vid.currentTime);
         bottomVideoRef.current.play().catch(() => undefined);
       }
-      syncBackgroundMusicToVideoTime(vid.currentTime, true);
-      await vid.play().catch(() => undefined);
+      syncBackgroundMusicToVideoTime(vid.currentTime, true, true);
       setIsPlaying(true);
+      try {
+        await playPromise;
+        if (vid.readyState >= 2) {
+          setVideoReady(true);
+          setLoadingDetail(null);
+        }
+        if (vid.readyState >= 3) {
+          isBufferingRef.current = false;
+          setIsBuffering(false);
+        }
+        setIsPlaying(!vid.paused);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'NotAllowedError' && !vid.muted) {
+          vid.muted = true;
+          setIsMuted(true);
+          await vid.play().catch(() => undefined);
+        }
+        if (vid.paused) {
+          if (bottomVideoRef.current) bottomVideoRef.current.pause();
+          if (musicAudioRef.current) musicAudioRef.current.pause();
+          stopActiveSfxNodes();
+          isBufferingRef.current = false;
+          setIsBuffering(false);
+        }
+        setIsPlaying(!vid.paused);
+      }
     } else {
       vid.pause();
-      if (bgVideoRef.current) bgVideoRef.current.pause();
       if (bottomVideoRef.current) bottomVideoRef.current.pause();
       if (musicAudioRef.current) musicAudioRef.current.pause();
+      stopActiveSfxNodes();
       triggeredSfxRef.current.clear();
       triggeredBleepRef.current.clear();
+      isBufferingRef.current = false;
+      setIsBuffering(false);
       setIsPlaying(false);
       setLiveTime(vid.currentTime);
       onTimeUpdate(vid.currentTime);
+      mirrorDrawFnRef.current();
     }
   };
 
-  // Sync playback rate on main, blurred background, split bottom video, and music
+  // Sync playback rate on main, split bottom video, and music
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = playbackRate;
-    if (bgVideoRef.current) bgVideoRef.current.playbackRate = playbackRate;
     if (bottomVideoRef.current) bottomVideoRef.current.playbackRate = playbackRate;
     if (musicAudioRef.current) musicAudioRef.current.playbackRate = playbackRate;
   }, [playbackRate, clip.id, clip.cropMode, secondaryProject?.id]);
@@ -724,9 +1206,12 @@ export function ClipPlayer({
   useEffect(() => {
     if (!isRegeneratingAi) return;
     if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
-    if (bgVideoRef.current && !bgVideoRef.current.paused) bgVideoRef.current.pause();
     if (bottomVideoRef.current && !bottomVideoRef.current.paused) bottomVideoRef.current.pause();
+    if (musicAudioRef.current && !musicAudioRef.current.paused) musicAudioRef.current.pause();
+    stopActiveSfxNodes();
     triggeredSfxRef.current.clear();
+    isBufferingRef.current = false;
+    setIsBuffering(false);
     setIsPlaying(false);
   }, [isRegeneratingAi]);
 
@@ -768,21 +1253,22 @@ export function ClipPlayer({
   }, [liveTime, clip.startTime, clip.endTime, isPlaying]);
 
   const seekTo = (t: number) => {
+    unlockAudioContext();
     const vid = videoRef.current;
     const clamped = Math.max(0, Math.min(project.duration, t));
     if (vid) {
       vid.currentTime = clamped;
     }
-    if (bgVideoRef.current) {
-      bgVideoRef.current.currentTime = clamped;
-    }
     if (bottomVideoRef.current) {
       bottomVideoRef.current.currentTime = computeBottomTargetTime(clamped);
     }
+    prevPlayheadTimeRef.current = clamped - 0.04;
+    stopActiveSfxNodes();
     triggeredSfxRef.current.clear();
-    syncBackgroundMusicToVideoTime(clamped, isPlaying);
+    syncBackgroundMusicToVideoTime(clamped, isPlaying, true);
     setLiveTime(clamped);
     onTimeUpdate(clamped);
+    mirrorDrawFnRef.current();
   };
 
   const autoEditFrame = useMemo(() => evaluateAutoEditFrame(clip, liveTime), [clip, liveTime]);
@@ -857,19 +1343,46 @@ export function ClipPlayer({
   const splitRatio = Math.max(0.25, Math.min(0.75, autoEditFrame.activeSplitRatio));
   const stageAR = clip.aspectRatio === '9:16' ? 9 / 16 : clip.aspectRatio === '1:1' ? 1 : 16 / 9;
 
-  const captionPosStyle: React.CSSProperties | undefined =
-    effectiveCropMode === 'split' && clip.captionPosition === 'middle'
-      ? { top: `${Math.round(splitRatio * 100)}%`, transform: 'translateY(-50%)' }
-      : undefined;
-
-  const captionPosClass =
+  const defaultCapY =
     clip.captionPosition === 'top'
-      ? 'top-[12%]'
+      ? 15
       : clip.captionPosition === 'middle'
       ? effectiveCropMode === 'split'
-        ? ''
-        : 'top-1/2 -translate-y-1/2'
-      : 'bottom-[12%]';
+        ? Math.round(splitRatio * 100)
+        : 50
+      : 85;
+  const hasCustomCapX =
+    typeof clip.captionX === 'number' && Number.isFinite(clip.captionX);
+  const hasCustomCapY =
+    typeof clip.captionY === 'number' && Number.isFinite(clip.captionY);
+  const hasCustomCapPos = Boolean(capDragPos) || hasCustomCapX || hasCustomCapY;
+  const effectiveCapX =
+    capDragPos?.x ??
+    (hasCustomCapX ? Math.max(5, Math.min(95, clip.captionX!)) : 50);
+  const effectiveCapY =
+    capDragPos?.y ??
+    (hasCustomCapY ? Math.max(5, Math.min(95, clip.captionY!)) : defaultCapY);
+
+  const captionPosStyle: React.CSSProperties | undefined = hasCustomCapPos
+    ? {
+        left: `${effectiveCapX}%`,
+        top: `${effectiveCapY}%`,
+        width: '100%',
+        transform: 'translate(-50%, -50%)',
+      }
+    : effectiveCropMode === 'split' && clip.captionPosition === 'middle'
+    ? { top: `${Math.round(splitRatio * 100)}%`, transform: 'translateY(-50%)' }
+    : undefined;
+
+  const captionPosClass = hasCustomCapPos
+    ? ''
+    : clip.captionPosition === 'top'
+    ? 'inset-x-0 px-3 top-[12%]'
+    : clip.captionPosition === 'middle'
+    ? effectiveCropMode === 'split'
+      ? 'inset-x-0 px-3'
+      : 'inset-x-0 px-3 top-1/2 -translate-y-1/2'
+    : 'inset-x-0 px-3 bottom-[12%]';
 
   const captionSizeClass =
     clip.captionSize === 'sm'
@@ -1613,7 +2126,7 @@ export function ClipPlayer({
       return (
         <div
           key={`${beat.id}_w${activeWordIdx}_${anim}`}
-          className={`inline-block max-w-[88%] text-center leading-tight ${captionSizeClass} ${containerStyle} ${wordEntrance}`}
+          className={`inline-block max-w-full text-center leading-tight ${captionSizeClass} ${containerStyle} ${wordEntrance}`}
         >
           <span className={wordInnerClass} style={highlightInlineStyle}>
             {wordContent}
@@ -1647,7 +2160,7 @@ export function ClipPlayer({
     return (
       <div
         key={`${beat.id}_${anim}`}
-        className={`inline-block max-w-[88%] text-center leading-snug ${captionSizeClass} ${containerStyle} ${entranceClass}`}
+        className={`inline-block max-w-full text-center leading-snug ${captionSizeClass} ${containerStyle} ${entranceClass}`}
       >
         {words.map((word, i) => {
           const cleanWord = word.replace(/[^a-z0-9']/gi, '').toLowerCase();
@@ -1849,110 +2362,55 @@ export function ClipPlayer({
     );
   }, [clip.sfxEnabled, clip.sfxCues, liveTime]);
 
-  const skullVariant = clip.skullConfig?.variant || 'classic-phonk';
-  const skullPosition = clip.skullConfig?.position || 'center';
-  const skullScale = Math.max(0.6, Math.min(1.6, Number(clip.skullConfig?.scale ?? 1.0)));
-
-  const endingFreezeDur = useMemo(
-    () =>
-      getEndingFreezeDurationSec(
-        clip.endingEffect,
-        clipDuration,
-        clip.skullConfig?.freezeDurationSec
-      ),
-    [clip.endingEffect, clipDuration, clip.skullConfig?.freezeDurationSec]
+  const resolvedSkullCfg = useMemo(
+    () => resolveSkullConfig(clip.skullConfig, effectiveCropMode, splitRatio),
+    [clip.skullConfig, effectiveCropMode, splitRatio]
   );
-  const endingFreezeStartRel = Math.max(0.2, clipDuration - endingFreezeDur);
+  const skullVariant = resolvedSkullCfg.variant;
+
+  const endingFreezeDur = useMemo(() => {
+    if (clip.endingEffect === 'skull') {
+      return skullTiming?.active ? skullTiming.totalDur : 0;
+    }
+    return getEndingFreezeDurationSec(
+      clip.endingEffect,
+      clipDuration,
+      clip.skullConfig?.freezeDurationSec
+    );
+  }, [clip.endingEffect, clipDuration, clip.skullConfig?.freezeDurationSec, skullTiming]);
+
+  const endingFreezeStartRel =
+    clip.endingEffect === 'skull' && skullTiming?.active
+      ? skullTiming.startSec
+      : Math.max(0.2, clipDuration - endingFreezeDur);
   const isEndingFxActive =
     endingFreezeDur > 0 && relCurrent >= endingFreezeStartRel;
-  const relInEnding = isEndingFxActive ? Math.max(0, relCurrent - endingFreezeStartRel) : 0;
   const isSkullEnding = clip.endingEffect === 'skull' && isEndingFxActive;
-  const skullEndingFadeOutAlpha =
-    isSkullEnding && endingFreezeDur > 0.9
-      ? Math.max(0, Math.min(0.84, ((relInEnding - Math.max(0.4, endingFreezeDur - 0.85)) / 0.85) * 0.84))
-      : 0;
-  const skullEntryFlashAlpha =
-    isSkullEnding && relInEnding <= (skullVariant === 'gta-police' ? 0.38 : 0.24)
-      ? (1 - relInEnding / (skullVariant === 'gta-police' ? 0.38 : 0.24)) * 0.86
-      : 0;
+  const skullFrame = useMemo(() => {
+    if (clip.endingEffect !== 'skull' || !skullTiming) {
+      return evaluateReferenceSkullEnding(
+        0,
+        getSkullEndingTiming(0),
+        resolvedSkullCfg,
+        stageSize.width,
+        stageSize.height
+      );
+    }
+    return evaluateReferenceSkullEnding(
+      relCurrent,
+      skullTiming,
+      resolvedSkullCfg,
+      stageSize.width,
+      stageSize.height
+    );
+  }, [clip.endingEffect, skullTiming, relCurrent, resolvedSkullCfg, stageSize.width, stageSize.height]);
+
+  const skullMetrics = useMemo(
+    () => computeSkullMetrics(stageSize.width, stageSize.height, resolvedSkullCfg),
+    [stageSize.width, stageSize.height, resolvedSkullCfg]
+  );
   const policeStrobePhaseIsBlue = Math.floor(relCurrent * 14) % 2 === 1;
   const baseVideoZoom = Math.max(0.5, Math.min(3.0, Number(clip.videoZoom ?? 1) || 1));
-
-  useEffect(() => {
-    if (!isSkullEnding) {
-      if (freezeCapturedClipRef.current !== null) {
-        freezeCapturedClipRef.current = null;
-        setHasFreezeSnapshot(false);
-      }
-      return;
-    }
-    const freezeKey = `${clip.id}_${endingFreezeStartRel.toFixed(2)}_${effectiveCropMode}`;
-    if (freezeCapturedClipRef.current === freezeKey) return;
-    const vid = videoRef.current;
-    const canvas = freezeCanvasRef.current;
-    if (!vid || !canvas || vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return;
-
-    const w = Math.max(160, Math.round(stageSize.width));
-    const h = Math.max(160, Math.round(stageSize.height));
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    try {
-      ctx.clearRect(0, 0, w, h);
-      if (effectiveCropMode === 'split') {
-        const topH = Math.round(h * splitRatio);
-        const botH = h - topH;
-        const drawCover = (
-          el: HTMLVideoElement,
-          dx: number,
-          dy: number,
-          dw: number,
-          dh: number,
-          focus: SplitRegionConfig
-        ) => {
-          const vw = el.videoWidth || 1280;
-          const vh = el.videoHeight || 720;
-          const srcAR = vw / vh;
-          const dstAR = dw / dh;
-          const z = Math.max(1, focus.zoom || 1);
-          const cropW = (srcAR > dstAR ? vh * dstAR : vw) / z;
-          const cropH = (srcAR > dstAR ? vh : vw / dstAR) / z;
-          const sx = Math.max(0, Math.min(vw - cropW, (focus.x ?? 0.5) * vw - cropW / 2));
-          const sy = Math.max(0, Math.min(vh - cropH, (focus.y ?? 0.5) * vh - cropH / 2));
-          ctx.drawImage(el, sx, sy, cropW, cropH, dx, dy, dw, dh);
-        };
-        drawCover(vid, 0, 0, w, topH, autoEditFrame.topCrop);
-        const botEl = bottomVideoRef.current && bottomVideoRef.current.readyState >= 2 ? bottomVideoRef.current : vid;
-        drawCover(botEl, 0, topH, w, botH, autoEditFrame.bottomCrop);
-      } else if (effectiveCropMode === 'fit') {
-        ctx.fillStyle = '#090D11';
-        ctx.fillRect(0, 0, w, h);
-        const vw = vid.videoWidth;
-        const vh = vid.videoHeight;
-        const scale = Math.min(w / vw, h / vh) * baseVideoZoom;
-        const dw = vw * scale;
-        const dh = vh * scale;
-        ctx.drawImage(vid, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      } else {
-        const vw = vid.videoWidth;
-        const vh = vid.videoHeight;
-        const srcAR = vw / vh;
-        const dstAR = w / h;
-        const z = Math.max(0.5, baseVideoZoom);
-        const cropW = (srcAR > dstAR ? vh * dstAR : vw) / z;
-        const cropH = (srcAR > dstAR ? vh : vw / dstAR) / z;
-        const sx = Math.max(0, Math.min(vw - cropW, autoEditFrame.stageFocusX * vw - cropW / 2));
-        const sy = Math.max(0, Math.min(vh - cropH, autoEditFrame.stageFocusY * vh - cropH / 2));
-        ctx.drawImage(vid, sx, sy, cropW, cropH, 0, 0, w, h);
-      }
-      freezeCapturedClipRef.current = freezeKey;
-      setHasFreezeSnapshot(true);
-    } catch {
-      // Cross-origin or empty frame fallback: video still pauses visually via filter
-    }
-  }, [isSkullEnding, clip.id, endingFreezeStartRel, effectiveCropMode, stageSize.width, stageSize.height, splitRatio, baseVideoZoom]);
 
   const sharpVal = Math.max(0, Math.min(100, Number(clip.sharpness ?? 0)));
 
@@ -2018,22 +2476,39 @@ export function ClipPlayer({
       .filter(Boolean)
       .join(' ') || 'none';
 
+  const skullStageGradeCss = useMemo(() => {
+    if (!isSkullEnding) return '';
+    const baseContrast =
+      skullVariant === 'manga-contrast'
+        ? 1.52
+        : skullVariant === 'crimson-rage'
+        ? 1.24
+        : skullVariant === 'gta-police'
+        ? 1.2
+        : 1.16;
+    const baseBright =
+      (skullVariant === 'manga-contrast'
+        ? 0.78
+        : skullVariant === 'crimson-rage'
+        ? 0.84
+        : 0.88) +
+      skullFrame.flashAlpha * 0.95;
+    const baseSat =
+      skullVariant === 'manga-contrast'
+        ? 0.08
+        : skullVariant === 'crimson-rage'
+        ? 0.65
+        : skullVariant === 'gta-police'
+        ? 0.58
+        : 0.82;
+    return `contrast(${baseContrast.toFixed(2)}) brightness(${baseBright.toFixed(2)}) saturate(${baseSat.toFixed(2)})`;
+  }, [isSkullEnding, skullVariant, skullFrame.flashAlpha]);
+
   const stageVideoFilter = isEndingFxActive
     ? isSkullEnding
-      ? skullVariant === 'manga-contrast'
-        ? 'saturate(0.05) contrast(1.65) brightness(0.72)'
-        : skullVariant === 'crimson-rage'
-        ? 'saturate(0.32) contrast(1.42) brightness(0.74)'
-        : skullVariant === 'gta-police'
-        ? 'saturate(0.24) contrast(1.38) brightness(0.76)'
-        : 'saturate(0.16) contrast(1.34) brightness(0.76)'
+      ? skullStageGradeCss
       : 'saturate(0.18) contrast(1.22) brightness(0.82)'
     : combinedNormalFilter;
-
-  const skullEntryZoom =
-    isSkullEnding && relInEnding < 0.28
-      ? 1 + 0.06 * (1 - relInEnding / 0.28)
-      : 1;
 
   const pulseScale =
     !autoEditFrame.unchangedHold &&
@@ -2044,7 +2519,7 @@ export function ClipPlayer({
       : 1;
   const fxStageScale = autoEditFrame.unchangedHold
     ? 1
-    : Number((pulseScale * autoEditFrame.stageZoom * skullEntryZoom).toFixed(4));
+    : Number((pulseScale * autoEditFrame.stageZoom).toFixed(4));
   const combinedStageScale =
     effectiveCropMode === 'fill' && baseVideoZoom >= 0.999
       ? Number((baseVideoZoom * fxStageScale).toFixed(4))
@@ -2088,7 +2563,17 @@ export function ClipPlayer({
   if (Math.abs(combinedStageScale - 1) > 0.002) {
     stageTransformParts.push(`scale(${combinedStageScale})`);
   }
-  const stageTransformOrigin = `${Math.round(autoEditFrame.stageFocusX * 100)}% ${Math.round(autoEditFrame.stageFocusY * 100)}%`;
+  const skullStageWrapFilter =
+    isSkullEnding && skullFrame.cssBlurPx > 0.15
+      ? `blur(${skullFrame.cssBlurPx.toFixed(2)}px)`
+      : undefined;
+  const skullStageWrapTransform =
+    isSkullEnding && skullFrame.verticalBlurStrength > 0.02
+      ? `scale(${(1 + skullFrame.verticalBlurStrength * 0.02).toFixed(4)}, ${skullFrame.verticalStretch.toFixed(4)})`
+      : undefined;
+  const stageTransformOrigin = isSkullEnding
+    ? '50% 50%'
+    : `${Math.round(autoEditFrame.stageFocusX * 100)}% ${Math.round(autoEditFrame.stageFocusY * 100)}%`;
   // Never trigger camera shake during white exposure flashes or in phonk-skull style unless impactShake is explicitly toggled on
   const shakeAllowed = clip.aiEditStyle !== 'phonk-skull' || Boolean(clip.impactShake);
   const stageShakeActive =
@@ -2097,15 +2582,96 @@ export function ClipPlayer({
     !isWhiteFlashNow &&
     (Boolean(clip.impactShake && activePulseIdx >= 0) || autoEditFrame.shakeActive);
 
+  const drawMirroredCanvases = () => {
+    const vid = videoRef.current;
+    if (!vid || vid.readyState < 2 || vid.videoWidth === 0 || vid.videoHeight === 0) return;
+
+    const bgCanvas = bgCanvasRef.current;
+    if (bgCanvas && effectiveCropMode === 'fit') {
+      const targetW = 160;
+      const targetH = Math.max(60, Math.round(160 / Math.max(0.25, stageAR)));
+      if (bgCanvas.width !== targetW || bgCanvas.height !== targetH) {
+        bgCanvas.width = targetW;
+        bgCanvas.height = targetH;
+      }
+      const ctx = bgCanvas.getContext('2d');
+      if (ctx) {
+        const srcAR = vid.videoWidth / vid.videoHeight;
+        let sx = 0;
+        let sy = 0;
+        let sw = vid.videoWidth;
+        let sh = vid.videoHeight;
+        if (srcAR > stageAR) {
+          sw = vid.videoHeight * stageAR;
+          sx = (vid.videoWidth - sw) / 2;
+        } else {
+          sh = vid.videoWidth / stageAR;
+          sy = (vid.videoHeight - sh) / 2;
+        }
+        try {
+          ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, targetW, targetH);
+        } catch {
+          // Ignore transient frame decode
+        }
+      }
+    }
+
+    const bottomCanvas = bottomCanvasRef.current;
+    if (bottomCanvas && effectiveCropMode === 'split' && !secondaryProject) {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const paneFrac = Math.max(0.2, 1 - splitRatio);
+      const targetW = Math.max(2, Math.round(stageSize.width * dpr));
+      const targetH = Math.max(2, Math.round(stageSize.height * paneFrac * dpr));
+      if (bottomCanvas.width !== targetW || bottomCanvas.height !== targetH) {
+        bottomCanvas.width = targetW;
+        bottomCanvas.height = targetH;
+      }
+      const ctx = bottomCanvas.getContext('2d');
+      if (ctx) {
+        const paneAR = stageAR / paneFrac;
+        const { cropX, cropY, cropW, cropH } = computeSplitCropRect(
+          vid.videoWidth,
+          vid.videoHeight,
+          paneAR,
+          autoEditFrame.bottomCrop
+        );
+        try {
+          ctx.drawImage(vid, cropX, cropY, cropW, cropH, 0, 0, targetW, targetH);
+        } catch {
+          // Ignore transient frame decode
+        }
+      }
+    }
+  };
+  mirrorDrawFnRef.current = drawMirroredCanvases;
+
+  // Keep mirrored canvases synced while paused, scrubbing, resizing, or switching split/fit modes
+  useEffect(() => {
+    drawMirroredCanvases();
+  }, [
+    liveTime,
+    videoReady,
+    effectiveCropMode,
+    splitRatio,
+    stageAR,
+    stageSize.width,
+    stageSize.height,
+    autoEditFrame.bottomCrop,
+    secondaryProject?.id,
+  ]);
+
   const handlePrimaryLoadedMetadata = () => {
     const vid = videoRef.current;
     if (!vid) return;
-    const initSeek = clip.startTime <= 0.01 && project.duration > 0.2 ? 0.02 : clip.startTime;
+    const pending = pendingRestoreSeekRef.current;
+    pendingRestoreSeekRef.current = null;
+    const initSeek = pending
+      ? Math.max(clip.startTime, Math.min(clip.endTime, pending.time))
+      : clip.startTime <= 0.01 && project.duration > 0.2
+      ? 0.02
+      : clip.startTime;
     if (Math.abs(vid.currentTime - initSeek) > 0.05) {
       vid.currentTime = initSeek;
-    }
-    if (bgVideoRef.current && Math.abs(bgVideoRef.current.currentTime - initSeek) > 0.08) {
-      bgVideoRef.current.currentTime = initSeek;
     }
     if (bottomVideoRef.current) {
       const bt = computeBottomTargetTime(initSeek);
@@ -2113,12 +2679,36 @@ export function ClipPlayer({
         bottomVideoRef.current.currentTime = bt;
       }
     }
-    setLiveTime(clip.startTime);
+    prevPlayheadTimeRef.current = initSeek - 0.04;
+    setLiveTime(pending ? initSeek : clip.startTime);
     setVideoError(null);
     if (vid.readyState >= 2) {
       setVideoReady(true);
+      setIsBuffering(false);
+      isBufferingRef.current = false;
+      setLoadingDetail(null);
+      drawMirroredCanvases();
+    }
+    if (pending?.resume) {
+      vid.play().catch(() => undefined);
     }
   };
+
+  const markPrimaryVideoReady = () => {
+    const vid = videoRef.current;
+    if (vid && vid.readyState >= 2) {
+      setVideoReady(true);
+      if (vid.readyState >= 3) {
+        isBufferingRef.current = false;
+        setIsBuffering(false);
+      }
+      setLoadingDetail(null);
+      setVideoError(null);
+      drawMirroredCanvases();
+    }
+  };
+
+  const hasSplitLayout = clip.cropMode === 'split' || effectiveCropMode === 'split';
 
   return (
     <div className="relative flex flex-col items-center justify-between h-full space-y-3">
@@ -2150,6 +2740,15 @@ export function ClipPlayer({
           onClick={togglePlay}
           className={`relative ${stageBoxClass} rounded-xl overflow-hidden bg-black border border-zinc-300 shadow-md cursor-pointer select-none group`}
         >
+          {/* Scene Content Wrapper (video + captions + graphics; receives Stage 2 vertical motion blur & stretch together) */}
+          <div
+            style={{
+              filter: skullStageWrapFilter,
+              transform: skullStageWrapTransform,
+              transformOrigin: '50% 50%',
+            }}
+            className="absolute inset-0 z-10"
+          >
           {/* Video Layer (Fill, Fit, or Top/Bottom Reaction Split) */}
           <div
             style={{
@@ -2157,137 +2756,27 @@ export function ClipPlayer({
               transform: stageTransformParts.length > 0 ? stageTransformParts.join(' ') : undefined,
               transformOrigin: stageTransformOrigin,
             }}
-            className={`absolute inset-0 transition-[filter] duration-150 ${
-              stageShakeActive ? 'animate-klip-impact-shake' : ''
-            }`}
+            className={`absolute inset-0 ${
+              isSkullEnding ? '' : 'transition-[filter] duration-150'
+            } ${stageShakeActive ? 'animate-klip-impact-shake' : ''}`}
           >
-            {clip.cropMode === 'split' || effectiveCropMode === 'split' ? (
-              <div className="relative w-full h-full flex flex-col">
-                {/* Top Pane (Facecam / Primary Speaker) */}
-                <div
-                  className="relative w-full overflow-hidden bg-black transition-[height] duration-150"
-                  style={{
-                    height:
-                      effectiveCropMode !== 'split'
-                        ? '100%'
-                        : `${Math.round(splitRatio * 100)}%`,
-                  }}
-                >
-                  <video
-                    ref={videoRef}
-                    src={videoSrc}
-                    muted={isMuted}
-                    playsInline
-                    preload="auto"
-                    onLoadedMetadata={handlePrimaryLoadedMetadata}
-                    onLoadedData={() => {
-                      setVideoReady(true);
-                      setVideoError(null);
-                    }}
-                    onCanPlay={() => {
-                      setVideoReady(true);
-                      setVideoError(null);
-                    }}
-                    onCanPlayThrough={() => {
-                      setVideoReady(true);
-                      setVideoError(null);
-                    }}
-                    onPlay={() => setIsPlaying(true)}
-                    onPause={() => setIsPlaying(false)}
-                    onPlaying={() => {
-                      setIsPlaying(true);
-                      setVideoReady(true);
-                      setVideoError(null);
-                    }}
-                    onSeeked={() => {
-                      if (videoRef.current && videoRef.current.readyState >= 2) {
-                        setVideoReady(true);
-                      }
-                    }}
-                    onError={handleVideoElementError}
-                    onTimeUpdate={() => {
-                      if (videoRef.current && videoRef.current.paused) {
-                        setLiveTime(videoRef.current.currentTime);
-                        onTimeUpdate(videoRef.current.currentTime);
-                      }
-                    }}
-                    onEnded={() => setIsPlaying(false)}
-                    style={
-                      effectiveCropMode === 'split'
-                        ? computeSplitVideoStyle(
-                            project.width,
-                            project.height,
-                            stageAR / splitRatio,
-                            autoEditFrame.topCrop
-                          )
-                        : fillZoomOutStyle
-                        ? fillZoomOutStyle
-                        : {
-                            width: '100%',
-                            height: '100%',
-                            objectFit: effectiveCropMode === 'fit' ? 'contain' : 'cover',
-                            objectPosition: `${Math.round(autoEditFrame.stageFocusX * 100)}% ${Math.round(autoEditFrame.stageFocusY * 100)}%`,
-                          }
-                    }
-                  />
-                </div>
-
-                {/* Bottom Pane (Gameplay / Main Action or 2nd Video) */}
-                <div
-                  className="relative w-full overflow-hidden bg-black transition-[height] duration-150"
-                  style={{
-                    height:
-                      effectiveCropMode !== 'split'
-                        ? '0%'
-                        : `${100 - Math.round(splitRatio * 100)}%`,
-                  }}
-                >
-                  <video
-                    ref={bottomVideoRef}
-                    src={secondaryProject ? mediaUrl(secondaryProject.sourceUrl) : videoSrc}
-                    muted
-                    playsInline
-                    preload="auto"
-                    aria-hidden="true"
-                    onLoadedMetadata={() => {
-                      if (bottomVideoRef.current) {
-                        bottomVideoRef.current.currentTime = computeBottomTargetTime(clip.startTime);
-                      }
-                    }}
-                    style={computeSplitVideoStyle(
-                      secondaryProject ? secondaryProject.width : project.width,
-                      secondaryProject ? secondaryProject.height : project.height,
-                      stageAR / Math.max(0.2, 1 - splitRatio),
-                      autoEditFrame.bottomCrop
-                    )}
-                  />
-                </div>
-
-                {/* Divider Line */}
-                {effectiveCropMode === 'split' && clip.splitDivider !== false && (
-                  <div
-                    aria-hidden="true"
-                    style={{ top: `${Math.round(splitRatio * 100)}%` }}
-                    className="absolute inset-x-0 h-[3px] -translate-y-1/2 bg-[#090D11]/95 pointer-events-none z-10"
-                  />
-                )}
-              </div>
-            ) : (
-              <>
+            <div className="relative w-full h-full flex flex-col">
+              {/* Top / Primary Video Pane (single HTTP stream + decoder across split/fill/fit) */}
+              <div
+                className={`relative w-full overflow-hidden bg-black ${
+                  hasSplitLayout ? 'transition-[height] duration-150' : ''
+                }`}
+                style={{
+                  height:
+                    effectiveCropMode === 'split'
+                      ? `${Math.round(splitRatio * 100)}%`
+                      : '100%',
+                }}
+              >
                 {effectiveCropMode === 'fit' && (
-                  <video
-                    ref={bgVideoRef}
-                    src={videoSrc}
-                    muted
-                    playsInline
-                    preload="metadata"
+                  <canvas
+                    ref={bgCanvasRef}
                     aria-hidden="true"
-                    onLoadedMetadata={() => {
-                      if (bgVideoRef.current) {
-                        bgVideoRef.current.currentTime =
-                          clip.startTime <= 0.01 && project.duration > 0.2 ? 0.02 : clip.startTime;
-                      }
-                    }}
                     className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-70 pointer-events-none"
                   />
                 )}
@@ -2301,38 +2790,99 @@ export function ClipPlayer({
                   onLoadedMetadata={handlePrimaryLoadedMetadata}
                   onLoadedData={() => {
                     setVideoReady(true);
+                    setIsBuffering(false);
+                    isBufferingRef.current = false;
+                    setLoadingDetail(null);
                     setVideoError(null);
+                    drawMirroredCanvases();
                   }}
                   onCanPlay={() => {
                     setVideoReady(true);
+                    setIsBuffering(false);
+                    isBufferingRef.current = false;
+                    setLoadingDetail(null);
                     setVideoError(null);
+                    drawMirroredCanvases();
                   }}
                   onCanPlayThrough={() => {
                     setVideoReady(true);
+                    setIsBuffering(false);
+                    isBufferingRef.current = false;
+                    setLoadingDetail(null);
                     setVideoError(null);
                   }}
+                  onWaiting={() => {
+                    if (videoRef.current && !videoRef.current.paused) {
+                      isBufferingRef.current = true;
+                      setIsBuffering(true);
+                    }
+                  }}
+                  onStalled={() => {
+                    if (isPlaying && (videoRef.current?.readyState ?? 0) < 3) {
+                      isBufferingRef.current = true;
+                      setIsBuffering(true);
+                    }
+                  }}
+                  onProgress={markPrimaryVideoReady}
                   onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
+                  onPause={() => {
+                    isBufferingRef.current = false;
+                    setIsBuffering(false);
+                    setIsPlaying(false);
+                  }}
                   onPlaying={() => {
                     setIsPlaying(true);
+                    isBufferingRef.current = false;
+                    setIsBuffering(false);
                     setVideoReady(true);
+                    setLoadingDetail(null);
                     setVideoError(null);
+                    drawMirroredCanvases();
                   }}
                   onSeeked={() => {
-                    if (videoRef.current && videoRef.current.readyState >= 2) {
-                      setVideoReady(true);
-                    }
+                    isBufferingRef.current = false;
+                    setIsBuffering(false);
+                    markPrimaryVideoReady();
                   }}
                   onError={handleVideoElementError}
                   onTimeUpdate={() => {
-                    if (videoRef.current && videoRef.current.paused) {
-                      setLiveTime(videoRef.current.currentTime);
-                      onTimeUpdate(videoRef.current.currentTime);
+                    const vid = videoRef.current;
+                    if (!vid) return;
+                    if (vid.readyState >= 2) {
+                      setVideoReady(true);
+                      setLoadingDetail(null);
                     }
+                    if (vid.readyState >= 3) {
+                      isBufferingRef.current = false;
+                      setIsBuffering(false);
+                    }
+                    if (vid.paused) {
+                      setLiveTime(vid.currentTime);
+                      onTimeUpdate(vid.currentTime);
+                    }
+                    drawMirroredCanvases();
                   }}
-                  onEnded={() => setIsPlaying(false)}
+                  onEnded={() => {
+                    isBufferingRef.current = false;
+                    setIsBuffering(false);
+                    setIsPlaying(false);
+                  }}
+                  className={
+                    effectiveCropMode === 'split' || fillZoomOutStyle
+                      ? undefined
+                      : `relative z-10 w-full h-full ${
+                          effectiveCropMode === 'fill' ? 'object-cover' : 'object-contain'
+                        }`
+                  }
                   style={
-                    fillZoomOutStyle
+                    effectiveCropMode === 'split'
+                      ? computeSplitVideoStyle(
+                          project.width,
+                          project.height,
+                          stageAR / splitRatio,
+                          autoEditFrame.topCrop
+                        )
+                      : fillZoomOutStyle
                       ? fillZoomOutStyle
                       : effectiveCropMode === 'fill'
                       ? {
@@ -2345,69 +2895,61 @@ export function ClipPlayer({
                         }
                       : undefined
                   }
-                  className={
-                    fillZoomOutStyle
-                      ? 'z-10'
-                      : `relative z-10 w-full h-full ${
-                          effectiveCropMode === 'fill' ? 'object-cover' : 'object-contain'
-                        }`
-                  }
                 />
-              </>
-            )}
+              </div>
 
-            {/* Freeze-frame visual snapshot canvas for Phonk Skull ending */}
-            <canvas
-              ref={freezeCanvasRef}
-              aria-hidden="true"
-              className={`absolute inset-0 z-14 w-full h-full pointer-events-none ${
-                isSkullEnding && hasFreezeSnapshot ? 'block' : 'hidden'
-              }`}
-            />
+              {/* Bottom Pane (Zero-latency canvas mirror for self-split; <video> only for secondary source project) */}
+              {hasSplitLayout && (
+                <div
+                  className="relative w-full overflow-hidden bg-black transition-[height] duration-150"
+                  style={{
+                    height:
+                      effectiveCropMode !== 'split'
+                        ? '0%'
+                        : `${100 - Math.round(splitRatio * 100)}%`,
+                  }}
+                >
+                  {secondaryProject ? (
+                    <video
+                      ref={bottomVideoRef}
+                      src={bottomVideoSrc}
+                      muted
+                      playsInline
+                      preload="auto"
+                      aria-hidden="true"
+                      onLoadedMetadata={() => {
+                        if (bottomVideoRef.current) {
+                          bottomVideoRef.current.currentTime = computeBottomTargetTime(clip.startTime);
+                        }
+                      }}
+                      style={computeSplitVideoStyle(
+                        secondaryProject.width,
+                        secondaryProject.height,
+                        stageAR / Math.max(0.2, 1 - splitRatio),
+                        autoEditFrame.bottomCrop
+                      )}
+                    />
+                  ) : (
+                    <canvas
+                      ref={bottomCanvasRef}
+                      aria-hidden="true"
+                      className="w-full h-full block pointer-events-none"
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* Divider Line */}
+              {effectiveCropMode === 'split' && clip.splitDivider !== false && (
+                <div
+                  aria-hidden="true"
+                  style={{ top: `${Math.round(splitRatio * 100)}%` }}
+                  className="absolute inset-x-0 h-[3px] -translate-y-1/2 bg-[#090D11]/95 pointer-events-none z-10"
+                />
+              )}
+            </div>
+
           </div>
-
-          {musicTrackUrl && (
-            <audio
-              ref={musicAudioRef}
-              src={musicTrackUrl}
-              preload="auto"
-              aria-hidden="true"
-            />
-          )}
-
-          {!videoReady && !videoError && (
-            <div className="absolute inset-0 z-12 flex flex-col items-center justify-center gap-2 bg-black/65 pointer-events-none">
-              <span className="w-7 h-7 rounded-full border-2 border-white/25 border-t-white animate-spin" />
-              <span className="text-[11px] font-medium text-zinc-200">Loading video preview...</span>
-            </div>
-          )}
-
-          {videoError && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2.5 bg-black/90 px-4 text-center"
-            >
-              <p className="text-xs font-semibold text-red-200">{videoError}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setVideoError(null);
-                  setVideoReady(false);
-                  recoveryStageRef.current = 'direct';
-                  recoveringRef.current = false;
-                  setPreviewFallbackUrl(null);
-                  setBlobFallbackUrl((prev) => {
-                    if (prev) URL.revokeObjectURL(prev);
-                    return null;
-                  });
-                  setVideoRetryNonce((n) => n + 1);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer"
-              >
-                Reload Preview
-              </button>
-            </div>
-          )}
 
           {/* Cue-Synced Green / Red / White / Police Strobe Flash Overlay */}
           {!autoEditFrame.unchangedHold && activeCueFlash && !isEndingFxActive && (
@@ -2494,7 +3036,7 @@ export function ClipPlayer({
             />
           )}
 
-          {/* Ending tint wash + vignette + center flare (when busted/wasted/tbc/skull active) */}
+          {/* Ending tint wash + vignette + flash + vertical motion blur streaks */}
           {isEndingFxActive && (
             <>
               <div
@@ -2504,21 +3046,21 @@ export function ClipPlayer({
                     ? skullVariant === 'crimson-rage'
                       ? {
                           background:
-                            'radial-gradient(circle at 50% 46%, rgba(239,68,68,0.14) 0%, rgba(55,6,10,0.62) 55%, rgba(8,0,2,0.92) 96%)',
+                            'radial-gradient(circle at 50% 46%, rgba(239,68,68,0.12) 0%, rgba(55,6,10,0.44) 55%, rgba(8,0,2,0.72) 96%)',
                         }
                       : skullVariant === 'gta-police'
                       ? {
                           background:
-                            'radial-gradient(circle at 30% 42%, rgba(239,68,68,0.16) 0%, rgba(10,12,24,0.62) 54%, rgba(2,4,12,0.92) 96%), radial-gradient(circle at 70% 48%, rgba(59,130,246,0.16) 0%, transparent 60%)',
+                            'radial-gradient(circle at 30% 42%, rgba(239,68,68,0.14) 0%, rgba(10,12,24,0.44) 54%, rgba(2,4,12,0.72) 96%), radial-gradient(circle at 70% 48%, rgba(59,130,246,0.14) 0%, transparent 60%)',
                         }
                       : skullVariant === 'manga-contrast'
                       ? {
                           background:
-                            'radial-gradient(circle at 50% 46%, rgba(255,255,255,0.08) 0%, rgba(4,4,6,0.68) 54%, rgba(0,0,0,0.95) 96%)',
+                            'radial-gradient(circle at 50% 46%, rgba(255,255,255,0.06) 0%, rgba(4,4,6,0.52) 54%, rgba(0,0,0,0.82) 96%)',
                         }
                       : {
                           background:
-                            'radial-gradient(circle at 50% 46%, rgba(255,255,255,0.06) 0%, rgba(10,12,16,0.52) 52%, rgba(0,0,0,0.88) 96%)',
+                            'radial-gradient(circle at 50% 46%, rgba(255,255,255,0.03) 0%, rgba(10,12,16,0.28) 56%, rgba(0,0,0,0.58) 96%)',
                         }
                     : clip.endingEffect === 'wasted'
                     ? {
@@ -2532,28 +3074,15 @@ export function ClipPlayer({
                 }
                 className="absolute inset-0 z-15 pointer-events-none"
               />
-              {isSkullEnding && skullEndingFadeOutAlpha > 0.01 && (
-                <div
-                  aria-hidden="true"
-                  style={{ opacity: skullEndingFadeOutAlpha }}
-                  className="absolute inset-0 z-16 bg-black pointer-events-none"
-                />
-              )}
-              {isSkullEnding && skullEntryFlashAlpha > 0.02 && (
+              {isSkullEnding && skullFrame.verticalBlurStrength > 0.03 && (
                 <div
                   aria-hidden="true"
                   style={{
-                    opacity: skullEntryFlashAlpha,
+                    opacity: skullFrame.verticalBlurStrength * 0.42,
                     background:
-                      skullVariant === 'gta-police'
-                        ? policeStrobePhaseIsBlue
-                          ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.92) 0%, rgba(37,99,235,0.55) 60%, transparent 100%)'
-                          : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.92) 0%, rgba(220,38,38,0.55) 60%, transparent 100%)'
-                        : skullVariant === 'crimson-rage'
-                        ? 'radial-gradient(circle at 50% 45%, rgba(248,113,113,0.94) 0%, rgba(220,38,38,0.56) 60%, transparent 100%)'
-                        : 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.95) 0%, rgba(255,244,210,0.62) 60%, transparent 100%)',
+                      'repeating-linear-gradient(90deg, rgba(255,255,255,0.12) 0px, rgba(255,255,255,0.02) 4px, transparent 12px, rgba(255,255,255,0.08) 18px)',
                   }}
-                  className="absolute inset-0 z-26 pointer-events-none mix-blend-screen"
+                  className="absolute inset-0 z-15 pointer-events-none mix-blend-screen"
                 />
               )}
             </>
@@ -2672,59 +3201,84 @@ export function ClipPlayer({
                 ? `translate3d(0, ${frame.textOffsetY.toFixed(2)}px, 0) scale(${frame.textScale.toFixed(4)})`
                 : undefined;
 
+            const stageW = stageSize.width || 290;
+            const xShiftPx = (stageW * ghb.xPct) / 100;
+            const textWipeClip =
+              ghb.animation === 'wipe-reveal' && frame.wipeFraction < 0.999
+                ? `inset(0 ${((1 - frame.wipeFraction) * 100).toFixed(2)}% 0 0)`
+                : undefined;
+            const textWrapTransform =
+              frame.bannerOffsetY !== 0
+                ? `translate3d(0, ${frame.bannerOffsetY.toFixed(2)}px, 0)`
+                : undefined;
+
             return (
-              <div
-                aria-hidden="true"
-                style={{
-                  left: `${metrics.bannerX}px`,
-                  top: `${metrics.bannerY}px`,
-                  width: `${metrics.bannerW}px`,
-                  height: `${metrics.bannerH}px`,
-                  backgroundColor: ghb.backgroundColor,
-                  paddingLeft: `${metrics.padX}px`,
-                  paddingRight: `${metrics.padX}px`,
-                  opacity: frame.bannerOpacity,
-                  transform: bannerTransform,
-                  transformOrigin: 'center center',
-                  clipPath: bannerClipPath,
-                }}
-                className={`absolute z-30 pointer-events-none select-none flex flex-col justify-center overflow-hidden ${justifyClass}`}
-              >
+              <React.Fragment>
                 <div
+                  aria-hidden="true"
                   style={{
-                    opacity: frame.textOpacity,
-                    transform: textTransform,
-                    transformOrigin: textOrigin,
-                    filter:
-                      frame.textBlurPx > 0.05
-                        ? `blur(${frame.textBlurPx.toFixed(2)}px)`
-                        : undefined,
+                    left: `${metrics.bannerX}px`,
+                    top: `${metrics.bannerY}px`,
+                    width: `${metrics.bannerW}px`,
+                    height: `${metrics.bannerH}px`,
+                    backgroundColor: ghb.backgroundColor,
+                    opacity: frame.bannerOpacity,
+                    transform: bannerTransform,
+                    transformOrigin: 'center center',
+                    clipPath: bannerClipPath,
                   }}
-                  className={`flex flex-col justify-center w-full ${justifyClass}`}
+                  className="absolute z-30 pointer-events-none select-none"
+                />
+                <div
+                  aria-hidden="true"
+                  style={{
+                    left: `${xShiftPx}px`,
+                    top: `${metrics.bannerY}px`,
+                    width: `${stageW}px`,
+                    height: `${metrics.bannerH}px`,
+                    paddingLeft: `${metrics.padX}px`,
+                    paddingRight: `${metrics.padX}px`,
+                    transform: textWrapTransform,
+                  }}
+                  className={`absolute z-30 pointer-events-none select-none flex flex-col justify-center overflow-visible ${justifyClass}`}
                 >
-                  {metrics.lines.map((line, li) => (
-                    <span
-                      key={li}
-                      style={{
-                        fontFamily: `"${ghb.fontFamily}", sans-serif`,
-                        fontWeight: fontWeightNum,
-                        fontSize: `${metrics.fontPx}px`,
-                        lineHeight: ghb.lineSpacing,
-                        letterSpacing: `${ghb.letterSpacing}em`,
-                        marginRight:
-                          ghb.textAlign === 'center' && metrics.letterSpacingPx > 0
-                            ? `-${metrics.letterSpacingPx}px`
-                            : undefined,
-                        color: ghb.textColor,
-                        fontSynthesis: 'none',
-                      }}
-                      className="block whitespace-nowrap"
-                    >
-                      {line}
-                    </span>
-                  ))}
+                  <div
+                    style={{
+                      opacity: frame.textOpacity,
+                      transform: textTransform,
+                      transformOrigin: textOrigin,
+                      clipPath: textWipeClip,
+                      filter:
+                        frame.textBlurPx > 0.05
+                          ? `blur(${frame.textBlurPx.toFixed(2)}px)`
+                          : undefined,
+                    }}
+                    className={`flex flex-col justify-center w-full shrink-0 ${justifyClass}`}
+                  >
+                    {metrics.lines.map((line, li) => (
+                      <span
+                        key={li}
+                        style={{
+                          fontFamily: `"${ghb.fontFamily}", sans-serif`,
+                          fontWeight: fontWeightNum,
+                          fontSize: `${metrics.fontPx}px`,
+                          lineHeight: ghb.lineSpacing,
+                          letterSpacing: `${ghb.letterSpacing}em`,
+                          marginRight:
+                            ghb.textAlign === 'center' && metrics.letterSpacingPx > 0
+                              ? `-${metrics.letterSpacingPx}px`
+                              : undefined,
+                          color: ghb.textColor,
+                          fontSynthesis: 'none',
+                        }}
+                        className="block whitespace-nowrap shrink-0"
+                      >
+                        {line}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              </React.Fragment>
             );
           })()}
 
@@ -2849,70 +3403,7 @@ export function ClipPlayer({
               );
             })()}
 
-          {/* Viral Ending Stamp + Emoji / Phonk Skull */}
-          {isEndingFxActive && clip.endingEffect === 'skull' && (() => {
-            const skullCenterTopPct =
-              skullPosition === 'split-line' && effectiveCropMode === 'split'
-                ? Math.round(splitRatio * 100)
-                : skullPosition === 'top'
-                ? 24
-                : skullPosition === 'bottom'
-                ? 76
-                : 50;
-            const mainW = Math.round(Math.min(180, Math.max(54, 112 * skullScale)));
-            const echoW = Math.round(mainW * 1.82);
-            const dropGlowColor =
-              skullVariant === 'crimson-rage'
-                ? 'rgba(239,68,68,0.65)'
-                : skullVariant === 'gta-police'
-                ? policeStrobePhaseIsBlue
-                  ? 'rgba(59,130,246,0.7)'
-                  : 'rgba(239,68,68,0.7)'
-                : 'rgba(255,255,255,0.48)';
-
-            return (
-              <div
-                className="absolute inset-0 z-25 pointer-events-none"
-                style={{ opacity: Math.max(0.22, 1 - skullEndingFadeOutAlpha * 0.85) }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: `${skullCenterTopPct}%`,
-                    transform: 'translate(-50%, -50%)',
-                  }}
-                  className="flex flex-col items-center justify-center"
-                >
-                  {/* Faint ghosted echo behind main skull matching viral phonk/meme edit */}
-                  <img
-                    src="/assets/ending-skull.png"
-                    alt=""
-                    aria-hidden="true"
-                    draggable={false}
-                    style={{ width: `${echoW}px`, maxWidth: '75vw' }}
-                    className="absolute aspect-square object-contain opacity-[0.2] blur-[1.2px] select-none"
-                  />
-                  {/* Main crisp Skull punchline */}
-                  <img
-                    src="/assets/ending-skull.png"
-                    alt="Skull ending"
-                    draggable={false}
-                    style={{
-                      width: `${mainW}px`,
-                      filter: `drop-shadow(0 0 18px ${dropGlowColor})`,
-                    }}
-                    className="relative aspect-square object-contain animate-klip-ending-stamp select-none"
-                  />
-                  {clip.endingEmoji && clip.endingEmoji.trim() && (
-                    <span className="mt-2 text-3xl sm:text-4xl animate-klip-bounce drop-shadow-lg">
-                      {clip.endingEmoji.trim()}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
+          {/* Skull Ending overlay rendered outside blurred scene wrapper below */}
 
           {isEndingFxActive &&
             clip.endingEffect &&
@@ -2964,22 +3455,51 @@ export function ClipPlayer({
                 ? Math.max(5, Math.min(90, clip.onScreenTextY))
                 : defaultOsY);
 
+            const osScale = Math.max(
+              0.5,
+              Math.min(2.5, Number(clip.onScreenTextSize ?? 1) || 1)
+            );
+            const osBoxW =
+              typeof clip.onScreenTextBoxWidth === 'number' &&
+              Number.isFinite(clip.onScreenTextBoxWidth) &&
+              clip.onScreenTextBoxWidth >= 1
+                ? Math.min(1000, Math.max(1, clip.onScreenTextBoxWidth))
+                : 0;
+            const osBoxH =
+              typeof clip.onScreenTextBoxHeight === 'number' &&
+              Number.isFinite(clip.onScreenTextBoxHeight) &&
+              clip.onScreenTextBoxHeight >= 1
+                ? Math.min(1000, Math.max(1, clip.onScreenTextBoxHeight))
+                : 0;
+
             const osStyle = normalizeAeStyle(clip.onScreenTextStyle || 'white-box');
             const isOsAeStyle = isAeGlowPreset(osStyle);
             const osAeGlowClass = getAeGlowClass(osStyle);
             const osFallbackGlow = isOsAeStyle || osStyle === 'white-box' || osStyle === 'lime-box' ? '' : 'ae-white-halo-text';
-            const osBoxClass =
+            const osBoxSurfaceClass =
               osStyle === 'white-box'
-                ? 'bg-white text-black px-3.5 py-1.5 rounded-lg shadow-xl border border-slate-200/80 font-display font-bold tracking-tight'
+                ? `bg-white rounded-lg shadow-xl border border-slate-200/80 ${osBoxW === 0 ? 'px-[0.875em]' : ''} ${osBoxH === 0 ? 'py-[0.375em]' : ''}`
                 : isOsAeStyle
-                ? `${osAeGlowClass} font-sans font-semibold tracking-tight px-2.5 py-1`
+                ? `${osBoxW === 0 ? 'px-[0.625em]' : ''} ${osBoxH === 0 ? 'py-[0.25em]' : ''}`
+                : osStyle === 'bold-white'
+                ? ''
+                : osStyle === 'lime-box'
+                ? `bg-lime-400 rounded-lg shadow-xl ${osBoxW === 0 ? 'px-[0.75em]' : ''} ${osBoxH === 0 ? 'py-[0.375em]' : ''}`
+                : osStyle === 'minimal'
+                ? `bg-slate-900/75 rounded-md border border-white/15 backdrop-blur-sm ${osBoxW === 0 ? 'px-[0.75em]' : ''} ${osBoxH === 0 ? 'py-[0.25em]' : ''}`
+                : `bg-[#090D11]/85 rounded-lg border border-white/15 shadow-xl ${osBoxW === 0 ? 'px-[0.875em]' : ''} ${osBoxH === 0 ? 'py-[0.375em]' : ''}`;
+            const osTextStyleClass =
+              osStyle === 'white-box'
+                ? 'text-black font-display font-bold tracking-tight'
+                : isOsAeStyle
+                ? `${osAeGlowClass} font-sans font-semibold tracking-tight`
                 : osStyle === 'bold-white'
                 ? 'text-white font-display font-bold tracking-tight [text-shadow:0_2px_10px_rgba(0,0,0,0.95),0_0_4px_rgba(0,0,0,1)]'
                 : osStyle === 'lime-box'
-                ? 'bg-lime-400 text-[#090D08] px-3 py-1.5 rounded-lg shadow-xl font-display font-bold tracking-tight'
+                ? 'text-[#090D08] font-display font-bold tracking-tight'
                 : osStyle === 'minimal'
-                ? 'bg-slate-900/75 text-slate-50 px-3 py-1 rounded-md border border-white/15 font-medium tracking-normal backdrop-blur-sm'
-                : 'bg-[#090D11]/85 text-white px-3.5 py-1.5 rounded-lg border border-white/15 shadow-xl font-display font-bold tracking-tight';
+                ? 'text-slate-50 font-medium tracking-normal'
+                : 'text-white font-display font-bold tracking-tight';
 
             const osAnim = normalizeAeAnim(clip.onScreenTextAnimation || 'none');
             const osAnimClass =
@@ -3043,7 +3563,7 @@ export function ClipPlayer({
                   left: `${osX}%`,
                   top: `${osY}%`,
                   transform: 'translate(-50%, -50%)',
-                  width: '90%',
+                  width: osBoxW > 0 ? 'auto' : '90%',
                 }}
                 onPointerDown={handleOsPointerDown}
                 onClick={(e) => {
@@ -3053,7 +3573,7 @@ export function ClipPlayer({
                   }
                 }}
                 title="Drag to adjust on-screen text position"
-                className={`absolute z-22 flex flex-col items-center gap-1.5 touch-none cursor-grab active:cursor-grabbing ${
+                className={`absolute z-22 flex flex-col items-center gap-1.5 overflow-visible touch-none cursor-grab active:cursor-grabbing ${
                   osDragPos ? 'ring-1 ring-white/80 rounded-lg py-0.5' : ''
                 }`}
               >
@@ -3135,12 +3655,41 @@ export function ClipPlayer({
                     ));
                   }
 
+                  const osFontPx = Number((16 * osScale).toFixed(2));
+                  const stageW = stageSize.width || 290;
+                  const stageH = stageSize.height || 515;
+                  const hasCustomOsBox = osBoxW > 0 || osBoxH > 0;
+                  const osItemStyle: React.CSSProperties = {
+                    fontSize: `${osFontPx}px`,
+                    ...(osBoxW > 0
+                      ? { width: `${((stageW * osBoxW) / 100).toFixed(1)}px` }
+                      : {}),
+                    ...(osBoxH > 0
+                      ? { height: `${((stageH * osBoxH) / 100).toFixed(1)}px` }
+                      : {}),
+                  };
+
                   return (
                     <div
                       key={`${item.id}_${osAnim}`}
-                      className={`inline-block max-w-full text-center text-sm sm:text-base leading-snug ${osAnimClass} ${osBoxClass}`}
+                      style={osItemStyle}
+                      className={`relative inline-flex flex-col items-center justify-center overflow-visible ${
+                        osBoxW === 0 ? 'max-w-full' : ''
+                      } ${osAnimClass} ${osBoxSurfaceClass}`}
                     >
-                      {displayText}
+                      <span
+                        style={
+                          hasCustomOsBox
+                            ? {
+                                width: 'max-content',
+                                maxWidth: `${Math.round(stageW * 0.88)}px`,
+                              }
+                            : undefined
+                        }
+                        className={`block shrink-0 text-center leading-snug break-words ${osTextStyleClass}`}
+                      >
+                        {displayText}
+                      </span>
                     </div>
                   );
                 })}
@@ -3159,15 +3708,221 @@ export function ClipPlayer({
                     }
                   : {}),
               }}
-              className={`absolute inset-x-0 z-20 px-3 flex justify-center pointer-events-none transition-transform duration-100 ${captionPosClass}`}
+              className={`absolute z-20 flex justify-center pointer-events-none ${capDragPos ? '' : 'transition-transform duration-100'} ${captionPosClass}`}
             >
-              {renderStyledCaption(activeCaption)}
+              <div
+                onPointerDown={(e) => {
+                  if (e.button !== 0 && e.pointerType === 'mouse') return;
+                  e.stopPropagation();
+                  const stageEl = stageBoxRef.current;
+                  if (!stageEl) return;
+                  const startClientX = e.clientX;
+                  const startClientY = e.clientY;
+                  capDidDragRef.current = false;
+                  let latestX = effectiveCapX;
+                  let latestY = effectiveCapY;
+
+                  const onMove = (ev: PointerEvent) => {
+                    const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
+                    if (dist > 3) capDidDragRef.current = true;
+                    const rect = stageEl.getBoundingClientRect();
+                    if (rect.width <= 0 || rect.height <= 0) return;
+                    latestX = Math.round(
+                      Math.max(5, Math.min(95, ((ev.clientX - rect.left) / rect.width) * 100))
+                    );
+                    latestY = Math.round(
+                      Math.max(5, Math.min(95, ((ev.clientY - rect.top) / rect.height) * 100))
+                    );
+                    setCapDragPos({ x: latestX, y: latestY });
+                  };
+
+                  const onUp = () => {
+                    window.removeEventListener('pointermove', onMove);
+                    window.removeEventListener('pointerup', onUp);
+                    window.removeEventListener('pointercancel', onUp);
+                    setCapDragPos(null);
+                    if (capDidDragRef.current) {
+                      onUpdateClip({
+                        captionX: latestX,
+                        captionY: latestY,
+                      });
+                    }
+                  };
+
+                  window.addEventListener('pointermove', onMove);
+                  window.addEventListener('pointerup', onUp);
+                  window.addEventListener('pointercancel', onUp);
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!capDidDragRef.current) {
+                    togglePlay();
+                  }
+                }}
+                title="Drag to adjust subtitle position"
+                className={`max-w-[88%] inline-flex justify-center pointer-events-auto touch-none cursor-grab active:cursor-grabbing ${
+                  capDragPos ? 'ring-1 ring-white/80 rounded-lg py-0.5 px-1' : ''
+                }`}
+              >
+                {renderStyledCaption(activeCaption)}
+              </div>
+            </div>
+          )}
+
+          </div>
+
+          {/* Stage 2 White / Variant Flash (covers entire video + captions + graphics composition) */}
+          {isSkullEnding && skullFrame.flashAlpha > 0.015 && (
+            <div
+              aria-hidden="true"
+              style={{
+                opacity: Math.min(1, skullFrame.flashAlpha * 0.94),
+                background:
+                  skullVariant === 'gta-police'
+                    ? policeStrobePhaseIsBlue
+                      ? 'radial-gradient(circle at 50% 45%, rgba(147,197,253,0.96) 0%, rgba(59,130,246,0.72) 60%, rgba(37,99,235,0.45) 100%)'
+                      : 'radial-gradient(circle at 50% 45%, rgba(254,202,202,0.96) 0%, rgba(239,68,68,0.72) 60%, rgba(220,38,38,0.45) 100%)'
+                    : skullVariant === 'crimson-rage'
+                    ? 'radial-gradient(circle at 50% 45%, rgba(254,226,226,0.98) 0%, rgba(248,113,113,0.74) 60%, rgba(220,38,38,0.42) 100%)'
+                    : 'radial-gradient(circle at 50% 48%, rgba(255,255,255,1) 0%, rgba(255,253,245,0.92) 55%, rgba(255,250,235,0.78) 100%)',
+              }}
+              className="absolute inset-0 z-26 pointer-events-none"
+            />
+          )}
+
+          {/* Stage 3 & 4: Custom / Reference Skull Overlay prominently above blurred split-screen, captions & flash */}
+          {isSkullEnding && skullFrame.skullVisible && (() => {
+            const skullImgSrc = resolvedSkullCfg.customImageDataUrl || '/assets/ending-skull.png';
+            const glowRgb = hexToRgbTuple(skullMetrics.glowColorHex);
+            const filterParts: string[] = [];
+            if (skullMetrics.shadowAlpha > 0.02) {
+              filterParts.push(
+                `drop-shadow(0px ${skullMetrics.shadowOffYPx.toFixed(1)}px ${skullMetrics.shadowBlurPx.toFixed(1)}px rgba(0,0,0,${skullMetrics.shadowAlpha.toFixed(2)}))`
+              );
+            }
+            if (skullMetrics.glowInnerAlpha > 0.02) {
+              filterParts.push(
+                `drop-shadow(0px 0px ${skullMetrics.glowInnerPx.toFixed(1)}px rgba(${glowRgb.r},${glowRgb.g},${glowRgb.b},${skullMetrics.glowInnerAlpha.toFixed(2)}))`
+              );
+            }
+            if (skullMetrics.glowOuterAlpha > 0.02) {
+              filterParts.push(
+                `drop-shadow(0px 0px ${skullMetrics.glowOuterPx.toFixed(1)}px rgba(${glowRgb.r},${glowRgb.g},${glowRgb.b},${skullMetrics.glowOuterAlpha.toFixed(2)}))`
+              );
+            }
+            if (skullFrame.skullBlurPx > 0.15) {
+              filterParts.push(`blur(${skullFrame.skullBlurPx.toFixed(2)}px)`);
+            }
+            const imgFilter = filterParts.length > 0 ? filterParts.join(' ') : undefined;
+            const rotPart =
+              Math.abs(resolvedSkullCfg.rotation) > 0.1
+                ? ` rotate(${resolvedSkullCfg.rotation.toFixed(1)}deg)`
+                : '';
+            const boxFrac = Math.min(0.92, Math.max(0.04, 0.26 * resolvedSkullCfg.scale));
+            const sizeStyle: React.CSSProperties =
+              stageSize.width <= stageSize.height
+                ? { width: `${(boxFrac * 100).toFixed(4)}%`, aspectRatio: '1 / 1' }
+                : { height: `${(boxFrac * 100).toFixed(4)}%`, aspectRatio: '1 / 1' };
+
+            return (
+              <div
+                className="absolute inset-0 z-[28] pointer-events-none"
+                style={{ opacity: skullFrame.skullOpacity }}
+              >
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: `${resolvedSkullCfg.xPct}%`,
+                    top: `${resolvedSkullCfg.yPct}%`,
+                    ...sizeStyle,
+                    transform: `translate(-50%, -50%) scale(${skullFrame.skullScale.toFixed(4)})${rotPart}`,
+                  }}
+                  className="flex items-center justify-center"
+                >
+                  <img
+                    src={skullImgSrc}
+                    alt="Skull ending"
+                    draggable={false}
+                    style={{ filter: imgFilter }}
+                    className="w-full h-full object-contain select-none"
+                  />
+                </div>
+              </div>
+            );
+          })()}
+
+          {musicTrackUrl && (
+            <audio
+              ref={musicAudioRef}
+              src={apiUrl(musicTrackUrl)}
+              preload="auto"
+              onLoadedMetadata={() =>
+                syncBackgroundMusicToVideoTime(
+                  videoRef.current?.currentTime ?? liveTime,
+                  isPlaying,
+                  true
+                )
+              }
+              onCanPlay={() => {
+                if (isPlaying) {
+                  syncBackgroundMusicToVideoTime(
+                    videoRef.current?.currentTime ?? liveTime,
+                    true,
+                    true
+                  );
+                }
+              }}
+              aria-hidden="true"
+            />
+          )}
+
+          {!videoReady && !videoError && (
+            <div className="absolute inset-0 z-[33] flex flex-col items-center justify-center gap-2 bg-black/65 pointer-events-none px-4 text-center">
+              <span className="w-7 h-7 rounded-full border-2 border-white/25 border-t-white animate-spin" />
+              <span className="text-[11px] font-medium text-zinc-200">
+                {loadingDetail || 'Loading video preview...'}
+              </span>
+            </div>
+          )}
+
+          {videoReady && isPlaying && isBuffering && !videoError && (
+            <div className="absolute inset-0 z-[33] flex items-center justify-center pointer-events-none">
+              <span className="w-8 h-8 rounded-full border-2 border-white/25 border-t-white animate-spin bg-black/45 p-1.5" />
+            </div>
+          )}
+
+          {videoError && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2.5 bg-black/90 px-4 text-center"
+            >
+              <p className="text-xs font-semibold text-red-200">{videoError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  loadGenerationRef.current += 1;
+                  setVideoError(null);
+                  setVideoReady(false);
+                  setLoadingDetail(null);
+                  recoveryStageRef.current = 'direct';
+                  recoveringRef.current = false;
+                  setPreviewFallbackUrl(null);
+                  setBlobFallbackUrl((prev) => {
+                    if (prev) URL.revokeObjectURL(prev);
+                    return null;
+                  });
+                  setVideoRetryNonce((n) => n + 1);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer"
+              >
+                Reload Preview
+              </button>
             </div>
           )}
 
           {/* TikTok / Reels / Shorts Safe Zone Guides (preview only) */}
           {showSafeZone && (
-            <div className="absolute inset-0 z-25 pointer-events-none">
+            <div className="absolute inset-0 z-[29] pointer-events-none">
               <div className="absolute inset-x-3 top-[10%] bottom-[22%] border border-dashed border-lime-400/50 rounded-md" />
               <div className="absolute right-2.5 bottom-[24%] w-7 h-28 border border-dashed border-sky-400/50 rounded" />
               <span className="absolute top-2 left-3 text-[10px] font-mono text-lime-300/80 bg-black/60 px-1.5 py-0.5 rounded">
@@ -3176,9 +3931,17 @@ export function ClipPlayer({
             </div>
           )}
 
-          {/* Subtle Play Icon Indicator on Pause */}
-          {!isPlaying && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity">
+          {/* Stage 5: Unified Final Fade to Black (fades entire composition including skull, video, captions & graphics) */}
+          {isSkullEnding && skullFrame.masterBlackoutAlpha > 0.005 && (
+            <div
+              aria-hidden="true"
+              style={{ opacity: skullFrame.masterBlackoutAlpha }}
+              className="absolute inset-0 z-[32] bg-black pointer-events-none"
+            />
+          )}
+
+          {!isPlaying && videoReady && !videoError && (
+            <div className="absolute inset-0 z-[34] flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity">
               <span className="w-12 h-12 rounded-full bg-black/75 border border-white/20 flex items-center justify-center text-white">
                 <Play className="w-5 h-5 ml-0.5" aria-hidden="true" />
               </span>
@@ -3221,7 +3984,10 @@ export function ClipPlayer({
             <button
               type="button"
               aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-              onClick={() => setIsMuted(!isMuted)}
+              onClick={() => {
+                unlockAudioContext();
+                setIsMuted(!isMuted);
+              }}
               className="p-2 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 rounded-lg bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-800 transition-colors cursor-pointer flex items-center justify-center"
             >
               {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
