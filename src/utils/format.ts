@@ -1,4 +1,5 @@
 import { CaptionBeat, ClipCandidate } from '../types';
+import { applyMaxWordsToCaptionBeats } from '../lib/captionPhrase';
 
 export function formatTimecode(seconds: number, showTenths = false): string {
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
@@ -56,7 +57,12 @@ export function buildSrtString(captions: CaptionBeat[], clipStart: number, clipE
 }
 
 export function downloadSrtFile(clip: ClipCandidate) {
-  const srt = buildSrtString(clip.captions, clip.startTime, clip.endTime);
+  const effectiveCaptions = applyMaxWordsToCaptionBeats(clip.captions, {
+    captionMode: clip.captionMode,
+    captionMaxWords: clip.captionMaxWords,
+    splitSingleWordBeats: true,
+  });
+  const srt = buildSrtString(effectiveCaptions, clip.startTime, clip.endTime);
   const blob = new Blob([srt || '1\n00:00:00,000 --> 00:00:02,000\nNo captions\n'], {
     type: 'text/plain;charset=utf-8',
   });

@@ -101,6 +101,7 @@ export interface GamingHookBannerConfig {
 export type TargetDuration = 'auto' | '7-17s' | 'short' | 'medium' | 'long';
 export type ExportQuality = '720p' | '1080p';
 export type AiRewriteTone = 'viral' | 'curiosity' | 'bold' | 'educational';
+export type AiRewritePlatform = 'all' | 'shorts' | 'reels' | 'tiktok';
 export type ColorGrade =
   | 'none'
   | 'speed-crisp'
@@ -209,6 +210,8 @@ export interface SplitRegionConfig {
 
 export interface AiRewriteOption {
   title: string;
+  caption?: string;
+  hashtags?: string[];
   hook: string;
   angle: string;
   onScreenBanner: string;
@@ -480,7 +483,9 @@ export interface ClipCandidate {
   captionAnimation?: CaptionAnimation;
   neonOutlineConfig?: NeonOutlineConfig;
   cinematicGlowConfig?: CinematicGlowConfig;
+  socialCaption?: string;
   captionMode?: CaptionMode;
+  captionMaxWords?: number; // maximum words per subtitle phrase (1 to 8, default 4)
   captionOffset?: number;
   captionPosition: CaptionPosition;
   captionX?: number; // 5 to 95 horizontal %, default 50
@@ -644,6 +649,7 @@ export interface ClipPresetSettings {
   neonOutlineConfig?: NeonOutlineConfig;
   cinematicGlowConfig?: CinematicGlowConfig;
   captionMode?: CaptionMode;
+  captionMaxWords?: number;
   captionOffset?: number;
   captionPosition: CaptionPosition;
   captionX?: number;

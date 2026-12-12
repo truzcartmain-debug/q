@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  Download,
   ImagePlus,
   Layers,
   Loader2,
@@ -38,6 +39,11 @@ import {
   resolveTurnWordTimings,
 } from '../lib/podcastStudio';
 import { nextCinematicGlowColorSeed } from '../lib/cinematicGlow';
+import {
+  buildBrandingPresetExportBundle,
+  downloadPresetJsonFile,
+  makePresetExportFilename,
+} from '../lib/presets';
 import { apiFetch } from '../lib/api';
 
 export type PodcastInspectorTab =
@@ -262,6 +268,9 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
     }
   };
 
+  const brandPresetFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [brandPresetNotice, setBrandPresetNotice] = useState<string | null>(null);
+
   const handleSaveBrandingPreset = async () => {
     const name = brandPresetName.trim();
     if (!name) return;
@@ -277,6 +286,31 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
       }
     } catch {
       onNotifyError('Failed to save branding preset.');
+    }
+  };
+
+  const handleUploadBrandingPresetFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const res = await apiFetch('/api/podcast/branding-presets/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: text, fallbackName: file.name }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not import branding preset.');
+      }
+      onRefreshBrandingPresets();
+      if (Array.isArray(data.importedPresets) && data.importedPresets[0]?.watermark) {
+        onUpdateShort({ watermark: { ...data.importedPresets[0].watermark } });
+      }
+      setBrandPresetNotice(
+        `Imported ${data.importedCount || 1} branding preset${(data.importedCount || 1) === 1 ? '' : 's'}!`
+      );
+      window.setTimeout(() => setBrandPresetNotice(null), 3500);
+    } catch (err) {
+      onNotifyError(err instanceof Error ? err.message : 'Failed to import branding preset.');
     }
   };
 
@@ -1924,7 +1958,59 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
 
             {/* Save & Apply Branding Presets */}
             <div className="pt-3 border-t border-zinc-200 space-y-2.5">
-              <p className="text-xs font-semibold text-zinc-950">Branding Presets</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-zinc-950">Branding Presets</p>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={brandPresetFileInputRef}
+                    type="file"
+                    accept=".json,.klipcut-preset.json,application/json"
+                    className="hidden"
+                    aria-label="Upload Podcast Branding Preset file"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        void handleUploadBrandingPresetFile(file);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => brandPresetFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    Upload
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const bundle = buildBrandingPresetExportBundle([
+                        {
+                          id: `pbrand_${Date.now().toString(36)}`,
+                          name: brandPresetName.trim() || short.watermark.podcastName || 'Podcast Branding',
+                          createdAt: new Date().toISOString(),
+                          watermark: short.watermark,
+                        },
+                      ]);
+                      downloadPresetJsonFile(
+                        bundle,
+                        makePresetExportFilename(
+                          brandPresetName.trim() || short.watermark.podcastName || 'podcast-branding'
+                        )
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    Export
+                  </button>
+                </div>
+              </div>
+              {brandPresetNotice && (
+                <p className="text-[11px] font-medium text-emerald-700">{brandPresetNotice}</p>
+              )}
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -1958,6 +2044,20 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       </button>
                       <button
                         type="button"
+                        aria-label={`Export branding preset ${bp.name}`}
+                        onClick={() => {
+                          downloadPresetJsonFile(
+                            buildBrandingPresetExportBundle([bp]),
+                            makePresetExportFilename(bp.name)
+                          );
+                        }}
+                        className="text-zinc-400 hover:text-zinc-900 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete branding preset ${bp.name}`}
                         onClick={async () => {
                           await apiFetch(`/api/podcast/branding-presets/${bp.id}`, {
                             method: 'DELETE',

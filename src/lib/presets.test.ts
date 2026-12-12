@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  KLIPCUT_PRESET_FILE_FORMAT,
+  buildPresetExportBundle,
+  makePresetExportFilename,
+  parseImportedPresets,
+  mergeImportedPresets,
+  sanitizeImportedPresetSettings,
+  buildBrandingPresetExportBundle,
+  parseImportedBrandingPresets,
+} from './presets';
+import type { SavedClipPreset } from '../types';
+
+const SAMPLE_PRESET: SavedClipPreset = {
+  id: 'preset_speed_viral_01',
+  name: 'Speed Facecam Setup',
+  createdAt: '2026-12-12T10:00:00.000Z',
+  settings: {
+    videoMode: 'streamer',
+    aspectRatio: '9:16',
+    cropMode: 'split',
+    focusX: 0.5,
+    focusY: 0.5,
+    videoZoom: 1,
+    splitSource: 'self',
+    splitRatio: 0.44,
+    splitDivider: true,
+    splitTopCrop: { x: 0.5, y: 0.25, zoom: 1.4 },
+    splitBottomCrop: { x: 0.5, y: 0.72, zoom: 1.0 },
+    colorGrade: 'viral-hdr',
+    sharpness: 35,
+    captionStyle: 'speed-viral',
+    captionAnimation: 'word-pop',
+    captionMode: 'phrase',
+    captionMaxWords: 3,
+    captionPosition: 'bottom',
+    captionX: 50,
+    captionY: 52,
+    captionSize: 'lg',
+    onScreenTextEnabled: true,
+    onScreenTextStyle: 'white-box',
+    watermark: {
+      enabled: true,
+      type: 'image',
+      imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      position: 'bottom-right',
+      x: 92,
+      y: 92,
+      opacity: 0.85,
+      scale: 1.2,
+    },
+    skullConfig: {
+      variant: 'classic-phonk',
+      customImageDataUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+      scale: 1.1,
+    },
+  },
+};
+
+test('buildPresetExportBundle round-trips cleanly through parseImportedPresets', () => {
+  const bundle = buildPresetExportBundle([SAMPLE_PRESET]);
+  assert.equal(bundle.format, KLIPCUT_PRESET_FILE_FORMAT);
+  assert.equal(bundle.version, 1);
+  assert.equal(bundle.presets.length, 1);
+
+  const json = JSON.stringify(bundle);
+  const imported = parseImportedPresets(json);
+  assert.equal(imported.error, undefined);
+  assert.equal(imported.presets.length, 1);
+  assert.equal(imported.presets[0].name, 'Speed Facecam Setup');
+  assert.equal(imported.presets[0].settings.cropMode, 'split');
+  assert.equal(imported.presets[0].settings.captionMaxWords, 3);
+  assert.equal(imported.presets[0].settings.splitTopCrop?.zoom, 1.4);
+  assert.ok(imported.presets[0].settings.watermark?.imageDataUrl?.startsWith('data:image/png;base64,'));
+  assert.ok(imported.presets[0].settings.skullConfig?.customImageDataUrl?.startsWith('data:image/webp;base64,'));
+});
+
+test('parseImportedPresets accepts raw single SavedClipPreset, array, and raw ClipPresetSettings', () => {
+  const fromSingle = parseImportedPresets(JSON.stringify(SAMPLE_PRESET));
+  assert.equal(fromSingle.presets.length, 1);
+  assert.equal(fromSingle.presets[0].id, SAMPLE_PRESET.id);
+
+  const fromArray = parseImportedPresets(JSON.stringify([SAMPLE_PRESET]));
+  assert.equal(fromArray.presets.length, 1);
+
+  const fromRawSettings = parseImportedPresets(
+    JSON.stringify({
+      aspectRatio: '16:9',
+      cropMode: 'fit',
+      captionStyle: 'hormozi',
+      captionPosition: 'middle',
+      captionSize: 'lg',
+      captionMaxWords: 12,
+    }),
+    'custom-raw.klipcut-preset.json'
+  );
+  assert.equal(fromRawSettings.presets.length, 1);
+  assert.equal(fromRawSettings.presets[0].name, 'custom-raw');
+  assert.equal(fromRawSettings.presets[0].settings.aspectRatio, '16:9');
+  assert.equal(fromRawSettings.presets[0].settings.captionMaxWords, 8);
+});
+
+test('parseImportedPresets rejects invalid JSON, empty text, and unrelated JSON objects', () => {
+  assert.ok(parseImportedPresets('').error);
+  assert.ok(parseImportedPresets('{not-valid-json').error);
+  const unrelated = parseImportedPresets(JSON.stringify({ hello: 'world', count: 42 }));
+  assert.equal(unrelated.presets.length, 0);
+  assert.ok(unrelated.error);
+});
+
+test('sanitizeImportedPresetSettings strips unsafe data URLs while keeping valid image data URLs', () => {
+  const sanitized = sanitizeImportedPresetSettings({
+    aspectRatio: '9:16',
+    cropMode: 'fill',
+    captionStyle: 'hormozi',
+    watermark: {
+      enabled: true,
+      type: 'image',
+      imageDataUrl: 'javascript:alert(1)',
+      position: 'top-left',
+      opacity: 0.7,
+      scale: 1,
+    },
+    skullConfig: {
+      customImageDataUrl: 'data:text/html;base64,PHNjcmlwdD4=',
+      scale: 1,
+    },
+  });
+  assert.ok(sanitized);
+  assert.equal(sanitized?.watermark?.imageDataUrl, undefined);
+  assert.equal(sanitized?.skullConfig?.customImageDataUrl, undefined);
+});
+
+test('mergeImportedPresets deduplicates by id and places newly imported presets first', () => {
+  const existing: SavedClipPreset[] = [
+    { ...SAMPLE_PRESET, id: 'preset_a', name: 'Old Name A' },
+    { ...SAMPLE_PRESET, id: 'preset_b', name: 'Preset B' },
+  ];
+  const imported: SavedClipPreset[] = [
+    { ...SAMPLE_PRESET, id: 'preset_a', name: 'Updated A' },
+    { ...SAMPLE_PRESET, id: 'preset_c', name: 'Preset C' },
+  ];
+  const merged = mergeImportedPresets(existing, imported);
+  assert.deepEqual(
+    merged.map((p) => `${p.id}:${p.name}`),
+    ['preset_a:Updated A', 'preset_c:Preset C', 'preset_b:Preset B']
+  );
+});
+
+test('makePresetExportFilename builds clean slugs for single and multi-preset bundles', () => {
+  assert.equal(makePresetExportFilename('My Speed GTA Setup!!'), 'my-speed-gta-setup.klipcut-preset.json');
+  assert.match(makePresetExportFilename(3), /^klipcut-presets-3-\d{4}-\d{2}-\d{2}\.klipcut-preset\.json$/);
+});
+
+test('branding presets export and parse cleanly', () => {
+  const bundle = buildBrandingPresetExportBundle([
+    {
+      id: 'brand_1',
+      name: 'Main Show',
+      createdAt: '2026-12-12T10:00:00.000Z',
+      watermark: {
+        enabled: true,
+        podcastName: 'Pod',
+        watermarkText: '@pod',
+        socialHandle: '@pod',
+        color: '#FFFFFF',
+        size: 1.2,
+        opacity: 0.9,
+        position: 'bottom-center',
+      },
+    },
+  ]);
+  const parsed = parseImportedBrandingPresets(JSON.stringify(bundle));
+  assert.equal(parsed.error, undefined);
+  assert.equal(parsed.presets.length, 1);
+  assert.equal(parsed.presets[0].watermark.podcastName, 'Pod');
+});

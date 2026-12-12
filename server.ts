@@ -65,9 +65,20 @@ import {
   hexToRgbTuple,
   resolveSkullConfig,
 } from "./src/lib/skullEnding.ts";
+import {
+  applyMaxWordsToCaptionBeats,
+  buildLocalTitleAndCaptionOptions,
+  clampCaptionMaxWords,
+} from "./src/lib/captionPhrase.ts";
+import {
+  mergeImportedPresets,
+  parseImportedPresets,
+} from "./src/lib/presets.ts";
 import type {
   AiEditDecision,
   AiEditStyle,
+  AiRewritePlatform,
+  AiRewriteTone,
   AiVideoUnderstanding,
   AutoEditEventType,
   AutoEditTransitionType,
@@ -2042,6 +2053,7 @@ export function buildAssContent(opts: {
     | "cinematic-glow"
     | "none";
   mode: "phrase" | "single-word";
+  captionMaxWords?: number;
   offset: number;
   position: "bottom" | "middle" | "top";
   captionX?: number;
@@ -2163,6 +2175,7 @@ export function buildAssContent(opts: {
     style: rawStyle,
     animation: rawAnimation,
     mode,
+    captionMaxWords,
     offset,
     position,
     captionX,
@@ -3357,7 +3370,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     const reactionPalette = ["&H005EE522", "&H004444EF", "&H0015CCFA", "&H00F8BD38"];
     let beatPaletteIdx = 0;
     let cgBeatIdx = 0;
-    for (const rawBeat of captions) {
+    const isDualLineAnim =
+      animation === "neon-outline" ||
+      animation === "cinematic-neon" ||
+      animation === "cinematic-glow";
+    const effectiveCaptions = applyMaxWordsToCaptionBeats(captions, {
+      captionMode: mode,
+      captionMaxWords,
+      splitSingleWordBeats: isDualLineAnim,
+    });
+    for (const rawBeat of effectiveCaptions) {
       const beat: CaptionBeat = censorProfanity
         ? {
             ...rawBeat,
@@ -10539,6 +10561,40 @@ async function startServer() {
     res.json({ preset, presets: savedPresets });
   });
 
+  app.post("/api/presets/import", (req, res) => {
+    const parsed = parseImportedPresets(
+      req.body?.payload !== undefined ? req.body.payload : req.body,
+      typeof req.body?.fallbackName === "string" ? req.body.fallbackName : "Imported Preset"
+    );
+    if (parsed.presets.length === 0) {
+      res.status(400).json({ error: parsed.error || "Invalid preset file." });
+      return;
+    }
+
+    const { user } = resolveRequestAuth(req);
+    if (user) {
+      const data = getOrCreateUserData(user.id);
+      data.presets = mergeImportedPresets(data.presets, parsed.presets);
+      data.updatedAt = new Date().toISOString();
+      saveUserData();
+      res.json({
+        importedCount: parsed.presets.length,
+        importedPresets: parsed.presets,
+        presets: data.presets,
+      });
+      return;
+    }
+
+    const merged = mergeImportedPresets(savedPresets, parsed.presets);
+    savedPresets.splice(0, savedPresets.length, ...merged);
+    savePresets();
+    res.json({
+      importedCount: parsed.presets.length,
+      importedPresets: parsed.presets,
+      presets: savedPresets,
+    });
+  });
+
   app.delete("/api/presets/:id", (req, res) => {
     const { user } = resolveRequestAuth(req);
     if (user) {
@@ -12035,7 +12091,16 @@ Rules:
     try {
       const title = String(req.body?.title || "").trim();
       const hook = String(req.body?.hook || "").trim();
-      const tone = String(req.body?.tone || "viral").trim();
+      const rawTone = String(req.body?.tone || "viral").trim();
+      const tone: AiRewriteTone = (
+        ["viral", "curiosity", "bold", "educational"].includes(rawTone) ? rawTone : "viral"
+      ) as AiRewriteTone;
+      const rawPlatform = String(req.body?.platform || "all").trim();
+      const platform: AiRewritePlatform = (
+        ["all", "shorts", "reels", "tiktok"].includes(rawPlatform) ? rawPlatform : "all"
+      ) as AiRewritePlatform;
+      const includeHashtags = req.body?.includeHashtags !== false;
+      const customFocus = String(req.body?.customFocus || "").trim();
       const captions = Array.isArray(req.body?.captions) ? (req.body.captions as CaptionBeat[]) : [];
       const speech = captions.map((c) => c.text).join(" ").trim();
 
@@ -12048,45 +12113,45 @@ Rules:
           ? "Clear actionable takeaway framing ('How to...', '3 mistakes...')"
           : "High-retention viral Shorts/Reels hook energy";
 
-      const buildLocalRewrites = (anglePrefix: string) => {
-        const base = (title || "Viral Clip").replace(/·.*$/, "").trim();
-        return [
-          {
-            title: `${base} (Must Watch)`,
-            hook: hook || `Watch what happens in this ${tone} moment.`,
-            angle: anglePrefix,
-            onScreenBanner: base.toUpperCase().slice(0, 28) || "WATCH THIS",
-          },
-          {
-            title: `Wait Until The End: ${base}`,
-            hook: "Retention hook template created locally.",
-            angle: "Retention Hook",
-            onScreenBanner: "WAIT FOR THE END",
-          },
-          {
-            title: `Why Everyone Talks About ${base}`,
-            hook: "Editable hook copy — customize freely in Studio.",
-            angle: "Curiosity Angle",
-            onScreenBanner: "DON'T MISS THIS",
-          },
-        ];
-      };
+      const platformGuide =
+        platform === "shorts"
+          ? "YouTube Shorts (searchable keyword-rich title + crisp engagement question caption)"
+          : platform === "reels"
+          ? "Instagram Reels (aesthetic hook, save/share trigger, relatable caption)"
+          : platform === "tiktok"
+          ? "TikTok (punchy native tone, comment-bait question, fast hook)"
+          : "YouTube Shorts, Instagram Reels, and TikTok";
 
       if (getActiveAiMode() === "offline") {
-        res.json({ options: buildLocalRewrites("Offline Template") });
+        res.json({
+          options: buildLocalTitleAndCaptionOptions({
+            title,
+            hook,
+            speech,
+            tone,
+            platform,
+            includeHashtags,
+            customFocus,
+            anglePrefix: "Offline Template",
+          }),
+        });
         return;
       }
 
       const ai = getAiClientOrNull();
-      const prompt = `You are a viral short-form copywriter for YouTube Shorts, Reels, and TikTok.
+      const prompt = `You are a viral short-form copywriter specializing in ${platformGuide}.
 Current Title: "${title}"
 Current Hook: "${hook}"
 Spoken Clip Content: "${speech || title}"
+${customFocus ? `User Focus / Angle Request: "${customFocus}"` : ""}
 Requested Tone: ${toneGuide}
+Include Hashtags: ${includeHashtags ? "Yes (3-5 relevant high-signal hashtags in hashtags array)" : "No (return empty hashtags array)"}
 
 Generate 3 distinct, scroll-stopping variations. For each option provide:
-- title: Punchy clip title (5 to 10 words)
-- hook: Opening hook summary (1 crisp sentence)
+- title: Punchy clip title (5 to 11 words, high CTR)
+- caption: Ready-to-post social caption/description (1 to 3 engaging sentences tailored for ${platformGuide} with a CTA/question, without repeating the title verbatim)
+- hashtags: ${includeHashtags ? "Array of 3 to 5 relevant hashtags starting with #" : "Empty array []"}
+- hook: Opening spoken/visual hook summary (1 crisp sentence)
 - angle: Short 2-3 word style label (e.g., "Curiosity Gap", "Pain Point", "Contrarian Take")
 - onScreenBanner: Ultra-punchy 3 to 6 word top banner text for the video`;
 
@@ -12096,16 +12161,23 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
           type: Type.OBJECT,
           properties: {
             title: { type: Type.STRING },
+            caption: { type: Type.STRING },
+            hashtags: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
             hook: { type: Type.STRING },
             angle: { type: Type.STRING },
             onScreenBanner: { type: Type.STRING },
           },
-          required: ["title", "hook", "angle", "onScreenBanner"],
+          required: ["title", "caption", "hashtags", "hook", "angle", "onScreenBanner"],
         },
       };
 
       let options: Array<{
         title: string;
+        caption: string;
+        hashtags: string[];
         hook: string;
         angle: string;
         onScreenBanner: string;
@@ -12124,10 +12196,30 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
         if (!Array.isArray(parsedOptions) || parsedOptions.length === 0) {
           throw new Error("AI rewrite returned empty options.");
         }
-        options = parsedOptions;
+        options = parsedOptions.map((opt) => ({
+          title: String(opt?.title || title || "Viral Clip").trim(),
+          caption: String(opt?.caption || opt?.hook || "").trim(),
+          hashtags: includeHashtags && Array.isArray(opt?.hashtags)
+            ? opt.hashtags.map((h: unknown) => String(h || "").trim()).filter(Boolean).slice(0, 6)
+            : [],
+          hook: String(opt?.hook || hook || "").trim(),
+          angle: String(opt?.angle || "Viral Hook").trim(),
+          onScreenBanner: String(opt?.onScreenBanner || "WATCH THIS").trim(),
+        }));
       } catch (rwErr) {
         if (getActiveAiMode() === "resilient") {
-          res.json({ options: buildLocalRewrites("Smart Hybrid Template") });
+          res.json({
+            options: buildLocalTitleAndCaptionOptions({
+              title,
+              hook,
+              speech,
+              tone,
+              platform,
+              includeHashtags,
+              customFocus,
+              anglePrefix: "Smart Hybrid",
+            }),
+          });
           return;
         }
         throw rwErr;
@@ -12611,6 +12703,7 @@ Rules:
       captionStyle = "hormozi",
       captionAnimation = "word-pop",
       captionMode = "phrase",
+      captionMaxWords,
       captionOffset = 0,
       captionPosition = "bottom",
       captionX,
@@ -12726,6 +12819,7 @@ Rules:
         | "cinematic-glow"
         | "none";
       captionMode?: "phrase" | "single-word";
+      captionMaxWords?: number;
       captionOffset?: number;
       captionPosition?: "bottom" | "middle" | "top";
       captionX?: number;
@@ -12905,6 +12999,10 @@ Rules:
           style: captionStyle,
           animation: captionAnimation,
           mode: captionMode,
+          captionMaxWords:
+            typeof captionMaxWords === "number"
+              ? clampCaptionMaxWords(captionMaxWords)
+              : undefined,
           offset: Number(captionOffset) || 0,
           position: captionPosition,
           captionX: typeof captionX === "number" ? captionX : undefined,
@@ -14241,12 +14339,25 @@ Rules:
   );
 
   if (process.env.NODE_ENV !== "production") {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
+    try {
+      const { createServer: createViteServer } = await import("vite");
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: "spa",
+      });
+      app.use(vite.middlewares);
+    } catch (viteErr) {
+      const distPath = path.resolve(process.cwd(), "dist");
+      if (fs.existsSync(path.join(distPath, "index.html"))) {
+        console.warn("Vite unavailable; serving built dist/ assets.");
+        app.use(express.static(distPath));
+        app.get("*", (_req, res) => {
+          res.sendFile(path.join(distPath, "index.html"));
+        });
+      } else {
+        throw viteErr;
+      }
+    }
   } else {
     const distPath = path.resolve(process.cwd(), "dist");
     app.use(express.static(distPath));

@@ -5,7 +5,7 @@ import type {
   SkullConfig,
   SkullPosition,
   SkullVariant,
-} from '../types';
+} from '../types.ts';
 
 export interface ResolvedSkullConfig {
   variant: SkullVariant;

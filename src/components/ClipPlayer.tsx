@@ -58,6 +58,7 @@ import {
   hexToRgbTuple,
   resolveSkullConfig,
 } from '../lib/skullEnding';
+import { applyMaxWordsToCaptionBeats } from '../lib/captionPhrase';
 
 interface ClipPlayerProps {
   project: VideoProject;
@@ -1276,15 +1277,27 @@ export function ClipPlayer({
   const captionOffset = clip.captionOffset || 0;
   const captionTime = liveTime - captionOffset;
 
+  const effectiveCaptions = useMemo(() => {
+    const isDualLineAnim =
+      clip.captionAnimation === 'neon-outline' ||
+      clip.captionAnimation === 'cinematic-neon' ||
+      clip.captionAnimation === 'cinematic-glow';
+    return applyMaxWordsToCaptionBeats(clip.captions, {
+      captionMode: clip.captionMode,
+      captionMaxWords: clip.captionMaxWords,
+      splitSingleWordBeats: isDualLineAnim,
+    });
+  }, [clip.captions, clip.captionMode, clip.captionMaxWords, clip.captionAnimation]);
+
   const cinematicGlowBeatIndexMap = useMemo(() => {
     if (clip.captionAnimation !== 'cinematic-glow') return new Map<string, number>();
     return buildCinematicGlowInRangeIndexMap({
-      captions: clip.captions,
+      captions: effectiveCaptions,
       clipStart: clip.startTime,
       clipEnd: clip.endTime,
       captionOffset,
     });
-  }, [clip.captionAnimation, clip.captions, clip.startTime, clip.endTime, captionOffset]);
+  }, [clip.captionAnimation, effectiveCaptions, clip.startTime, clip.endTime, captionOffset]);
 
   const activeCaption: CaptionBeat | undefined = useMemo(() => {
     if (
@@ -1295,12 +1308,12 @@ export function ClipPlayer({
     ) {
       return undefined;
     }
-    return clip.captions.find((b, idx) => {
-      const next = clip.captions[idx + 1];
+    return effectiveCaptions.find((b, idx) => {
+      const next = effectiveCaptions[idx + 1];
       const touchesNext = Boolean(next && Math.abs(next.start - b.end) < 0.02);
       return captionTime >= b.start && (touchesNext ? captionTime < b.end : captionTime <= b.end);
     });
-  }, [clip.captions, clip.captionStyle, clip.captionAnimation, captionTime]);
+  }, [effectiveCaptions, clip.captionStyle, clip.captionAnimation, captionTime]);
 
   // Pointer dragging on timeline
   useEffect(() => {
@@ -1716,7 +1729,7 @@ export function ClipPlayer({
     }
 
     if (anim === 'cinematic-glow') {
-      const fallbackIdx = clip.captions.findIndex((b) => b.id === beat.id);
+      const fallbackIdx = effectiveCaptions.findIndex((b) => b.id === beat.id);
       const cgBeatOrder = cinematicGlowBeatIndexMap.get(beat.id) ?? Math.max(0, fallbackIdx);
       const cgCfg = resolveCinematicGlowBeatConfig(clip.cinematicGlowConfig, cgBeatOrder);
       const { line1, line2 } = splitBeatIntoTwoLines(beat);
@@ -1996,7 +2009,7 @@ export function ClipPlayer({
     }
 
     const reactionHighlights = ['text-green-400', 'text-red-400', 'text-yellow-300', 'text-sky-400'];
-    const beatIdx = Math.max(0, clip.captions.findIndex((c) => c.id === beat.id));
+    const beatIdx = Math.max(0, effectiveCaptions.findIndex((c) => c.id === beat.id));
     const reactionHighlight = reactionHighlights[beatIdx % reactionHighlights.length];
 
     const highlightClass =

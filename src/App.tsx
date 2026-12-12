@@ -47,7 +47,9 @@ import {
   extractPresetSettingsFromClip,
   loadLocalPresets,
   loadSelectedUploadPresetId,
+  mergeImportedPresets,
   mergePresetLists,
+  parseImportedPresets,
   saveLocalPresets,
   saveSelectedUploadPresetId,
 } from './lib/presets';
@@ -1457,6 +1459,54 @@ export default function App() {
     }
   };
 
+  const handleImportPresets = async (
+    rawPayload: unknown,
+    fallbackName?: string,
+    opts?: { selectFirstForUpload?: boolean; applyToClipId?: string }
+  ): Promise<{ imported: SavedClipPreset[]; error?: string }> => {
+    const parsed = parseImportedPresets(rawPayload, fallbackName);
+    if (parsed.presets.length === 0) {
+      return {
+        imported: [],
+        error: parsed.error || 'Could not find a valid KlipCut preset in this file.',
+      };
+    }
+
+    setSavedPresets((prev) => {
+      const next = mergeImportedPresets(prev, parsed.presets);
+      saveLocalPresets(next, authUser?.id);
+      return next;
+    });
+
+    if (opts?.selectFirstForUpload && parsed.presets[0]) {
+      handleSelectUploadPresetId(parsed.presets[0].id);
+    }
+    if (opts?.applyToClipId && parsed.presets[0]) {
+      handleApplyPresetToClip(opts.applyToClipId, parsed.presets[0]);
+    }
+
+    try {
+      const res = await apiFetch('/api/presets/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: rawPayload, fallbackName }),
+      });
+      const data = await safeParseJson<{
+        presets?: SavedClipPreset[];
+        importedPresets?: SavedClipPreset[];
+      }>(res);
+      if (res.ok && Array.isArray(data.presets)) {
+        setSavedPresets(data.presets);
+        saveLocalPresets(data.presets, authUser?.id);
+        return { imported: data.importedPresets || parsed.presets };
+      }
+    } catch {
+      // Keep locally imported presets even if offline
+    }
+
+    return { imported: parsed.presets };
+  };
+
   const handleSwitchVideoMode = async (mode: VideoMode) => {
     if (!activeProject) return;
     setProjects((prev) =>
@@ -1837,7 +1887,12 @@ export default function App() {
 
   const handleAiRewriteClip = async (
     clip: ClipCandidate,
-    tone: AiRewriteTone
+    tone: AiRewriteTone,
+    options?: {
+      platform?: 'all' | 'shorts' | 'reels' | 'tiktok';
+      includeHashtags?: boolean;
+      customFocus?: string;
+    }
   ): Promise<AiRewriteOption[]> => {
     if (!activeProject) return [];
     setErrorMessage(null);
@@ -1846,14 +1901,18 @@ export default function App() {
         `/api/videos/${activeProject.id}/clips/${clip.id}/ai-rewrite`,
         {
           method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: clip.title,
-          hook: clip.hook,
-          tone,
-          captions: clip.captions,
-        }),
-      });
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: clip.title,
+            hook: clip.hook,
+            tone,
+            platform: options?.platform || 'all',
+            includeHashtags: options?.includeHashtags ?? true,
+            customFocus: options?.customFocus || '',
+            captions: clip.captions,
+          }),
+        }
+      );
       const data = await safeParseJson<{ options?: AiRewriteOption[]; error?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'AI rewrite failed.');
       return Array.isArray(data.options) ? data.options : [];
@@ -1982,6 +2041,7 @@ export default function App() {
           neonOutlineConfig: clip.neonOutlineConfig,
           cinematicGlowConfig: clip.cinematicGlowConfig,
           captionMode: clip.captionMode || 'phrase',
+          captionMaxWords: clip.captionMaxWords,
           captionOffset: clip.captionOffset || 0,
           captionPosition: clip.captionPosition,
           captionX: typeof clip.captionX === 'number' ? clip.captionX : undefined,
@@ -2154,6 +2214,7 @@ export default function App() {
             savedPresets={savedPresets}
             selectedPresetId={selectedUploadPresetId}
             onSelectPresetId={handleSelectUploadPresetId}
+            onImportPresets={handleImportPresets}
             authUser={authUser}
             onOpenAuth={() => setAuthModalOpen(true)}
             onUploadFile={handleUploadFile}
@@ -2200,6 +2261,7 @@ export default function App() {
             onOpenAuth={() => setAuthModalOpen(true)}
             savedPresets={savedPresets}
             onSavePreset={handleSavePreset}
+            onImportPresets={handleImportPresets}
             onApplyPresetToClip={handleApplyPresetToClip}
             onApplyPresetToAllClips={handleApplyPresetToAllClips}
             onDeletePreset={handleDeletePreset}

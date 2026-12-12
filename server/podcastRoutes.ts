@@ -22,6 +22,7 @@ import {
   snapClipToCompleteBoundaries,
 } from "../src/lib/podcastStudio.ts";
 import { getAssFontEmScale } from "../src/lib/cinematicGlow.ts";
+import { parseImportedBrandingPresets } from "../src/lib/presets.ts";
 import type {
   AspectRatio,
   CaptionWord,
@@ -1792,6 +1793,33 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
     brandingPresets.unshift(preset);
     saveBrandingPresets();
     res.json({ preset, presets: brandingPresets });
+  });
+
+  app.post("/api/podcast/branding-presets/import", (req, res) => {
+    const parsed = parseImportedBrandingPresets(
+      req.body?.payload !== undefined ? req.body.payload : req.body,
+      typeof req.body?.fallbackName === "string" ? req.body.fallbackName : "Imported Branding"
+    );
+    if (parsed.presets.length === 0) {
+      res.status(400).json({ error: parsed.error || "Invalid branding preset file." });
+      return;
+    }
+    const existingIds = new Set(brandingPresets.map((b) => b.id));
+    for (let i = parsed.presets.length - 1; i >= 0; i -= 1) {
+      const item = parsed.presets[i] as PodcastBrandingPreset;
+      if (existingIds.has(item.id)) {
+        const idx = brandingPresets.findIndex((b) => b.id === item.id);
+        if (idx !== -1) brandingPresets.splice(idx, 1);
+      }
+      brandingPresets.unshift(item);
+    }
+    if (brandingPresets.length > 30) brandingPresets.length = 30;
+    saveBrandingPresets();
+    res.json({
+      importedCount: parsed.presets.length,
+      importedPresets: parsed.presets,
+      presets: brandingPresets,
+    });
   });
 
   app.delete("/api/podcast/branding-presets/:presetId", (req, res) => {

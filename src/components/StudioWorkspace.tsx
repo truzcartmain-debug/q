@@ -37,6 +37,7 @@ import {
   AiModelOption,
   AiProviderStatus,
   AiRewriteOption,
+  AiRewritePlatform,
   AiRewriteTone,
   AspectRatio,
   AuthUser,
@@ -96,6 +97,8 @@ import { ClipPlayer } from './ClipPlayer';
 import { CaptionPositionControls } from './CaptionPositionControls';
 import { CinematicGlowControls } from './CinematicGlowControls';
 import { GamingHookBannerControls } from './GamingHookBannerControls';
+import { ScoreTitleCaptionGenerator } from './ScoreTitleCaptionGenerator';
+import { WordPhraseController } from './WordPhraseController';
 import {
   DEFAULT_GAMING_HOOK_BANNER,
   formatHookLinesFromText,
@@ -111,7 +114,13 @@ import {
 } from '../lib/cinematicGlow';
 import { apiUrl } from '../lib/api';
 import { downloadExportFile } from '../lib/download';
-import { describePresetSettings } from '../lib/presets';
+import {
+  buildPresetExportBundle,
+  describePresetSettings,
+  downloadPresetJsonFile,
+  extractPresetSettingsFromClip,
+  makePresetExportFilename,
+} from '../lib/presets';
 import { AI_EDIT_STYLES } from '../lib/autoEditTimeline';
 import { SFX_BY_ID, SFX_CATALOG } from '../data/sfxLibrary';
 import {
@@ -124,6 +133,7 @@ import {
   normalizeCustomSkullFile,
   resolveSkullConfig,
 } from '../lib/skullEnding';
+import { clampCaptionMaxWords } from '../lib/captionPhrase';
 
 interface StudioWorkspaceProps {
   project: VideoProject;
@@ -144,6 +154,11 @@ interface StudioWorkspaceProps {
     clip: ClipCandidate,
     mode: VideoMode
   ) => Promise<SavedClipPreset | null>;
+  onImportPresets?: (
+    rawPayload: unknown,
+    fallbackName?: string,
+    opts?: { applyToClipId?: string }
+  ) => Promise<{ imported: SavedClipPreset[]; error?: string }>;
   onApplyPresetToClip?: (clipId: string, preset: SavedClipPreset) => void;
   onApplyPresetToAllClips?: (preset: SavedClipPreset) => void;
   onDeletePreset?: (presetId: string) => void;
@@ -170,7 +185,15 @@ interface StudioWorkspaceProps {
   onAiTrimClip: (
     clip: ClipCandidate
   ) => Promise<{ startTime: number; endTime: number; reason: string } | null>;
-  onAiRewriteClip: (clip: ClipCandidate, tone: AiRewriteTone) => Promise<AiRewriteOption[]>;
+  onAiRewriteClip: (
+    clip: ClipCandidate,
+    tone: AiRewriteTone,
+    options?: {
+      platform?: AiRewritePlatform;
+      includeHashtags?: boolean;
+      customFocus?: string;
+    }
+  ) => Promise<AiRewriteOption[]>;
   onAiEditClip: (
     clip: ClipCandidate,
     mode: 'polish' | 'custom',
@@ -259,6 +282,7 @@ export function StudioWorkspace({
   onOpenAuth,
   savedPresets = [],
   onSavePreset,
+  onImportPresets,
   onApplyPresetToClip,
   onApplyPresetToAllClips,
   onDeletePreset,
@@ -398,6 +422,10 @@ export function StudioWorkspace({
   const [presetNameInput, setPresetNameInput] = useState('');
   const [isSavingPreset, setIsSavingPreset] = useState(false);
   const [presetFeedback, setPresetFeedback] = useState<string | null>(null);
+  const [presetImportError, setPresetImportError] = useState<string | null>(null);
+  const [lastImportedPreset, setLastImportedPreset] = useState<SavedClipPreset | null>(null);
+  const [presetDragOver, setPresetDragOver] = useState(false);
+  const presetFileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedAutoEditStyle, setSelectedAutoEditStyle] = useState<AiEditStyle>(
     videoMode === 'streamer' ? 'streamer-reaction' : 'viral-podcast'
   );
@@ -454,6 +482,7 @@ export function StudioWorkspace({
       cst: activeClip.captionStyle,
       can: activeClip.captionAnimation,
       cmd: activeClip.captionMode,
+      cmw: activeClip.captionMaxWords,
       cof: activeClip.captionOffset,
       cps: activeClip.captionPosition,
       cpx: activeClip.captionX,
@@ -2442,11 +2471,11 @@ export function StudioWorkspace({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
+          <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
             {(videoMode === 'streamer' || activeClip.cropMode === 'split'
-              ? (['streamer', 'sfx', 'ai', 'framing', 'captions', 'onscreen'] as const)
+              ? (['streamer', 'sfx', 'ai', 'framing', 'captions', 'onscreen', 'score'] as const)
               : videoMode === 'gaming-hook'
-              ? (['hook', 'framing', 'captions', 'onscreen', 'sfx', 'ai'] as const)
+              ? (['hook', 'framing', 'captions', 'onscreen', 'sfx', 'ai', 'score'] as const)
               : (['sfx', 'ai', 'framing', 'captions', 'onscreen', 'score'] as const)
             ).map((tab) => {
               const active = inspectorTab === tab;
@@ -2471,7 +2500,7 @@ export function StudioWorkspace({
                   key={tab}
                   type="button"
                   onClick={() => setInspectorTab(tab)}
-                  className={`py-2 sm:py-1.5 px-1.5 min-h-[36px] sm:min-h-0 rounded-md text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-1 ${
+                  className={`flex-1 min-w-[29%] py-2 sm:py-1.5 px-1.5 min-h-[36px] sm:min-h-0 rounded-md text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-1 ${
                     active ? 'bg-zinc-950 text-white font-semibold' : 'text-zinc-600 hover:text-zinc-950'
                   }`}
                 >
@@ -2603,7 +2632,71 @@ export function StudioWorkspace({
             </div>
 
             {presetsOpen && (
-              <div className="border-t border-zinc-200 bg-white p-2.5 space-y-2.5">
+              <div
+                onDragOver={(e) => {
+                  if (!onImportPresets) return;
+                  e.preventDefault();
+                  setPresetDragOver(true);
+                }}
+                onDragLeave={() => setPresetDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setPresetDragOver(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (!file || !onImportPresets) return;
+                  setPresetImportError(null);
+                  file
+                    .text()
+                    .then((text) => onImportPresets(text, file.name))
+                    .then((res) => {
+                      if (res.error || res.imported.length === 0) {
+                        setPresetImportError(res.error || 'Could not import preset file.');
+                        return;
+                      }
+                      setLastImportedPreset(res.imported[0]);
+                      setPresetFeedback(
+                        res.imported.length === 1
+                          ? `Imported "${res.imported[0].name}"`
+                          : `Imported ${res.imported.length} presets`
+                      );
+                      window.setTimeout(() => setPresetFeedback(null), 3000);
+                    })
+                    .catch(() => setPresetImportError('Failed to read dropped preset file.'));
+                }}
+                className={`border-t border-zinc-200 p-2.5 space-y-2.5 transition-colors ${
+                  presetDragOver ? 'bg-zinc-100' : 'bg-white'
+                }`}
+              >
+                <input
+                  ref={presetFileInputRef}
+                  type="file"
+                  accept=".json,.klipcut-preset.json,application/json"
+                  className="hidden"
+                  aria-label="Upload Studio Preset file"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file || !onImportPresets) return;
+                    setPresetImportError(null);
+                    try {
+                      const text = await file.text();
+                      const res = await onImportPresets(text, file.name);
+                      if (res.error || res.imported.length === 0) {
+                        setPresetImportError(res.error || 'Could not import preset file.');
+                        return;
+                      }
+                      setLastImportedPreset(res.imported[0]);
+                      setPresetFeedback(
+                        res.imported.length === 1
+                          ? `Imported "${res.imported[0].name}"`
+                          : `Imported ${res.imported.length} presets`
+                      );
+                      window.setTimeout(() => setPresetFeedback(null), 3000);
+                    } catch {
+                      setPresetImportError('Failed to read uploaded preset file.');
+                    }
+                  }}
+                />
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-1.5">
                     <input
@@ -2660,8 +2753,108 @@ export function StudioWorkspace({
                       {isSavingPreset ? 'Saving...' : 'Save Current'}
                     </button>
                   </div>
+
+                  {/* Portable Export & Upload Actions */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {onImportPresets && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPresetImportError(null);
+                          presetFileInputRef.current?.click();
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                      >
+                        <Upload className="w-3 h-3" aria-hidden="true" />
+                        <span>Upload Preset</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const exportName =
+                          presetNameInput.trim() ||
+                          activeClip.title ||
+                          (activeClip.cropMode === 'split' ? 'Facecam Setup' : 'Studio Setup');
+                        const portablePreset: SavedClipPreset = {
+                          id: `preset_${Date.now().toString(36)}`,
+                          name: exportName.slice(0, 60),
+                          createdAt: new Date().toISOString(),
+                          settings: extractPresetSettingsFromClip(activeClip, videoMode),
+                        };
+                        downloadPresetJsonFile(
+                          buildPresetExportBundle([portablePreset]),
+                          makePresetExportFilename(portablePreset.name)
+                        );
+                        setPresetFeedback('Exported current!');
+                        window.setTimeout(() => setPresetFeedback(null), 2400);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      <span>Export Current</span>
+                    </button>
+                    {savedPresets.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadPresetJsonFile(
+                            buildPresetExportBundle(savedPresets),
+                            makePresetExportFilename(savedPresets.length)
+                          );
+                          setPresetFeedback(`Exported ${savedPresets.length}!`);
+                          window.setTimeout(() => setPresetFeedback(null), 2400);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-[10px] font-semibold text-zinc-800 cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3 h-3" aria-hidden="true" />
+                        <span>Export All ({savedPresets.length})</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {presetImportError && (
+                    <p role="alert" className="text-[10px] font-medium text-red-700">
+                      {presetImportError}
+                    </p>
+                  )}
+
+                  {lastImportedPreset && (
+                    <div className="rounded border border-emerald-200 bg-emerald-50/80 px-2 py-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-emerald-900 truncate">
+                        Ready: {lastImportedPreset.name}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onApplyPresetToClip?.(activeClip.id, lastImportedPreset);
+                            setPresetFeedback('Applied!');
+                            setLastImportedPreset(null);
+                            window.setTimeout(() => setPresetFeedback(null), 2000);
+                          }}
+                          className="px-2 py-0.5 rounded bg-zinc-950 text-white text-[10px] font-semibold hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                        >
+                          Apply Now
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onApplyPresetToAllClips?.(lastImportedPreset);
+                            setPresetFeedback('Applied to all');
+                            setLastImportedPreset(null);
+                            window.setTimeout(() => setPresetFeedback(null), 2000);
+                          }}
+                          className="px-2 py-0.5 rounded border border-zinc-300 bg-white text-zinc-900 text-[10px] font-semibold hover:bg-zinc-100 cursor-pointer whitespace-nowrap"
+                        >
+                          All ({project.clips.length})
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <p className="text-[10px] text-zinc-500 leading-snug">
-                    Saves facecam crop, text style &amp; position, captions, color/FX, watermark &amp; SFX settings for any clip or new video.
+                    Export any setup as a .json file or upload/drop a preset file here to reuse across any device or project.
                   </p>
                   {authUser ? (
                     <p className="text-[10px] font-medium text-emerald-700">
@@ -2682,7 +2875,7 @@ export function StudioWorkspace({
 
                 {savedPresets.length === 0 ? (
                   <div className="rounded border border-dashed border-zinc-200 bg-zinc-50 px-2.5 py-2 text-[10px] text-zinc-500 text-center">
-                    No presets saved yet. Adjust your facecam, text, and captions, then click Save Current.
+                    No presets saved yet. Save Current, Export Current, or Upload Preset (.json) above.
                   </div>
                 ) : (
                   <div className="max-h-44 overflow-y-auto divide-y divide-zinc-200 border border-zinc-200 rounded-md">
@@ -2697,16 +2890,34 @@ export function StudioWorkspace({
                               {describePresetSettings(preset.settings)}
                             </p>
                           </div>
-                          {onDeletePreset && (
+                          <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
-                              aria-label={`Delete preset ${preset.name}`}
-                              onClick={() => onDeletePreset(preset.id)}
-                              className="p-1 rounded text-zinc-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                              aria-label={`Export preset ${preset.name}`}
+                              title="Export preset (.json)"
+                              onClick={() => {
+                                downloadPresetJsonFile(
+                                  buildPresetExportBundle([preset]),
+                                  makePresetExportFilename(preset.name)
+                                );
+                                setPresetFeedback('Exported!');
+                                window.setTimeout(() => setPresetFeedback(null), 2000);
+                              }}
+                              className="p-1 rounded text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 cursor-pointer shrink-0"
                             >
-                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <Download className="w-3 h-3" aria-hidden="true" />
                             </button>
-                          )}
+                            {onDeletePreset && (
+                              <button
+                                type="button"
+                                aria-label={`Delete preset ${preset.name}`}
+                                onClick={() => onDeletePreset(preset.id)}
+                                className="p-1 rounded text-zinc-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
@@ -5562,37 +5773,13 @@ export function StudioWorkspace({
                 </div>
               </div>
 
-              {/* Caption Display Mode: Phrase vs Single Word */}
+              {/* Word / Phrase Controller (Phrase Max Words vs Single Word) */}
               {activeClip.captionStyle !== 'none' && (
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-zinc-800">
-                    Subtitle Layout
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(
-                      [
-                        { id: 'phrase', label: 'Phrase (2–4 words)' },
-                        { id: 'single-word', label: 'Single Word' },
-                      ] as Array<{ id: CaptionMode; label: string }>
-                    ).map((m) => {
-                      const currentMode = activeClip.captionMode || 'phrase';
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => onUpdateClip(activeClip.id, { captionMode: m.id })}
-                          className={`py-2 px-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap border ${
-                            currentMode === m.id
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <WordPhraseController
+                  clip={activeClip}
+                  onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+                  compact
+                />
               )}
 
               {/* Subtitle Animation */}
@@ -6708,30 +6895,10 @@ export function StudioWorkspace({
                     />
                   )}
 
-                  <div className="grid grid-cols-2 gap-2">
-                    {(
-                      [
-                        { id: 'phrase', label: 'Phrase (2–4 words)' },
-                        { id: 'single-word', label: 'Single Word' },
-                      ] as Array<{ id: CaptionMode; label: string }>
-                    ).map((m) => {
-                      const currentMode = activeClip.captionMode || 'phrase';
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => onUpdateClip(activeClip.id, { captionMode: m.id })}
-                          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border ${
-                            currentMode === m.id
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <WordPhraseController
+                    clip={activeClip}
+                    onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+                  />
                 </div>
               )}
 
@@ -6823,7 +6990,7 @@ export function StudioWorkspace({
                         return item;
                       });
 
-                      const chunkSize = 3;
+                      const chunkSize = clampCaptionMaxWords(activeClip.captionMaxWords, 3);
                       for (let c = 0; c < wordSpans.length; c += chunkSize) {
                         const chunkWords = wordSpans.slice(c, c + chunkSize);
                         if (chunkWords.length === 0) continue;
@@ -7943,6 +8110,12 @@ export function StudioWorkspace({
                   <p className="text-xs text-zinc-600 leading-relaxed">{activeClip.reason}</p>
                 </div>
               )}
+
+              <ScoreTitleCaptionGenerator
+                clip={activeClip}
+                onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+                onGenerateTitleAndCaption={onAiRewriteClip}
+              />
             </div>
           )}
         </div>

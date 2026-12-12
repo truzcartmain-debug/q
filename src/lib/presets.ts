@@ -1,4 +1,4 @@
-import { ClipCandidate, ClipPresetSettings, SavedClipPreset, VideoMode } from '../types';
+import type { ClipCandidate, ClipPresetSettings, SavedClipPreset, VideoMode } from '../types.ts';
 
 const PRESETS_STORAGE_KEY = 'klipcut_saved_presets_v1';
 const UPLOAD_PRESET_STORAGE_KEY = 'klipcut_upload_preset_id_v1';
@@ -47,6 +47,7 @@ export function extractPresetSettingsFromClip(
         }
       : undefined,
     captionMode: clip.captionMode,
+    captionMaxWords: clip.captionMaxWords,
     captionOffset: clip.captionOffset,
     captionPosition: clip.captionPosition,
     captionX: clip.captionX,
@@ -122,6 +123,7 @@ export function applyPresetSettingsToClip(
         }
       : undefined,
     captionMode: settings.captionMode,
+    captionMaxWords: settings.captionMaxWords,
     captionOffset: settings.captionOffset,
     captionPosition: settings.captionPosition,
     captionX: settings.captionX,
@@ -156,7 +158,13 @@ export function describePresetSettings(settings: ClipPresetSettings): string {
     parts.push(`${settings.aspectRatio} ${settings.cropMode === 'fit' ? 'Fit' : 'Fill'}`);
   }
   if (settings.captionStyle && settings.captionStyle !== 'none') {
-    parts.push(`CC: ${settings.captionStyle}`);
+    const maxWTag =
+      settings.captionMode === 'single-word'
+        ? '1w'
+        : typeof settings.captionMaxWords === 'number'
+        ? `${settings.captionMaxWords}w`
+        : '';
+    parts.push(`CC: ${settings.captionStyle}${maxWTag ? ` (${maxWTag})` : ''}`);
   } else {
     parts.push('CC: Off');
   }
@@ -255,3 +263,530 @@ export function mergePresetLists(
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 50);
 }
+
+export const KLIPCUT_PRESET_FILE_FORMAT = 'klipcut-studio-preset';
+export const KLIPCUT_BRANDING_PRESET_FILE_FORMAT = 'klipcut-podcast-branding-preset';
+
+export interface ExportedPresetBundle {
+  format: typeof KLIPCUT_PRESET_FILE_FORMAT;
+  version: 1;
+  exportedAt: string;
+  presets: SavedClipPreset[];
+}
+
+export interface ImportedPresetsResult {
+  presets: SavedClipPreset[];
+  error?: string;
+}
+
+const VALID_ASPECT_RATIOS = new Set(['9:16', '1:1', '16:9']);
+const VALID_CROP_MODES = new Set(['fill', 'fit', 'split']);
+const VALID_VIDEO_MODES = new Set(['standard', 'streamer', 'gaming-hook']);
+const VALID_CAPTION_MODES = new Set(['phrase', 'single-word']);
+const VALID_CAPTION_POSITIONS = new Set(['bottom', 'middle', 'top']);
+const VALID_CAPTION_SIZES = new Set(['sm', 'md', 'lg']);
+
+const KNOWN_PRESET_SETTING_KEYS = [
+  'aspectRatio',
+  'cropMode',
+  'captionStyle',
+  'captionAnimation',
+  'captionPosition',
+  'captionSize',
+  'captionMode',
+  'captionMaxWords',
+  'colorGrade',
+  'onScreenTextStyle',
+  'onScreenTextEnabled',
+  'splitRatio',
+  'splitTopCrop',
+  'splitBottomCrop',
+  'gamingHookBanner',
+  'neonOutlineConfig',
+  'cinematicGlowConfig',
+  'skullConfig',
+  'watermark',
+  'sfxEnabled',
+  'backgroundMusicEnabled',
+  'videoMode',
+];
+
+function isSafeImageDataUrl(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+}
+
+function clampFinite(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+function sanitizeSplitRegion(raw: unknown): ClipPresetSettings['splitTopCrop'] | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.x !== 'number' && typeof obj.y !== 'number' && typeof obj.zoom !== 'number') {
+    return undefined;
+  }
+  return {
+    x: clampFinite(obj.x, 0, 1, 0.5),
+    y: clampFinite(obj.y, 0, 1, 0.5),
+    zoom: clampFinite(obj.zoom, 1, 4, 1),
+  };
+}
+
+function clonePlainObject<T extends object>(raw: unknown): T | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    if (v !== undefined && typeof v !== 'function' && typeof v !== 'symbol') {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        out[k] = clonePlainObject(v);
+      } else {
+        out[k] = v;
+      }
+    }
+  }
+  return out as T;
+}
+
+export function sanitizeImportedPresetSettings(raw: unknown): ClipPresetSettings | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+
+  let matchedKeyCount = 0;
+  for (const key of KNOWN_PRESET_SETTING_KEYS) {
+    if (obj[key] !== undefined) matchedKeyCount += 1;
+  }
+  if (matchedKeyCount < 2) return null;
+
+  const aspectRatio = VALID_ASPECT_RATIOS.has(String(obj.aspectRatio))
+    ? (String(obj.aspectRatio) as ClipPresetSettings['aspectRatio'])
+    : '9:16';
+  const cropMode = VALID_CROP_MODES.has(String(obj.cropMode))
+    ? (String(obj.cropMode) as ClipPresetSettings['cropMode'])
+    : 'fill';
+  const captionStyle =
+    typeof obj.captionStyle === 'string' && obj.captionStyle.trim()
+      ? (obj.captionStyle.trim() as ClipPresetSettings['captionStyle'])
+      : 'hormozi';
+  const captionPosition = VALID_CAPTION_POSITIONS.has(String(obj.captionPosition))
+    ? (String(obj.captionPosition) as ClipPresetSettings['captionPosition'])
+    : 'bottom';
+  const captionSize = VALID_CAPTION_SIZES.has(String(obj.captionSize))
+    ? (String(obj.captionSize) as ClipPresetSettings['captionSize'])
+    : 'md';
+
+  const rawWatermark = clonePlainObject<NonNullable<ClipPresetSettings['watermark']>>(obj.watermark);
+  if (rawWatermark && rawWatermark.imageDataUrl && !isSafeImageDataUrl(rawWatermark.imageDataUrl)) {
+    delete rawWatermark.imageDataUrl;
+  }
+
+  const rawSkull = clonePlainObject<NonNullable<ClipPresetSettings['skullConfig']>>(obj.skullConfig);
+  if (rawSkull && rawSkull.customImageDataUrl && !isSafeImageDataUrl(rawSkull.customImageDataUrl)) {
+    delete rawSkull.customImageDataUrl;
+  }
+
+  const settings: ClipPresetSettings = {
+    videoMode: VALID_VIDEO_MODES.has(String(obj.videoMode))
+      ? (String(obj.videoMode) as VideoMode)
+      : cropMode === 'split'
+      ? 'streamer'
+      : 'standard',
+    aspectRatio,
+    cropMode,
+    focusX: clampFinite(obj.focusX, 0, 1, 0.5),
+    focusY: typeof obj.focusY === 'number' ? clampFinite(obj.focusY, 0, 1, 0.5) : 0.5,
+    videoZoom: typeof obj.videoZoom === 'number' ? clampFinite(obj.videoZoom, 0.5, 3, 1) : 1,
+    splitSource: obj.splitSource === 'self' || obj.splitSource === 'project' ? 'self' : undefined,
+    splitRatio:
+      typeof obj.splitRatio === 'number' ? clampFinite(obj.splitRatio, 0.25, 0.75, 0.42) : undefined,
+    splitDivider: typeof obj.splitDivider === 'boolean' ? obj.splitDivider : undefined,
+    splitTopCrop: sanitizeSplitRegion(obj.splitTopCrop),
+    splitBottomCrop: sanitizeSplitRegion(obj.splitBottomCrop),
+    colorGrade:
+      typeof obj.colorGrade === 'string'
+        ? (obj.colorGrade as ClipPresetSettings['colorGrade'])
+        : undefined,
+    sharpness:
+      typeof obj.sharpness === 'number' ? clampFinite(obj.sharpness, 0, 100, 0) : undefined,
+    ccBrightness:
+      typeof obj.ccBrightness === 'number' ? clampFinite(obj.ccBrightness, -40, 40, 0) : undefined,
+    ccContrast:
+      typeof obj.ccContrast === 'number' ? clampFinite(obj.ccContrast, -40, 40, 0) : undefined,
+    ccSaturation:
+      typeof obj.ccSaturation === 'number' ? clampFinite(obj.ccSaturation, -60, 60, 0) : undefined,
+    beatPulse: typeof obj.beatPulse === 'boolean' ? obj.beatPulse : undefined,
+    impactShake: typeof obj.impactShake === 'boolean' ? obj.impactShake : undefined,
+    impactFlash: typeof obj.impactFlash === 'boolean' ? obj.impactFlash : undefined,
+    impactFlashMode:
+      typeof obj.impactFlashMode === 'string'
+        ? (obj.impactFlashMode as ClipPresetSettings['impactFlashMode'])
+        : undefined,
+    endingEffect:
+      typeof obj.endingEffect === 'string'
+        ? (obj.endingEffect as ClipPresetSettings['endingEffect'])
+        : undefined,
+    endingEmoji: typeof obj.endingEmoji === 'string' ? obj.endingEmoji.slice(0, 16) : undefined,
+    skullFraming:
+      typeof obj.skullFraming === 'string'
+        ? (obj.skullFraming as ClipPresetSettings['skullFraming'])
+        : undefined,
+    skullConfig: rawSkull,
+    censorProfanity: typeof obj.censorProfanity === 'boolean' ? obj.censorProfanity : undefined,
+    pinnedTag: typeof obj.pinnedTag === 'string' ? obj.pinnedTag.slice(0, 80) : undefined,
+    watermark: rawWatermark,
+    captionStyle,
+    captionAnimation:
+      typeof obj.captionAnimation === 'string'
+        ? (obj.captionAnimation as ClipPresetSettings['captionAnimation'])
+        : undefined,
+    neonOutlineConfig: clonePlainObject<NonNullable<ClipPresetSettings['neonOutlineConfig']>>(
+      obj.neonOutlineConfig
+    ),
+    cinematicGlowConfig: clonePlainObject<NonNullable<ClipPresetSettings['cinematicGlowConfig']>>(
+      obj.cinematicGlowConfig
+    ),
+    captionMode: VALID_CAPTION_MODES.has(String(obj.captionMode))
+      ? (String(obj.captionMode) as ClipPresetSettings['captionMode'])
+      : undefined,
+    captionMaxWords:
+      typeof obj.captionMaxWords === 'number'
+        ? Math.round(clampFinite(obj.captionMaxWords, 1, 8, 4))
+        : undefined,
+    captionOffset:
+      typeof obj.captionOffset === 'number'
+        ? clampFinite(obj.captionOffset, -5, 5, 0)
+        : undefined,
+    captionPosition,
+    captionX: typeof obj.captionX === 'number' ? clampFinite(obj.captionX, 5, 95, 50) : undefined,
+    captionY: typeof obj.captionY === 'number' ? clampFinite(obj.captionY, 5, 95, 85) : undefined,
+    captionSize,
+    subtitleLanguage:
+      typeof obj.subtitleLanguage === 'string'
+        ? (obj.subtitleLanguage as ClipPresetSettings['subtitleLanguage'])
+        : undefined,
+    onScreenTextEnabled:
+      typeof obj.onScreenTextEnabled === 'boolean' ? obj.onScreenTextEnabled : undefined,
+    onScreenTextStyle:
+      typeof obj.onScreenTextStyle === 'string'
+        ? (obj.onScreenTextStyle as ClipPresetSettings['onScreenTextStyle'])
+        : undefined,
+    onScreenTextAnimation:
+      typeof obj.onScreenTextAnimation === 'string'
+        ? (obj.onScreenTextAnimation as ClipPresetSettings['onScreenTextAnimation'])
+        : undefined,
+    onScreenTextPosition:
+      typeof obj.onScreenTextPosition === 'string'
+        ? (obj.onScreenTextPosition as ClipPresetSettings['onScreenTextPosition'])
+        : undefined,
+    onScreenTextX:
+      typeof obj.onScreenTextX === 'number' ? clampFinite(obj.onScreenTextX, 5, 95, 50) : undefined,
+    onScreenTextY:
+      typeof obj.onScreenTextY === 'number' ? clampFinite(obj.onScreenTextY, 5, 95, 16) : undefined,
+    onScreenTextSize:
+      typeof obj.onScreenTextSize === 'number'
+        ? clampFinite(obj.onScreenTextSize, 0.5, 2.5, 1)
+        : undefined,
+    onScreenTextBoxWidth:
+      typeof obj.onScreenTextBoxWidth === 'number'
+        ? clampFinite(obj.onScreenTextBoxWidth, 0, 96, 0)
+        : undefined,
+    onScreenTextBoxHeight:
+      typeof obj.onScreenTextBoxHeight === 'number'
+        ? clampFinite(obj.onScreenTextBoxHeight, 0, 35, 0)
+        : undefined,
+    gamingHookBanner: clonePlainObject<NonNullable<ClipPresetSettings['gamingHookBanner']>>(
+      obj.gamingHookBanner
+    ),
+    sfxEnabled: typeof obj.sfxEnabled === 'boolean' ? obj.sfxEnabled : undefined,
+    sfxVolume:
+      typeof obj.sfxVolume === 'number' ? clampFinite(obj.sfxVolume, 0, 1.5, 1) : undefined,
+    backgroundMusicEnabled:
+      typeof obj.backgroundMusicEnabled === 'boolean' ? obj.backgroundMusicEnabled : undefined,
+    backgroundMusicTrack:
+      obj.backgroundMusicTrack === 'joyful-chess' || obj.backgroundMusicTrack === 'none'
+        ? obj.backgroundMusicTrack
+        : undefined,
+    backgroundMusicVolume:
+      typeof obj.backgroundMusicVolume === 'number'
+        ? clampFinite(obj.backgroundMusicVolume, 0.05, 1, 0.42)
+        : undefined,
+    backgroundMusicStartBoundSec:
+      typeof obj.backgroundMusicStartBoundSec === 'number'
+        ? clampFinite(obj.backgroundMusicStartBoundSec, 0, 600, 46)
+        : undefined,
+    backgroundMusicEndSec:
+      typeof obj.backgroundMusicEndSec === 'number'
+        ? clampFinite(obj.backgroundMusicEndSec, 1, 600, 113)
+        : undefined,
+  };
+
+  return settings;
+}
+
+function makeImportedPresetId(candidateId: unknown, idx: number): string {
+  if (typeof candidateId === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(candidateId)) {
+    return candidateId;
+  }
+  return `preset_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function buildPresetExportBundle(presets: SavedClipPreset[]): ExportedPresetBundle {
+  return {
+    format: KLIPCUT_PRESET_FILE_FORMAT,
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    presets: presets.map((p) => ({
+      id: p.id,
+      name: p.name,
+      createdAt: p.createdAt,
+      settings: p.settings,
+    })),
+  };
+}
+
+export function makePresetExportFilename(nameOrCount: string | number): string {
+  if (typeof nameOrCount === 'number') {
+    const day = new Date().toISOString().slice(0, 10);
+    return `klipcut-presets-${nameOrCount}-${day}.klipcut-preset.json`;
+  }
+  const slug = nameOrCount
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return `${slug || 'studio-preset'}.klipcut-preset.json`;
+}
+
+export function parseImportedPresets(
+  rawInput: unknown,
+  fallbackName = 'Imported Preset'
+): ImportedPresetsResult {
+  let parsed: unknown = rawInput;
+  if (typeof rawInput === 'string') {
+    const trimmed = rawInput.trim();
+    if (!trimmed) {
+      return { presets: [], error: 'The uploaded preset file is empty.' };
+    }
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return {
+        presets: [],
+        error: 'Could not read this file. Please upload a valid .klipcut-preset.json or .json preset file.',
+      };
+    }
+  }
+
+  const candidateItems: Array<{ raw: unknown; nameHint?: string }> = [];
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) candidateItems.push({ raw: item });
+  } else if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.presets)) {
+      for (const item of obj.presets) candidateItems.push({ raw: item });
+    } else if (obj.preset && typeof obj.preset === 'object') {
+      candidateItems.push({ raw: obj.preset });
+    } else {
+      candidateItems.push({ raw: obj });
+    }
+  } else {
+    return {
+      presets: [],
+      error: 'Unsupported preset file structure.',
+    };
+  }
+
+  const cleanedFallback = fallbackName.replace(/\.(klipcut-preset\.)?json$/i, '').trim().slice(0, 60) || 'Imported Preset';
+  const validPresets: SavedClipPreset[] = [];
+  const seenIds = new Set<string>();
+
+  candidateItems.slice(0, 50).forEach((entry, idx) => {
+    if (!entry.raw || typeof entry.raw !== 'object' || Array.isArray(entry.raw)) return;
+    const item = entry.raw as Record<string, unknown>;
+
+    // Either a SavedClipPreset wrapper { name, settings } or raw ClipPresetSettings object
+    const rawSettings =
+      item.settings && typeof item.settings === 'object' && !Array.isArray(item.settings)
+        ? item.settings
+        : item;
+    const settings = sanitizeImportedPresetSettings(rawSettings);
+    if (!settings) return;
+
+    const rawName =
+      typeof item.name === 'string' && item.name.trim()
+        ? item.name.trim().slice(0, 60)
+        : validPresets.length === 0
+        ? cleanedFallback
+        : `${cleanedFallback} #${idx + 1}`;
+
+    let id = makeImportedPresetId(item.id, idx);
+    if (seenIds.has(id)) {
+      id = `${id}_${idx}`;
+    }
+    seenIds.add(id);
+
+    const createdAt =
+      typeof item.createdAt === 'string' && !Number.isNaN(Date.parse(item.createdAt))
+        ? item.createdAt
+        : new Date().toISOString();
+
+    validPresets.push({
+      id,
+      name: rawName,
+      createdAt,
+      settings,
+    });
+  });
+
+  if (validPresets.length === 0) {
+    return {
+      presets: [],
+      error: "This file doesn't look like a KlipCut Studio preset. Export a preset from KlipCut first.",
+    };
+  }
+
+  return { presets: validPresets };
+}
+
+export function mergeImportedPresets<T extends { id: string }>(
+  existing: T[],
+  imported: T[]
+): T[] {
+  const byId = new Map<string, T>();
+  const ordered: T[] = [];
+  for (const item of imported) {
+    if (!byId.has(item.id)) {
+      byId.set(item.id, item);
+      ordered.push(item);
+    }
+  }
+  for (const item of existing) {
+    if (!byId.has(item.id)) {
+      byId.set(item.id, item);
+      ordered.push(item);
+    }
+  }
+  return ordered.slice(0, 50);
+}
+
+export function downloadPresetJsonFile(payload: unknown, filename: string): void {
+  const json = JSON.stringify(payload, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+}
+
+export interface ImportedBrandingPresetItem {
+  id: string;
+  name: string;
+  createdAt: string;
+  watermark: {
+    enabled: boolean;
+    podcastName: string;
+    watermarkText: string;
+    socialHandle: string;
+    logoDataUrl?: string;
+    color: string;
+    size: number;
+    opacity: number;
+    position:
+      | 'above-subtitles'
+      | 'below-subtitles'
+      | 'bottom-center'
+      | 'top-left'
+      | 'top-right'
+      | 'bottom-left'
+      | 'bottom-right';
+  };
+}
+
+export function buildBrandingPresetExportBundle(presets: ImportedBrandingPresetItem[]) {
+  return {
+    format: KLIPCUT_BRANDING_PRESET_FILE_FORMAT,
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    brandingPresets: presets,
+  };
+}
+
+export function parseImportedBrandingPresets(
+  rawInput: unknown,
+  fallbackName = 'Imported Branding'
+): { presets: ImportedBrandingPresetItem[]; error?: string } {
+  let parsed: unknown = rawInput;
+  if (typeof rawInput === 'string') {
+    try {
+      parsed = JSON.parse(rawInput.trim());
+    } catch {
+      return { presets: [], error: 'Invalid JSON branding preset file.' };
+    }
+  }
+  const items: unknown[] = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object'
+    ? Array.isArray((parsed as Record<string, unknown>).brandingPresets)
+      ? ((parsed as Record<string, unknown>).brandingPresets as unknown[])
+      : [(parsed as Record<string, unknown>).preset || parsed]
+    : [];
+
+  const valid: ImportedBrandingPresetItem[] = [];
+  items.slice(0, 30).forEach((raw, idx) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+    const obj = raw as Record<string, unknown>;
+    const wm = obj.watermark && typeof obj.watermark === 'object' ? (obj.watermark as Record<string, unknown>) : null;
+    if (!wm) return;
+    const logoDataUrl = isSafeImageDataUrl(wm.logoDataUrl) ? wm.logoDataUrl : undefined;
+    valid.push({
+      id: makeImportedPresetId(obj.id, idx),
+      name:
+        typeof obj.name === 'string' && obj.name.trim()
+          ? obj.name.trim().slice(0, 60)
+          : `${fallbackName} #${idx + 1}`,
+      createdAt:
+        typeof obj.createdAt === 'string' && !Number.isNaN(Date.parse(obj.createdAt))
+          ? obj.createdAt
+          : new Date().toISOString(),
+      watermark: {
+        enabled: wm.enabled !== false,
+        podcastName: typeof wm.podcastName === 'string' ? wm.podcastName.slice(0, 80) : '',
+        watermarkText: typeof wm.watermarkText === 'string' ? wm.watermarkText.slice(0, 80) : '',
+        socialHandle: typeof wm.socialHandle === 'string' ? wm.socialHandle.slice(0, 80) : '',
+        logoDataUrl,
+        color: typeof wm.color === 'string' ? wm.color : '#FFFFFF',
+        size: clampFinite(wm.size, 0.6, 1.8, 1),
+        opacity: clampFinite(wm.opacity, 0.1, 1, 0.8),
+        position:
+          wm.position === 'above-subtitles' ||
+          wm.position === 'below-subtitles' ||
+          wm.position === 'bottom-center' ||
+          wm.position === 'top-left' ||
+          wm.position === 'top-right' ||
+          wm.position === 'bottom-left' ||
+          wm.position === 'bottom-right'
+            ? wm.position
+            : 'bottom-center',
+      },
+    });
+  });
+
+  if (valid.length === 0) {
+    return { presets: [], error: 'No valid Podcast branding preset found in this file.' };
+  }
+  return { presets: valid };
+}
+
+

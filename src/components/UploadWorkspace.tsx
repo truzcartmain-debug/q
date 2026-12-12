@@ -17,6 +17,7 @@ import {
   HardDrive,
   ShieldCheck,
   Gamepad2,
+  Download,
 } from 'lucide-react';
 import {
   AiExecutionMode,
@@ -34,7 +35,12 @@ import {
 } from '../types';
 import { formatBytes, formatDurationLabel } from '../utils/format';
 import { apiUrl } from '../lib/api';
-import { describePresetSettings } from '../lib/presets';
+import {
+  buildPresetExportBundle,
+  describePresetSettings,
+  downloadPresetJsonFile,
+  makePresetExportFilename,
+} from '../lib/presets';
 import { CompactNumberInput } from './CompactNumberInput';
 import { AI_EDIT_STYLES } from '../lib/autoEditTimeline';
 
@@ -48,6 +54,11 @@ interface UploadWorkspaceProps {
   savedPresets?: SavedClipPreset[];
   selectedPresetId?: string;
   onSelectPresetId?: (presetId: string) => void;
+  onImportPresets?: (
+    rawPayload: unknown,
+    fallbackName?: string,
+    opts?: { selectFirstForUpload?: boolean }
+  ) => Promise<{ imported: SavedClipPreset[]; error?: string }>;
   authUser?: AuthUser | null;
   onOpenAuth?: () => void;
   onUploadFile: (file: File) => void;
@@ -80,6 +91,7 @@ export function UploadWorkspace({
   savedPresets = [],
   selectedPresetId = '',
   onSelectPresetId,
+  onImportPresets,
   authUser = null,
   onOpenAuth,
   onUploadFile,
@@ -103,6 +115,34 @@ export function UploadWorkspace({
 }: UploadWorkspaceProps) {
   const [isDragging, setIsDragging] = useState(false);
   const dragDepth = useRef(0);
+  const presetFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [presetNotice, setPresetNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const handlePresetFileUpload = async (file: File) => {
+    if (!onImportPresets) return;
+    try {
+      const text = await file.text();
+      const result = await onImportPresets(text, file.name, { selectFirstForUpload: true });
+      if (result.error || result.imported.length === 0) {
+        setPresetNotice({
+          type: 'error',
+          text: result.error || 'Could not import preset file.',
+        });
+        return;
+      }
+      const label =
+        result.imported.length === 1
+          ? `Uploaded "${result.imported[0].name}" and selected for your next video.`
+          : `Uploaded ${result.imported.length} presets. "${result.imported[0].name}" is selected.`;
+      setPresetNotice({ type: 'success', text: label });
+      window.setTimeout(() => setPresetNotice(null), 5000);
+    } catch {
+      setPresetNotice({ type: 'error', text: 'Failed to read the selected preset file.' });
+    }
+  };
 
   const isBusy = Boolean(uploadProgress?.active || analyzingStage || sampleLoading);
 
@@ -1083,19 +1123,77 @@ export function UploadWorkspace({
               </div>
             )}
 
-            {savedPresets.length > 0 && onSelectPresetId && (
-              <div>
+            <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="upload-saved-preset"
-                  className="block text-xs font-medium text-zinc-600 mb-1.5"
+                  className="block text-xs font-semibold text-zinc-900"
                 >
-                  Apply Saved Studio Preset (Facecam, Text, Captions &amp; FX)
+                  Studio Preset (Use Anywhere)
                 </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={presetFileInputRef}
+                    type="file"
+                    accept=".json,.klipcut-preset.json,application/json"
+                    className="hidden"
+                    aria-label="Upload Studio Preset JSON file"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        void handlePresetFileUpload(file);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                  {onImportPresets && (
+                    <button
+                      type="button"
+                      onClick={() => presetFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                    >
+                      <Upload className="w-3 h-3" aria-hidden="true" />
+                      <span>Upload Preset</span>
+                    </button>
+                  )}
+                  {savedPresets.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const selected = savedPresets.find((p) => p.id === selectedPresetId);
+                        const targets = selected ? [selected] : savedPresets;
+                        const bundle = buildPresetExportBundle(targets);
+                        const filename = selected
+                          ? makePresetExportFilename(selected.name)
+                          : makePresetExportFilename(targets.length);
+                        downloadPresetJsonFile(bundle, filename);
+                        setPresetNotice({
+                          type: 'success',
+                          text: selected
+                            ? `Exported "${selected.name}" preset file.`
+                            : `Exported ${targets.length} presets as a portable bundle.`,
+                        });
+                        window.setTimeout(() => setPresetNotice(null), 4000);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      <span>
+                        {selectedPresetId && savedPresets.some((p) => p.id === selectedPresetId)
+                          ? 'Export'
+                          : `Export All (${savedPresets.length})`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {onSelectPresetId && (
                 <select
                   id="upload-saved-preset"
                   value={selectedPresetId}
                   onChange={(e) => onSelectPresetId(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950 focus:bg-white cursor-pointer"
+                  className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950 cursor-pointer"
                 >
                   <option value="">Default — No preset override</option>
                   {savedPresets.map((preset) => (
@@ -1104,13 +1202,25 @@ export function UploadWorkspace({
                     </option>
                   ))}
                 </select>
-                {selectedPresetId && (
-                  <p className="text-[11px] text-zinc-500 mt-1">
-                    New clips created from this video will automatically use this preset.
-                  </p>
-                )}
-              </div>
-            )}
+              )}
+
+              {presetNotice && (
+                <p
+                  role={presetNotice.type === 'error' ? 'alert' : 'status'}
+                  className={`text-[11px] font-medium ${
+                    presetNotice.type === 'error' ? 'text-red-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {presetNotice.text}
+                </p>
+              )}
+
+              <p className="text-[11px] text-zinc-500">
+                {selectedPresetId && savedPresets.some((p) => p.id === selectedPresetId)
+                  ? 'New clips created from this video will automatically use this preset.'
+                  : 'Upload an exported .klipcut-preset.json file to apply your Studio setup on any device.'}
+              </p>
+            </div>
 
             {/* Clean Hairline Toggles */}
             <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-lg bg-zinc-50/50">
