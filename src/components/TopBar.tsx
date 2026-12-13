@@ -9,11 +9,9 @@ import {
   LogOut,
   Mic,
   Scissors,
-  ShieldCheck,
-  Shield,
   Upload,
 } from 'lucide-react';
-import { AuthUser, OwnerModeStatusResponse } from '../types';
+import { AuthUser } from '../types';
 
 export type WorkspaceTab = 'library' | 'studio' | 'podcast' | 'transcript' | 'exports';
 
@@ -28,8 +26,6 @@ interface TopBarProps {
   onOpenAuth: () => void;
   onSignOut: () => void;
   onOpenAiUsage?: () => void;
-  ownerStatus?: OwnerModeStatusResponse | null;
-  onOpenOwnerMode: () => void;
 }
 
 export function TopBar({
@@ -43,8 +39,6 @@ export function TopBar({
   onOpenAuth,
   onSignOut,
   onOpenAiUsage,
-  ownerStatus,
-  onOpenOwnerMode,
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -167,32 +161,8 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: OWNER MODE + AI Usage + Account Sign-In / Profile + Primary Upload CTA */}
+        {/* Zone 3: AI Usage + Account Sign-In / Profile + Primary Upload CTA */}
         <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
-          {ownerStatus?.featureEnabled !== false && (
-            <button
-              type="button"
-              onClick={onOpenOwnerMode}
-              title={
-                ownerStatus?.active !== false
-                  ? 'Owner Mode is ON for everyone (credits bypassed). Click to switch to Customer Mode or view activity.'
-                  : 'Customer Mode is active (standard credit limits). Click to switch Owner Mode back ON.'
-              }
-              aria-label={ownerStatus?.active !== false ? 'OWNER MODE ON' : 'CUSTOMER MODE'}
-              className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 md:py-2 rounded-lg border text-[10px] sm:text-xs font-bold tracking-tight transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0 ${
-                ownerStatus?.active !== false
-                  ? 'border-amber-400 bg-amber-100 hover:bg-amber-200/90 text-amber-950 shadow-xs'
-                  : 'border-zinc-300 bg-zinc-100 hover:bg-zinc-200 text-zinc-900'
-              }`}
-            >
-              {ownerStatus?.active !== false ? (
-                <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-800 shrink-0" aria-hidden="true" />
-              ) : (
-                <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-zinc-700 shrink-0" aria-hidden="true" />
-              )}
-              <span>{ownerStatus?.active !== false ? 'OWNER MODE · ON' : 'CUSTOMER MODE'}</span>
-            </button>
-          )}
           {onOpenAiUsage && (
             <button
               type="button"

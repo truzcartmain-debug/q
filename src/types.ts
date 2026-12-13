@@ -622,75 +622,12 @@ export interface AiModelQuotaSummary {
   lastFailureAt: string | null;
 }
 
-export interface CustomerCreditUsageSummary {
-  dailyCreditsUsed: number;
-  dailyCreditLimit: number;
-  dailyCreditsRemaining: number;
-  monthlyCreditsUsed: number;
-  monthlyCreditLimit: number;
-  monthlyCreditsRemaining: number;
-  dailyRequests: number;
-  monthlyRequests: number;
-  dayKey: string;
-  monthKey: string;
-}
-
 export interface EmergencySpendCapSummary {
   dailySpendUsd: number;
   dailyCapUsd: number;
   monthlySpendUsd: number;
   monthlyCapUsd: number;
   capReached: boolean;
-}
-
-export interface OwnerTotalsSummary {
-  dayKey: string;
-  monthKey: string;
-  dailyRequests: number;
-  monthlyRequests: number;
-  dailyCreditsBypassed: number;
-  monthlyCreditsBypassed: number;
-  dailySpendUsd: number;
-  monthlySpendUsd: number;
-}
-
-export interface OwnerModeStatusResponse {
-  featureEnabled: boolean;
-  ownerConfigured: boolean;
-  active: boolean;
-  mode?: 'owner' | 'customer';
-  ownerEmail: string | null;
-  role: 'user' | 'owner';
-  creditsBypassed: boolean;
-  providerRateLimitsEnforced: boolean;
-  billingCapsEnforced: boolean;
-  customerUsage: CustomerCreditUsageSummary;
-  emergencySpendCap: EmergencySpendCapSummary;
-  ownerTotals?: OwnerTotalsSummary;
-}
-
-export interface OwnerActivityEntry {
-  id: string;
-  timestamp: string;
-  ownerEmail: string;
-  event:
-    | 'owner_claimed'
-    | 'owner_activated'
-    | 'owner_deactivated'
-    | 'credit_bypass'
-    | 'spend_cap_blocked';
-  action?: string;
-  creditsBypassed: number;
-  estimatedCostUsd: number;
-  modelUsed?: string;
-  providerUsed?: string;
-  note?: string;
-}
-
-export interface OwnerActivityReport {
-  totals: OwnerTotalsSummary;
-  entries: OwnerActivityEntry[];
-  emergencySpendCap: EmergencySpendCapSummary;
 }
 
 export interface AiUsageSnapshot {
@@ -707,9 +644,7 @@ export interface AiUsageSnapshot {
     cacheEntries: number;
     inFlightRequests: number;
   };
-  customerUsage?: CustomerCreditUsageSummary;
   emergencySpendCap?: EmergencySpendCapSummary;
-  ownerModeActive?: boolean;
 }
 
 export interface AnalysisSettings {
@@ -844,7 +779,6 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  role?: 'user' | 'owner';
   createdAt: string;
 }
 

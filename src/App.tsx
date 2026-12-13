@@ -12,7 +12,6 @@ import { TranscriptView } from './components/TranscriptView';
 import { ExportsView } from './components/ExportsView';
 import { AuthModal } from './components/AuthModal';
 import { AiUsageDashboardModal } from './components/AiUsageDashboardModal';
-import { OwnerModeModal } from './components/OwnerModeModal';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -27,7 +26,6 @@ import {
   ExportQuality,
   ExportRecord,
   OnScreenTextAiMode,
-  OwnerModeStatusResponse,
   SavedClipPreset,
   SfxIntensity,
   SubtitleLanguage,
@@ -41,10 +39,8 @@ import {
   apiUrl,
   getAuthHeaders,
   safeParseJson,
-  setAppMode,
   setAuthToken,
   setMediaToken,
-  setOwnerToken,
   setSelectedAiModeHeader,
   setSelectedAiModelHeader,
 } from './lib/api';
@@ -263,9 +259,6 @@ export default function App() {
   });
   const [probingModels, setProbingModels] = useState(false);
   const [aiUsageModalOpen, setAiUsageModalOpen] = useState(false);
-  const [ownerModalOpen, setOwnerModalOpen] = useState(false);
-  const [ownerStatus, setOwnerStatus] = useState<OwnerModeStatusResponse | null>(null);
-  const [turningOffOwnerMode, setTurningOffOwnerMode] = useState(false);
   const [autoAnalyze, setAutoAnalyze] = useState(true);
 
   const [uploadProgress, setUploadProgress] = useState<{
@@ -379,80 +372,6 @@ export default function App() {
     }
   }, [settings.aiMode]);
 
-  const refreshOwnerStatus = useCallback(async (): Promise<OwnerModeStatusResponse | null> => {
-    try {
-      const res = await apiFetch('/api/owner/status');
-      const data = await safeParseJson<OwnerModeStatusResponse>(res);
-      if (res.ok && typeof data.featureEnabled === 'boolean') {
-        if (!data.active || !data.featureEnabled) {
-          setOwnerToken(null);
-        }
-        setOwnerStatus(data);
-        return data;
-      }
-    } catch {
-      // Ignore owner status refresh error
-    }
-    return null;
-  }, []);
-
-  const handleOwnerStatusChange = useCallback(
-    (nextStatus: OwnerModeStatusResponse, nextOwnerToken?: string | null) => {
-      if (nextOwnerToken !== undefined) {
-        setOwnerToken(nextOwnerToken);
-      }
-      if (!nextStatus.active || !nextStatus.featureEnabled) {
-        setOwnerToken(null);
-      }
-      if (nextStatus.featureEnabled) {
-        setAppMode(nextStatus.active ? 'owner' : 'customer');
-      }
-      setOwnerStatus(nextStatus);
-    },
-    []
-  );
-
-  const handleTurnOffOwnerMode = useCallback(async () => {
-    if (turningOffOwnerMode) return;
-    setTurningOffOwnerMode(true);
-    setAppMode('customer');
-    try {
-      const res = await apiFetch('/api/owner/deactivate', { method: 'POST' });
-      const data = await safeParseJson<{ ok?: boolean; status?: OwnerModeStatusResponse }>(res);
-      setOwnerToken(null);
-      if (data.status) {
-        setOwnerStatus(data.status);
-      } else {
-        await refreshOwnerStatus();
-      }
-    } catch {
-      setOwnerToken(null);
-      await refreshOwnerStatus();
-    } finally {
-      setTurningOffOwnerMode(false);
-    }
-  }, [turningOffOwnerMode, refreshOwnerStatus]);
-
-  const handleTurnOnOwnerMode = useCallback(async () => {
-    if (turningOffOwnerMode) return;
-    setTurningOffOwnerMode(true);
-    setAppMode('owner');
-    try {
-      const res = await apiFetch('/api/owner/activate', { method: 'POST' });
-      const data = await safeParseJson<{ ok?: boolean; status?: OwnerModeStatusResponse }>(res);
-      setOwnerToken(null);
-      if (data.status) {
-        setOwnerStatus(data.status);
-      } else {
-        await refreshOwnerStatus();
-      }
-    } catch {
-      await refreshOwnerStatus();
-    } finally {
-      setTurningOffOwnerMode(false);
-    }
-  }, [turningOffOwnerMode, refreshOwnerStatus]);
-
   const handleProbeModels = useCallback(
     async (force = true) => {
       if (probingModels) return;
@@ -480,10 +399,9 @@ export default function App() {
         // ignore probe error
       } finally {
         setProbingModels(false);
-        void refreshOwnerStatus();
       }
     },
-    [probingModels, settings.aiMode, refreshOwnerStatus]
+    [probingModels, settings.aiMode]
   );
 
   const handleAiModeChange = useCallback(
@@ -639,18 +557,8 @@ export default function App() {
           }>(r)
         )
         .catch(() => null),
-      apiFetch('/api/owner/status')
-        .then((r) => safeParseJson<OwnerModeStatusResponse>(r))
-        .catch(() => null),
     ])
-      .then(async ([authRes, vidRes, expRes, presetRes, modelRes, ownerRes]) => {
-        if (ownerRes && typeof (ownerRes as OwnerModeStatusResponse).featureEnabled === 'boolean') {
-          const st = ownerRes as OwnerModeStatusResponse;
-          if (!st.active || !st.featureEnabled) {
-            setOwnerToken(null);
-          }
-          setOwnerStatus(st);
-        }
+      .then(async ([authRes, vidRes, expRes, presetRes, modelRes]) => {
         if (modelRes) {
           const modelData = modelRes as {
             selectedMode?: AiExecutionMode;
@@ -863,11 +771,7 @@ export default function App() {
         }).catch(() => undefined);
       }
 
-      if (user.role !== 'owner') {
-        setOwnerToken(null);
-      }
       await refreshWorkspaceVideosAndExports();
-      await refreshOwnerStatus();
     },
     [
       savedPresets,
@@ -877,7 +781,6 @@ export default function App() {
       autoAnalyze,
       selectedUploadPresetId,
       refreshWorkspaceVideosAndExports,
-      refreshOwnerStatus,
     ]
   );
 
@@ -888,7 +791,6 @@ export default function App() {
       // Ignore logout network issues
     }
     setAuthToken(null);
-    setOwnerToken(null);
     setMediaToken(null);
     setAuthUser(null);
     const guestPresets = loadLocalPresets(null);
@@ -898,8 +800,7 @@ export default function App() {
     setCustomSkulls(guestSkulls);
     setActiveCustomSkullId(loadActiveSkullId(null) || guestSkulls[0]?.id || '');
     await refreshWorkspaceVideosAndExports();
-    await refreshOwnerStatus();
-  }, [refreshWorkspaceVideosAndExports, refreshOwnerStatus]);
+  }, [refreshWorkspaceVideosAndExports]);
 
   const runAnalysis = useCallback(
     async (projectId: string, customSettings?: AnalysisSettings) => {
@@ -1005,17 +906,15 @@ export default function App() {
         }
         setActiveTab('studio');
         refreshAiModelsCatalog(cfg.aiMode || 'normal');
-        void refreshOwnerStatus();
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to analyze video.';
         setErrorMessage(msg);
         refreshAiModelsCatalog(cfg.aiMode || 'normal');
-        void refreshOwnerStatus();
       } finally {
         setAnalyzingStage(null);
       }
     },
-    [settings, savedPresets, selectedUploadPresetId, refreshAiModelsCatalog, refreshOwnerStatus]
+    [settings, savedPresets, selectedUploadPresetId, refreshAiModelsCatalog]
   );
 
   const handleUploadFile = async (
@@ -2498,82 +2397,7 @@ export default function App() {
         onOpenAuth={() => setAuthModalOpen(true)}
         onSignOut={handleSignOut}
         onOpenAiUsage={() => setAiUsageModalOpen(true)}
-        ownerStatus={ownerStatus}
-        onOpenOwnerMode={() => setOwnerModalOpen(true)}
       />
-
-      {ownerStatus?.featureEnabled !== false && ownerStatus?.active !== false && (
-        <div
-          role="status"
-          aria-label="Owner Mode Active Indicator"
-          className="bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950"
-        >
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-400 text-zinc-950 text-[10px] font-bold uppercase tracking-wide shrink-0">
-              OWNER MODE · ON
-            </span>
-            <span className="font-medium truncate">
-              Open for everyone · App daily &amp; monthly credits bypassed · Provider limits &amp; emergency spend cap ($
-              {(ownerStatus?.emergencySpendCap?.dailySpendUsd ?? 0).toFixed(2)}/$
-              {(ownerStatus?.emergencySpendCap?.dailyCapUsd ?? 25).toFixed(2)} daily) enforced
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setOwnerModalOpen(true)}
-              className="px-2.5 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 font-semibold cursor-pointer"
-            >
-              Mode &amp; Activity
-            </button>
-            <button
-              type="button"
-              disabled={turningOffOwnerMode}
-              onClick={() => void handleTurnOffOwnerMode()}
-              className="px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white font-semibold cursor-pointer disabled:opacity-50"
-            >
-              {turningOffOwnerMode ? 'Switching...' : 'Turn OFF (Customer Mode)'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {ownerStatus?.featureEnabled !== false && ownerStatus && !ownerStatus.active && (
-        <div
-          role="status"
-          aria-label="Customer Mode Active Indicator"
-          className="bg-zinc-100 border-b border-zinc-200 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-800"
-        >
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center px-2 py-0.5 rounded bg-zinc-950 text-white text-[10px] font-bold uppercase tracking-wide shrink-0">
-              CUSTOMER MODE · ON
-            </span>
-            <span className="font-medium truncate">
-              Standard daily ({ownerStatus.customerUsage.dailyCreditsUsed}/
-              {ownerStatus.customerUsage.dailyCreditLimit}) &amp; monthly (
-              {ownerStatus.customerUsage.monthlyCreditsUsed}/
-              {ownerStatus.customerUsage.monthlyCreditLimit}) credit limits enforced
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setOwnerModalOpen(true)}
-              className="px-2.5 py-1 rounded-md border border-zinc-300 bg-white hover:bg-zinc-200 text-zinc-900 font-semibold cursor-pointer"
-            >
-              Mode Details
-            </button>
-            <button
-              type="button"
-              disabled={turningOffOwnerMode}
-              onClick={() => void handleTurnOnOwnerMode()}
-              className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold cursor-pointer disabled:opacity-50"
-            >
-              {turningOffOwnerMode ? 'Switching...' : 'Turn Owner Mode ON'}
-            </button>
-          </div>
-        </div>
-      )}
 
       {errorMessage && activeTab !== 'library' && (
         <div
@@ -2814,14 +2638,6 @@ export default function App() {
         aiMode={settings.aiMode || 'normal'}
         onProbeModels={() => handleProbeModels(true)}
         probingModels={probingModels}
-      />
-
-      <OwnerModeModal
-        isOpen={ownerModalOpen}
-        onClose={() => setOwnerModalOpen(false)}
-        status={ownerStatus}
-        onStatusChange={handleOwnerStatusChange}
-        onRefreshStatus={refreshOwnerStatus}
       />
     </div>
   );

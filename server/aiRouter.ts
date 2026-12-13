@@ -21,7 +21,6 @@ import {
   type PersistedModelHealth,
 } from "./aiQuota.ts";
 import {
-  CreditLimitError,
   EmergencySpendCapError,
   enforceAiCreditAndSpendGuard,
   recordAiUsageOutcome,

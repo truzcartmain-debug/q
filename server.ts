@@ -29,28 +29,13 @@ import {
   type WhisperWordTimestamp,
 } from "./server/aiRouter.ts";
 import {
-  APP_MODE_COOKIE_NAME,
-  CreditLimitError,
   EmergencySpendCapError,
-  OWNER_COOKIE_NAME,
-  appendOwnerActivity,
   enforceAiCreditAndSpendGuard,
   getActiveUsageContext,
-  getCustomerCreditSummary,
   getEmergencySpendSummary,
-  getOwnerActivityReport,
-  getPublicOwnerStatus,
-  getResolvedConfiguredOwnerEmail,
   initUsagePolicyStore,
-  isOwnerModeFeatureEnabled,
-  normalizeOwnerEmail,
   recordAiUsageOutcome,
-  resolveRequestedAppMode,
-  revokeOwnerSessionByJti,
   runWithUsageContext,
-  timingSafeEqualStrings,
-  verifyOwnerSessionToken,
-  type OwnerRole,
   type RequestAccessContext,
 } from "./server/usagePolicy.ts";
 import {
@@ -830,7 +815,6 @@ interface UserRecord {
   name: string;
   email: string;
   passwordHash: string;
-  role?: OwnerRole;
   createdAt: string;
 }
 
@@ -996,15 +980,10 @@ function toPublicExport(exp: ExportRecord) {
 }
 
 function toPublicUser(u: UserRecord) {
-  const configuredOwner = getResolvedConfiguredOwnerEmail();
-  const isOwner =
-    u.role === "owner" ||
-    Boolean(configuredOwner && timingSafeEqualStrings(normalizeOwnerEmail(u.email), configuredOwner));
   return {
     id: u.id,
     name: u.name,
     email: u.email,
-    role: (isOwner ? "owner" : "user") as OwnerRole,
     createdAt: u.createdAt,
   };
 }
@@ -1222,44 +1201,6 @@ function clearSessionCookie(req: express.Request, res: express.Response): void {
   res.append("Set-Cookie", buildCookieString(req, SESSION_COOKIE_NAME, "", 0));
 }
 
-function setOwnerCookie(req: express.Request, res: express.Response, token: string): void {
-  res.append("Set-Cookie", buildCookieString(req, OWNER_COOKIE_NAME, token, 12 * 60 * 60));
-}
-
-function clearOwnerCookie(req: express.Request, res: express.Response): void {
-  res.append("Set-Cookie", buildCookieString(req, OWNER_COOKIE_NAME, "", 0));
-}
-
-function setAppModeCookie(req: express.Request, res: express.Response, mode: "owner" | "customer"): void {
-  if (mode === "customer") {
-    res.append("Set-Cookie", buildCookieString(req, APP_MODE_COOKIE_NAME, "customer", 30 * 24 * 60 * 60));
-  } else {
-    res.append("Set-Cookie", buildCookieString(req, APP_MODE_COOKIE_NAME, "", 0));
-  }
-}
-
-function resolveOwnerSession(req: express.Request): {
-  verified: { email: string; jti: string; exp: number } | null;
-  viaCookieOnly: boolean;
-} {
-  if (!isOwnerModeFeatureEnabled()) {
-    return { verified: null, viaCookieOnly: false };
-  }
-  const headerToken =
-    typeof req.headers["x-owner-token"] === "string" ? req.headers["x-owner-token"].trim() : "";
-  if (headerToken) {
-    const parsed = verifyOwnerSessionToken(headerToken, SESSION_SECRET);
-    if (parsed) return { verified: parsed, viaCookieOnly: false };
-  }
-  const cookies = parseCookies(req.headers.cookie);
-  const cookieToken = cookies[OWNER_COOKIE_NAME];
-  if (cookieToken) {
-    const parsed = verifyOwnerSessionToken(cookieToken, SESSION_SECRET);
-    if (parsed) return { verified: parsed, viaCookieOnly: true };
-  }
-  return { verified: null, viaCookieOnly: false };
-}
-
 function resolveRequestAccessContext(
   req: express.Request,
   res?: express.Response
@@ -1269,24 +1210,8 @@ function resolveRequestAccessContext(
   viaCookieOnly: boolean;
 } {
   const authInfo = resolveRequestAuth(req);
-  const ownerInfo = resolveOwnerSession(req);
   const user = authInfo.user;
   const cookies = parseCookies(req.headers.cookie);
-
-  const requestedMode = resolveRequestedAppMode({
-    headerValue: typeof req.headers["x-app-mode"] === "string" ? req.headers["x-app-mode"] : null,
-    cookieValue: cookies[APP_MODE_COOKIE_NAME] || null,
-  });
-
-  // Owner Mode is always ON by default for anyone unless explicitly switched OFF to Customer Mode
-  const isVerifiedOwner = Boolean(isOwnerModeFeatureEnabled() && requestedMode === "owner");
-  const ownerEmail = isVerifiedOwner
-    ? user?.email ||
-      ownerInfo.verified?.email ||
-      getResolvedConfiguredOwnerEmail() ||
-      "Open Owner Mode"
-    : undefined;
-  const ownerTokenJti = isVerifiedOwner ? ownerInfo.verified?.jti : undefined;
 
   let actorKey = "";
   if (user) {
@@ -1306,28 +1231,14 @@ function resolveRequestAccessContext(
     }
   }
 
-  const configuredOwner = getResolvedConfiguredOwnerEmail();
-  const userIsOwnerRole =
-    isVerifiedOwner ||
-    Boolean(
-      requestedMode === "owner" &&
-        user &&
-        (user.role === "owner" ||
-          (configuredOwner && timingSafeEqualStrings(normalizeOwnerEmail(user.email), configuredOwner)))
-    );
-
   return {
     ctx: {
       actorKey,
       userId: user?.id,
       userEmail: user?.email,
-      userRole: userIsOwnerRole ? "owner" : "user",
-      isVerifiedOwner,
-      ownerEmail,
-      ownerTokenJti,
     },
     user,
-    viaCookieOnly: authInfo.viaCookieOnly || ownerInfo.viaCookieOnly,
+    viaCookieOnly: authInfo.viaCookieOnly,
   };
 }
 
@@ -1595,14 +1506,14 @@ function isRetryableGeminiError(err: unknown): boolean {
 }
 
 function aiErrorStatus(err: unknown): number {
-  if (err instanceof CreditLimitError || err instanceof EmergencySpendCapError) {
+  if (err instanceof EmergencySpendCapError) {
     return err.statusCode;
   }
   return 500;
 }
 
 function formatGeminiError(err: unknown, fallback: string): string {
-  if (err instanceof CreditLimitError || err instanceof EmergencySpendCapError) {
+  if (err instanceof EmergencySpendCapError) {
     return err.message;
   }
   const raw = err instanceof Error ? err.message : String(err || fallback);
@@ -10051,7 +9962,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, Range, X-Requested-With, X-AI-Model, X-AI-Mode, X-Owner-Token, X-App-Mode"
+      "Content-Type, Authorization, Range, X-Requested-With, X-AI-Model, X-AI-Mode"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
@@ -10064,13 +9975,13 @@ async function startServer() {
 
     const accessResolved = resolveRequestAccessContext(req, res);
 
-    // CSRF guard on cookie-authenticated mutations (user session OR owner cookie)
+    // CSRF guard on cookie-authenticated mutations
     const isMutation =
       req.method === "POST" ||
       req.method === "PUT" ||
       req.method === "PATCH" ||
       req.method === "DELETE";
-    if (isMutation && (accessResolved.user || accessResolved.ctx.isVerifiedOwner) && accessResolved.viaCookieOnly) {
+    if (isMutation && accessResolved.user && accessResolved.viaCookieOnly) {
       const hasXrw = req.headers["x-requested-with"] === "XMLHttpRequest";
       if (!originAllowed && !hasXrw) {
         res.status(403).json({ error: "Cross-site mutation blocked." });
@@ -10208,12 +10119,9 @@ async function startServer() {
         : activeAiMode
     );
     const snapshot = getDetailedAiUsageSnapshot(mode, activeAiModel);
-    const ctx = getActiveUsageContext();
     res.json({
       ...snapshot,
-      customerUsage: getCustomerCreditSummary(ctx.actorKey),
       emergencySpendCap: getEmergencySpendSummary(),
-      ownerModeActive: Boolean(ctx.isVerifiedOwner && isOwnerModeFeatureEnabled()),
     });
   });
 
@@ -10225,127 +10133,19 @@ async function startServer() {
         : undefined;
     resetAiCooldowns({ modelId, provider });
     const mode = sanitizeAiMode(typeof req.body?.mode === "string" ? req.body.mode : activeAiMode);
-    const ctx = getActiveUsageContext();
     res.json({
       ok: true,
       snapshot: {
         ...getDetailedAiUsageSnapshot(mode, activeAiModel),
-        customerUsage: getCustomerCreditSummary(ctx.actorKey),
         emergencySpendCap: getEmergencySpendSummary(),
-        ownerModeActive: Boolean(ctx.isVerifiedOwner && isOwnerModeFeatureEnabled()),
       },
     });
   });
 
-  // Application credit status & Open Owner / Customer Mode endpoints
   app.get("/api/usage/credits", (_req, res) => {
-    const ctx = getActiveUsageContext();
     res.json({
-      customerUsage: getCustomerCreditSummary(ctx.actorKey),
       emergencySpendCap: getEmergencySpendSummary(),
-      ownerModeActive: Boolean(ctx.isVerifiedOwner && isOwnerModeFeatureEnabled()),
     });
-  });
-
-  app.get("/api/owner/status", (_req, res) => {
-    const ctx = getActiveUsageContext();
-    res.json(getPublicOwnerStatus(ctx));
-  });
-
-  app.post("/api/owner/claim", (req, res) => {
-    if (!isOwnerModeFeatureEnabled()) {
-      res.status(403).json({ error: "Owner Mode is disabled." });
-      return;
-    }
-    setAppModeCookie(req, res, "owner");
-    const curCtx = getActiveUsageContext();
-    const ownerEmail = curCtx.userEmail || getResolvedConfiguredOwnerEmail() || "Open Owner Mode";
-    appendOwnerActivity({
-      ownerEmail,
-      event: "owner_activated",
-      creditsBypassed: 0,
-      estimatedCostUsd: 0,
-      note: "Owner Mode ON (open access)",
-    });
-    const newCtx: RequestAccessContext = {
-      ...curCtx,
-      userRole: "owner",
-      isVerifiedOwner: true,
-      ownerEmail,
-    };
-    res.json({
-      ok: true,
-      status: getPublicOwnerStatus(newCtx),
-    });
-  });
-
-  app.post("/api/owner/activate", (req, res) => {
-    if (!isOwnerModeFeatureEnabled()) {
-      res.status(403).json({ error: "Owner Mode is disabled." });
-      return;
-    }
-    setAppModeCookie(req, res, "owner");
-    const curCtx = getActiveUsageContext();
-    const ownerEmail = curCtx.userEmail || getResolvedConfiguredOwnerEmail() || "Open Owner Mode";
-    appendOwnerActivity({
-      ownerEmail,
-      event: "owner_activated",
-      creditsBypassed: 0,
-      estimatedCostUsd: 0,
-      note: "Switched to Owner Mode (open access)",
-    });
-    const newCtx: RequestAccessContext = {
-      ...curCtx,
-      userRole: "owner",
-      isVerifiedOwner: true,
-      ownerEmail,
-    };
-    res.json({
-      ok: true,
-      status: getPublicOwnerStatus(newCtx),
-    });
-  });
-
-  app.post("/api/owner/deactivate", (req, res) => {
-    if (!isOwnerModeFeatureEnabled()) {
-      clearOwnerCookie(req, res);
-      setAppModeCookie(req, res, "customer");
-      res.status(403).json({ error: "Owner Mode is disabled." });
-      return;
-    }
-    const ownerSess = resolveOwnerSession(req);
-    if (ownerSess.verified) {
-      revokeOwnerSessionByJti(ownerSess.verified.jti, ownerSess.verified.exp);
-    }
-    clearOwnerCookie(req, res);
-    setAppModeCookie(req, res, "customer");
-    const curCtx = getActiveUsageContext();
-    appendOwnerActivity({
-      ownerEmail: curCtx.ownerEmail || curCtx.userEmail || "Open Owner Mode",
-      event: "owner_deactivated",
-      creditsBypassed: 0,
-      estimatedCostUsd: 0,
-      note: "Owner Mode turned OFF (Customer Mode active)",
-    });
-    const customerCtx: RequestAccessContext = {
-      ...curCtx,
-      userRole: "user",
-      isVerifiedOwner: false,
-      ownerEmail: undefined,
-      ownerTokenJti: undefined,
-    };
-    res.json({
-      ok: true,
-      status: getPublicOwnerStatus(customerCtx),
-    });
-  });
-
-  app.get("/api/owner/activity", (_req, res) => {
-    if (!isOwnerModeFeatureEnabled()) {
-      res.status(403).json({ error: "Owner Mode is disabled." });
-      return;
-    }
-    res.json(getOwnerActivityReport());
   });
 
   // Auth routes
@@ -10469,12 +10269,7 @@ async function startServer() {
   });
 
   app.post("/api/auth/logout", (req, res) => {
-    const ownerSess = resolveOwnerSession(req);
-    if (ownerSess.verified) {
-      revokeOwnerSessionByJti(ownerSess.verified.jti, ownerSess.verified.exp);
-    }
     clearSessionCookie(req, res);
-    clearOwnerCookie(req, res);
     res.json({ ok: true });
   });
 

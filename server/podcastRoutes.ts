@@ -31,7 +31,6 @@ import {
 import { SFX_CATALOG } from "../src/data/sfxLibrary.ts";
 import { checkQuotaPreFlight, recordRequestDispatch } from "./aiQuota.ts";
 import {
-  CreditLimitError,
   EmergencySpendCapError,
   enforceAiCreditAndSpendGuard,
   recordAiUsageOutcome,
@@ -2285,10 +2284,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
         mediaUrl: `/api/podcast/broll/${safeId(project.id)}/${encodeURIComponent(fname)}`,
       });
     } catch (err) {
-      const status =
-        err instanceof CreditLimitError || err instanceof EmergencySpendCapError
-          ? err.statusCode
-          : 502;
+      const status = err instanceof EmergencySpendCapError ? err.statusCode : 502;
       res.status(status).json({
         error:
           err instanceof Error

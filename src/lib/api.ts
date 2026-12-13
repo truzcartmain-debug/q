@@ -8,58 +8,14 @@ import {
 const rawBase = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '';
 export const API_BASE_URL = rawBase.replace(/\/+$/, '');
 
-const APP_MODE_STORAGE_KEY = 'klipcut_app_mode';
-
-function readStoredAppMode(): 'owner' | 'customer' {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage.getItem(APP_MODE_STORAGE_KEY) === 'customer'
-        ? 'customer'
-        : 'owner';
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 'owner';
-}
-
 // Session Bearer token kept strictly in JS memory (never stored in localStorage/sessionStorage)
 let inMemoryAuthToken: string | null = null;
-let inMemoryOwnerToken: string | null = null;
 let inMemoryMediaToken: string | null = null;
 let inMemoryAiModel: string | null = null;
 let inMemoryAiMode: string | null = null;
-let inMemoryAppMode: 'owner' | 'customer' = readStoredAppMode();
 
 export function setAuthToken(token: string | null): void {
   inMemoryAuthToken = token && token.trim() ? token.trim() : null;
-}
-
-export function setOwnerToken(token: string | null): void {
-  inMemoryOwnerToken = token && token.trim() ? token.trim() : null;
-}
-
-export function getOwnerToken(): string | null {
-  return inMemoryOwnerToken;
-}
-
-export function getAppMode(): 'owner' | 'customer' {
-  return inMemoryAppMode;
-}
-
-export function setAppMode(mode: 'owner' | 'customer'): void {
-  inMemoryAppMode = mode === 'customer' ? 'customer' : 'owner';
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      if (inMemoryAppMode === 'customer') {
-        window.localStorage.setItem(APP_MODE_STORAGE_KEY, 'customer');
-      } else {
-        window.localStorage.removeItem(APP_MODE_STORAGE_KEY);
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
 }
 
 export function setMediaToken(token: string | null): void {
@@ -77,13 +33,9 @@ export function setSelectedAiModeHeader(mode: string | null): void {
 export function getAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     'X-Requested-With': 'XMLHttpRequest',
-    'X-App-Mode': inMemoryAppMode,
   };
   if (inMemoryAuthToken) {
     headers.Authorization = `Bearer ${inMemoryAuthToken}`;
-  }
-  if (inMemoryOwnerToken) {
-    headers['X-Owner-Token'] = inMemoryOwnerToken;
   }
   if (inMemoryAiModel && inMemoryAiModel !== 'auto') {
     headers['X-AI-Model'] = inMemoryAiModel;
