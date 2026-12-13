@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
   buildVaultCacheKey,
+  dedupeUniqueSourceProjects,
   findReusableUploadedProject,
   formatContentSignature,
   getRestorableVaultEntries,
@@ -162,5 +163,18 @@ test('getRestorableVaultEntries hides videos already on server and keeps offline
   assert.equal(
     buildVaultCacheKey({ originalName: 'Clip.MP4', sizeBytes: 123 }),
     'name_clip.mp4_123'
+  );
+});
+
+test('dedupeUniqueSourceProjects keeps one quick-reuse entry per unique uploaded video file', () => {
+  const projs: ReusableProjectLike[] = [
+    { id: 'p3', originalName: 'nickeh30.mov', sizeBytes: 220_000_000 },
+    { id: 'p2', originalName: 'nickeh30.mov', sizeBytes: 220_000_000 },
+    { id: 'p1', originalName: 'sample.mp4', sizeBytes: 7_000_000 },
+  ];
+  const unique = dedupeUniqueSourceProjects(projs);
+  assert.deepEqual(
+    unique.map((p) => p.id),
+    ['p3', 'p1']
   );
 });

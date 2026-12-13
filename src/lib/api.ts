@@ -3,12 +3,21 @@ export const API_BASE_URL = rawBase.replace(/\/+$/, '');
 
 // Session Bearer token kept strictly in JS memory (never stored in localStorage/sessionStorage)
 let inMemoryAuthToken: string | null = null;
+let inMemoryOwnerToken: string | null = null;
 let inMemoryMediaToken: string | null = null;
 let inMemoryAiModel: string | null = null;
 let inMemoryAiMode: string | null = null;
 
 export function setAuthToken(token: string | null): void {
   inMemoryAuthToken = token && token.trim() ? token.trim() : null;
+}
+
+export function setOwnerToken(token: string | null): void {
+  inMemoryOwnerToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getOwnerToken(): string | null {
+  return inMemoryOwnerToken;
 }
 
 export function setMediaToken(token: string | null): void {
@@ -29,6 +38,9 @@ export function getAuthHeaders(): Record<string, string> {
   };
   if (inMemoryAuthToken) {
     headers.Authorization = `Bearer ${inMemoryAuthToken}`;
+  }
+  if (inMemoryOwnerToken) {
+    headers['X-Owner-Token'] = inMemoryOwnerToken;
   }
   if (inMemoryAiModel && inMemoryAiModel !== 'auto') {
     headers['X-AI-Model'] = inMemoryAiModel;

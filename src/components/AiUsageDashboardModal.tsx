@@ -201,6 +201,84 @@ export function AiUsageDashboardModal({
 
           {snapshot && (
             <>
+              {(snapshot.customerUsage || snapshot.emergencySpendCap) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {snapshot.customerUsage && (
+                    <div
+                      className={`rounded-xl border p-3.5 space-y-1.5 ${
+                        snapshot.ownerModeActive
+                          ? 'border-amber-200 bg-amber-50/50'
+                          : 'border-zinc-200 bg-zinc-50/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-zinc-950">
+                          Application Daily &amp; Monthly Credits
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            snapshot.ownerModeActive
+                              ? 'bg-amber-200 text-amber-950'
+                              : 'bg-zinc-200 text-zinc-800'
+                          }`}
+                        >
+                          {snapshot.ownerModeActive ? 'Owner Bypass Active' : 'Standard Limit'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-zinc-800">
+                        <span>
+                          Daily: {snapshot.customerUsage.dailyCreditsUsed}/
+                          {snapshot.customerUsage.dailyCreditLimit}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Monthly: {snapshot.customerUsage.monthlyCreditsUsed}/
+                          {snapshot.customerUsage.monthlyCreditLimit}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500">
+                        {snapshot.ownerModeActive
+                          ? 'Verified Owner Mode bypasses app credit limits and logs owner activity separately.'
+                          : 'Shared testing & customer accounts respect server-enforced daily and monthly credits.'}
+                      </p>
+                    </div>
+                  )}
+
+                  {snapshot.emergencySpendCap && (
+                    <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-zinc-950">
+                          Emergency Spend &amp; Provider Billing Cap
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            snapshot.emergencySpendCap.capReached
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {snapshot.emergencySpendCap.capReached ? 'Cap Reached' : 'Protected'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-zinc-800">
+                        <span>
+                          Daily: ${snapshot.emergencySpendCap.dailySpendUsd.toFixed(2)} / $
+                          {snapshot.emergencySpendCap.dailyCapUsd.toFixed(2)}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Monthly: ${snapshot.emergencySpendCap.monthlySpendUsd.toFixed(2)} / $
+                          {snapshot.emergencySpendCap.monthlyCapUsd.toFixed(2)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500">
+                        Provider rate limits, billing limits, and emergency spending caps remain active even in Owner Mode.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Provider Health Cards */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {snapshot.providers.map((p) => {

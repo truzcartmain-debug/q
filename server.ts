@@ -29,6 +29,34 @@ import {
   type WhisperWordTimestamp,
 } from "./server/aiRouter.ts";
 import {
+  CreditLimitError,
+  EmergencySpendCapError,
+  OWNER_COOKIE_NAME,
+  appendOwnerActivity,
+  authenticateOwnerCredentials,
+  checkOwnerAuthRateLimit,
+  claimFirstOwner,
+  enforceAiCreditAndSpendGuard,
+  getActiveUsageContext,
+  getCustomerCreditSummary,
+  getEmergencySpendSummary,
+  getOwnerActivityReport,
+  getPublicOwnerStatus,
+  getResolvedConfiguredOwnerEmail,
+  initUsagePolicyStore,
+  isOwnerModeFeatureEnabled,
+  normalizeOwnerEmail,
+  recordAiUsageOutcome,
+  resetOwnerAuthRateLimit,
+  revokeOwnerSessionByJti,
+  runWithUsageContext,
+  signOwnerSessionToken,
+  timingSafeEqualStrings,
+  verifyOwnerSessionToken,
+  type OwnerRole,
+  type RequestAccessContext,
+} from "./server/usagePolicy.ts";
+import {
   type AcousticEnvelope,
   applyWhisperWordAnchors,
   buildAcousticEnvelopeFromRms,
@@ -351,6 +379,7 @@ for (const dir of [WORK_ROOT, UPLOAD_DIR, WORK_DIR, EXPORT_DIR]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 initAiRouterStore(WORK_ROOT);
+initUsagePolicyStore(WORK_ROOT);
 
 function resolveSessionSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
@@ -804,6 +833,7 @@ interface UserRecord {
   name: string;
   email: string;
   passwordHash: string;
+  role?: OwnerRole;
   createdAt: string;
 }
 
@@ -969,10 +999,15 @@ function toPublicExport(exp: ExportRecord) {
 }
 
 function toPublicUser(u: UserRecord) {
+  const configuredOwner = getResolvedConfiguredOwnerEmail();
+  const isOwner =
+    u.role === "owner" ||
+    Boolean(configuredOwner && timingSafeEqualStrings(normalizeOwnerEmail(u.email), configuredOwner));
   return {
     id: u.id,
     name: u.name,
     email: u.email,
+    role: (isOwner ? "owner" : "user") as OwnerRole,
     createdAt: u.createdAt,
   };
 }
@@ -1136,11 +1171,40 @@ function resolveRequestAuth(req: express.Request): {
   return { user: null, viaCookieOnly: false };
 }
 
-function setSessionCookie(req: express.Request, res: express.Response, token: string): void {
+const VISITOR_COOKIE_NAME = "klipcut_vid";
+
+function signVisitorId(vid: string): string {
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(`vid:${vid}`).digest("base64url");
+  return `${vid}.${sig}`;
+}
+
+function verifyVisitorId(token: string | undefined): string | null {
+  if (!token || typeof token !== "string") return null;
+  const dotIdx = token.indexOf(".");
+  if (dotIdx <= 0) return null;
+  const vid = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!vid || !sig || !/^vid_[a-f0-9]{12}$/.test(vid)) return null;
+  try {
+    const expected = crypto.createHmac("sha256", SESSION_SECRET).update(`vid:${vid}`).digest("base64url");
+    const sb = Buffer.from(sig, "utf8");
+    const eb = Buffer.from(expected, "utf8");
+    if (sb.length !== eb.length || !crypto.timingSafeEqual(sb, eb)) return null;
+    return vid;
+  } catch {
+    return null;
+  }
+}
+
+function buildCookieString(
+  req: express.Request,
+  name: string,
+  value: string,
+  maxAgeSec: number
+): string {
   const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
-  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
   const parts = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    `${name}=${value ? encodeURIComponent(value) : ""}`,
     "Path=/",
     "HttpOnly",
     `Max-Age=${maxAgeSec}`,
@@ -1150,23 +1214,116 @@ function setSessionCookie(req: express.Request, res: express.Response, token: st
   } else {
     parts.push("SameSite=Lax");
   }
-  res.setHeader("Set-Cookie", parts.join("; "));
+  return parts.join("; ");
+}
+
+function setSessionCookie(req: express.Request, res: express.Response, token: string): void {
+  res.append("Set-Cookie", buildCookieString(req, SESSION_COOKIE_NAME, token, Math.floor(SESSION_TTL_MS / 1000)));
 }
 
 function clearSessionCookie(req: express.Request, res: express.Response): void {
-  const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
-  const parts = [
-    `${SESSION_COOKIE_NAME}=`,
-    "Path=/",
-    "HttpOnly",
-    "Max-Age=0",
-  ];
-  if (isHttps) {
-    parts.push("Secure", "SameSite=None", "Partitioned");
-  } else {
-    parts.push("SameSite=Lax");
+  res.append("Set-Cookie", buildCookieString(req, SESSION_COOKIE_NAME, "", 0));
+}
+
+function setOwnerCookie(req: express.Request, res: express.Response, token: string): void {
+  res.append("Set-Cookie", buildCookieString(req, OWNER_COOKIE_NAME, token, 12 * 60 * 60));
+}
+
+function clearOwnerCookie(req: express.Request, res: express.Response): void {
+  res.append("Set-Cookie", buildCookieString(req, OWNER_COOKIE_NAME, "", 0));
+}
+
+function resolveOwnerSession(req: express.Request): {
+  verified: { email: string; jti: string; exp: number } | null;
+  viaCookieOnly: boolean;
+} {
+  if (!isOwnerModeFeatureEnabled()) {
+    return { verified: null, viaCookieOnly: false };
   }
-  res.setHeader("Set-Cookie", parts.join("; "));
+  const headerToken =
+    typeof req.headers["x-owner-token"] === "string" ? req.headers["x-owner-token"].trim() : "";
+  if (headerToken) {
+    const parsed = verifyOwnerSessionToken(headerToken, SESSION_SECRET);
+    if (parsed) return { verified: parsed, viaCookieOnly: false };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[OWNER_COOKIE_NAME];
+  if (cookieToken) {
+    const parsed = verifyOwnerSessionToken(cookieToken, SESSION_SECRET);
+    if (parsed) return { verified: parsed, viaCookieOnly: true };
+  }
+  return { verified: null, viaCookieOnly: false };
+}
+
+function resolveRequestAccessContext(
+  req: express.Request,
+  res?: express.Response
+): {
+  ctx: RequestAccessContext;
+  user: UserRecord | null;
+  viaCookieOnly: boolean;
+} {
+  const authInfo = resolveRequestAuth(req);
+  const ownerInfo = resolveOwnerSession(req);
+  const user = authInfo.user;
+
+  let isVerifiedOwner = false;
+  let ownerEmail: string | undefined;
+  let ownerTokenJti: string | undefined;
+
+  if (ownerInfo.verified && isOwnerModeFeatureEnabled()) {
+    // If user is signed in to an app account, email must match the verified owner email
+    const emailMatchesUser =
+      !user ||
+      timingSafeEqualStrings(normalizeOwnerEmail(user.email), ownerInfo.verified.email);
+    if (emailMatchesUser) {
+      isVerifiedOwner = true;
+      ownerEmail = ownerInfo.verified.email;
+      ownerTokenJti = ownerInfo.verified.jti;
+    }
+  }
+
+  let actorKey = "";
+  if (user) {
+    actorKey = `usr:${user.id}`;
+  } else {
+    const cookies = parseCookies(req.headers.cookie);
+    const cookieVid = verifyVisitorId(cookies[VISITOR_COOKIE_NAME]);
+    if (cookieVid) {
+      actorKey = `anon:${cookieVid}`;
+    } else {
+      const ip = String(req.ip || req.socket.remoteAddress || "local");
+      const ipHash = crypto.createHash("sha256").update(`ip:${ip}`).digest("hex").slice(0, 12);
+      actorKey = `anon_ip:${ipHash}`;
+      if (res && cookies[VISITOR_COOKIE_NAME] === undefined && req.headers["x-requested-with"] === "XMLHttpRequest") {
+        const freshVid = `vid_${crypto.randomBytes(6).toString("hex")}`;
+        res.append("Set-Cookie", buildCookieString(req, VISITOR_COOKIE_NAME, signVisitorId(freshVid), 30 * 24 * 60 * 60));
+      }
+    }
+  }
+
+  const configuredOwner = getResolvedConfiguredOwnerEmail();
+  const userIsOwnerRole =
+    isVerifiedOwner ||
+    Boolean(
+      user &&
+        (user.role === "owner" ||
+          (configuredOwner && timingSafeEqualStrings(normalizeOwnerEmail(user.email), configuredOwner)))
+    );
+
+  return {
+    ctx: {
+      actorKey,
+      userId: user?.id,
+      userEmail: user?.email,
+      userRole: userIsOwnerRole ? "owner" : "user",
+      isVerifiedOwner,
+      ownerEmail,
+      ownerTokenJti,
+    },
+    user,
+    viaCookieOnly: authInfo.viaCookieOnly || ownerInfo.viaCookieOnly,
+  };
 }
 
 function getOrCreateUserData(userId: string): UserSavedDataRecord {
@@ -1432,7 +1589,17 @@ function isRetryableGeminiError(err: unknown): boolean {
   );
 }
 
+function aiErrorStatus(err: unknown): number {
+  if (err instanceof CreditLimitError || err instanceof EmergencySpendCapError) {
+    return err.statusCode;
+  }
+  return 500;
+}
+
 function formatGeminiError(err: unknown, fallback: string): string {
+  if (err instanceof CreditLimitError || err instanceof EmergencySpendCapError) {
+    return err.message;
+  }
   const raw = err instanceof Error ? err.message : String(err || fallback);
   let msg = raw;
   try {
@@ -2070,26 +2237,48 @@ async function generateFilmstrip(filePath: string, projectDir: string, duration:
   for (let start = 0; start < count; start += concurrency) {
     const batch: Promise<void>[] = [];
     for (let i = start; i < Math.min(count, start + concurrency); i++) {
-      const t = Math.min(Math.max(0.2, ((i + 0.5) / count) * duration), Math.max(0.2, duration - 0.2));
+      const t = Math.min(
+        Math.max(0.1, ((i + 0.5) / count) * Math.max(0.5, duration)),
+        Math.max(0.1, duration - 0.15)
+      );
       const outThumb = path.join(projectDir, `thumb_${i}.jpg`);
       batch.push(
-        execFileAsync(FFMPEG_BIN, [
-          "-y",
-          "-ss",
-          t.toFixed(2),
-          "-skip_frame",
-          "nokey",
-          "-an",
-          "-i",
-          filePath,
-          "-frames:v",
-          "1",
-          "-vf",
-          "scale=320:-2",
-          "-q:v",
-          "5",
-          outThumb,
-        ]).then(() => undefined)
+        (async () => {
+          try {
+            await execFileAsync(FFMPEG_BIN, [
+              "-y",
+              "-ss",
+              t.toFixed(2),
+              "-an",
+              "-i",
+              filePath,
+              "-frames:v",
+              "1",
+              "-vf",
+              "scale=320:-2",
+              "-q:v",
+              "5",
+              outThumb,
+            ]);
+          } catch {
+            // retry from start of video below if timestamp seek produced no frame
+          }
+          if (!fs.existsSync(outThumb)) {
+            await execFileAsync(FFMPEG_BIN, [
+              "-y",
+              "-an",
+              "-i",
+              filePath,
+              "-frames:v",
+              "1",
+              "-vf",
+              "scale=320:-2",
+              "-q:v",
+              "5",
+              outThumb,
+            ]).catch(() => undefined);
+          }
+        })()
       );
     }
     await Promise.all(batch);
@@ -9857,7 +10046,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, Range, X-Requested-With, X-AI-Model, X-AI-Mode"
+      "Content-Type, Authorization, Range, X-Requested-With, X-AI-Model, X-AI-Mode, X-Owner-Token"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
@@ -9868,24 +10057,23 @@ async function startServer() {
       return;
     }
 
-    // CSRF guard on cookie-authenticated mutations
+    const accessResolved = resolveRequestAccessContext(req, res);
+
+    // CSRF guard on cookie-authenticated mutations (user session OR owner cookie)
     const isMutation =
       req.method === "POST" ||
       req.method === "PUT" ||
       req.method === "PATCH" ||
       req.method === "DELETE";
-    if (isMutation) {
-      const authInfo = resolveRequestAuth(req);
-      if (authInfo.user && authInfo.viaCookieOnly) {
-        const hasXrw = req.headers["x-requested-with"] === "XMLHttpRequest";
-        if (!originAllowed && !hasXrw) {
-          res.status(403).json({ error: "Cross-site mutation blocked." });
-          return;
-        }
+    if (isMutation && (accessResolved.user || accessResolved.ctx.isVerifiedOwner) && accessResolved.viaCookieOnly) {
+      const hasXrw = req.headers["x-requested-with"] === "XMLHttpRequest";
+      if (!originAllowed && !hasXrw) {
+        res.status(403).json({ error: "Cross-site mutation blocked." });
+        return;
       }
     }
 
-    next();
+    runWithUsageContext(accessResolved.ctx, () => next());
   });
 
   app.use(express.json({ limit: "15mb" }));
@@ -9985,7 +10173,9 @@ async function startServer() {
     const mode = sanitizeAiMode(req.body?.mode ?? activeAiMode);
     const force = req.body?.force !== false;
     try {
+      enforceAiCreditAndSpendGuard("ai_probe", 50);
       const probe = await probeModelsHealth(force);
+      recordAiUsageOutcome({ action: "ai_probe", estimatedTokens: 50 });
       const catalog = getPublicModelCatalog(mode);
       res.json({
         ok: true,
@@ -9998,7 +10188,7 @@ async function startServer() {
         taskRouting: catalog.taskRouting,
       });
     } catch (err) {
-      res.status(500).json({
+      res.status(aiErrorStatus(err)).json({
         error: err instanceof Error ? err.message : "Failed to probe AI model availability.",
       });
     }
@@ -10013,7 +10203,13 @@ async function startServer() {
         : activeAiMode
     );
     const snapshot = getDetailedAiUsageSnapshot(mode, activeAiModel);
-    res.json(snapshot);
+    const ctx = getActiveUsageContext();
+    res.json({
+      ...snapshot,
+      customerUsage: getCustomerCreditSummary(ctx.actorKey),
+      emergencySpendCap: getEmergencySpendSummary(),
+      ownerModeActive: Boolean(ctx.isVerifiedOwner && isOwnerModeFeatureEnabled()),
+    });
   });
 
   app.post("/api/ai/usage/reset", (req, res) => {
@@ -10024,10 +10220,186 @@ async function startServer() {
         : undefined;
     resetAiCooldowns({ modelId, provider });
     const mode = sanitizeAiMode(typeof req.body?.mode === "string" ? req.body.mode : activeAiMode);
+    const ctx = getActiveUsageContext();
     res.json({
       ok: true,
-      snapshot: getDetailedAiUsageSnapshot(mode, activeAiModel),
+      snapshot: {
+        ...getDetailedAiUsageSnapshot(mode, activeAiModel),
+        customerUsage: getCustomerCreditSummary(ctx.actorKey),
+        emergencySpendCap: getEmergencySpendSummary(),
+        ownerModeActive: Boolean(ctx.isVerifiedOwner && isOwnerModeFeatureEnabled()),
+      },
     });
+  });
+
+  // Application credit status & Owner Mode endpoints (strictly server-verified)
+  app.get("/api/usage/credits", (_req, res) => {
+    const ctx = getActiveUsageContext();
+    res.json({
+      customerUsage: getCustomerCreditSummary(ctx.actorKey),
+      emergencySpendCap: getEmergencySpendSummary(),
+      ownerModeActive: Boolean(ctx.isVerifiedOwner && isOwnerModeFeatureEnabled()),
+    });
+  });
+
+  app.get("/api/owner/status", (_req, res) => {
+    const ctx = getActiveUsageContext();
+    res.json(getPublicOwnerStatus(ctx));
+  });
+
+  app.post("/api/owner/claim", (req, res) => {
+    if (!isOwnerModeFeatureEnabled()) {
+      res.status(403).json({ error: "Owner Mode is disabled." });
+      return;
+    }
+    const ip = String(req.ip || req.socket.remoteAddress || "unknown");
+    if (!checkOwnerAuthRateLimit(ip)) {
+      res.status(429).json({ error: "Too many owner authentication attempts. Please wait a few minutes." });
+      return;
+    }
+    const { user } = resolveRequestAuth(req);
+    const email = typeof req.body?.email === "string" ? req.body.email : "";
+    const passcode = typeof req.body?.passcode === "string" ? req.body.passcode : "";
+    const claimed = claimFirstOwner({
+      email,
+      passcode,
+      signedInUserEmail: user?.email || null,
+    });
+    if (!claimed.ok) {
+      res.status(claimed.status).json({ error: claimed.error });
+      return;
+    }
+
+    resetOwnerAuthRateLimit(ip);
+    const existingOwnerUser = usersByEmail.get(claimed.ownerEmail);
+    if (existingOwnerUser && existingOwnerUser.role !== "owner") {
+      existingOwnerUser.role = "owner";
+      saveUsers();
+    }
+
+    const signed = signOwnerSessionToken(claimed.ownerEmail, SESSION_SECRET);
+    setOwnerCookie(req, res, signed.token);
+    appendOwnerActivity({
+      ownerEmail: claimed.ownerEmail,
+      event: "owner_activated",
+      creditsBypassed: 0,
+      estimatedCostUsd: 0,
+      note: "Owner Mode activated after initial setup",
+    });
+
+    const newCtx: RequestAccessContext = {
+      ...getActiveUsageContext(),
+      userRole: "owner",
+      isVerifiedOwner: true,
+      ownerEmail: claimed.ownerEmail,
+      ownerTokenJti: signed.jti,
+    };
+    res.json({
+      ok: true,
+      ownerToken: signed.token,
+      expiresAt: signed.expiresAt,
+      status: getPublicOwnerStatus(newCtx),
+    });
+  });
+
+  app.post("/api/owner/activate", (req, res) => {
+    if (!isOwnerModeFeatureEnabled()) {
+      res.status(403).json({ error: "Owner Mode is disabled." });
+      return;
+    }
+    const ip = String(req.ip || req.socket.remoteAddress || "unknown");
+    if (!checkOwnerAuthRateLimit(ip)) {
+      res.status(429).json({ error: "Too many owner authentication attempts. Please wait a few minutes." });
+      return;
+    }
+    const { user } = resolveRequestAuth(req);
+    const email = typeof req.body?.email === "string" ? req.body.email : "";
+    const passcode = typeof req.body?.passcode === "string" ? req.body.passcode : "";
+
+    const verified = authenticateOwnerCredentials({
+      email,
+      passcode,
+      signedInUserEmail: user?.email || null,
+    });
+    if (!verified.ok) {
+      res.status(verified.status).json({ error: verified.error });
+      return;
+    }
+
+    resetOwnerAuthRateLimit(ip);
+    const existingOwnerUser = usersByEmail.get(verified.ownerEmail);
+    if (existingOwnerUser && existingOwnerUser.role !== "owner") {
+      existingOwnerUser.role = "owner";
+      saveUsers();
+    }
+
+    const signed = signOwnerSessionToken(verified.ownerEmail, SESSION_SECRET);
+    setOwnerCookie(req, res, signed.token);
+    appendOwnerActivity({
+      ownerEmail: verified.ownerEmail,
+      event: "owner_activated",
+      creditsBypassed: 0,
+      estimatedCostUsd: 0,
+      note: "Owner Mode authenticated & activated",
+    });
+
+    const newCtx: RequestAccessContext = {
+      ...getActiveUsageContext(),
+      userRole: "owner",
+      isVerifiedOwner: true,
+      ownerEmail: verified.ownerEmail,
+      ownerTokenJti: signed.jti,
+    };
+    res.json({
+      ok: true,
+      ownerToken: signed.token,
+      expiresAt: signed.expiresAt,
+      status: getPublicOwnerStatus(newCtx),
+    });
+  });
+
+  app.post("/api/owner/deactivate", (req, res) => {
+    if (!isOwnerModeFeatureEnabled()) {
+      clearOwnerCookie(req, res);
+      res.status(403).json({ error: "Owner Mode is disabled." });
+      return;
+    }
+    const ownerSess = resolveOwnerSession(req);
+    if (ownerSess.verified) {
+      revokeOwnerSessionByJti(ownerSess.verified.jti, ownerSess.verified.exp);
+      appendOwnerActivity({
+        ownerEmail: ownerSess.verified.email,
+        event: "owner_deactivated",
+        creditsBypassed: 0,
+        estimatedCostUsd: 0,
+        note: "Owner Mode turned OFF by owner",
+      });
+    }
+    clearOwnerCookie(req, res);
+    const curCtx = getActiveUsageContext();
+    const deactivatedCtx: RequestAccessContext = {
+      ...curCtx,
+      isVerifiedOwner: false,
+      ownerEmail: undefined,
+      ownerTokenJti: undefined,
+    };
+    res.json({
+      ok: true,
+      status: getPublicOwnerStatus(deactivatedCtx),
+    });
+  });
+
+  app.get("/api/owner/activity", (_req, res) => {
+    if (!isOwnerModeFeatureEnabled()) {
+      res.status(403).json({ error: "Owner Mode is disabled." });
+      return;
+    }
+    const ctx = getActiveUsageContext();
+    if (!ctx.isVerifiedOwner) {
+      res.status(403).json({ error: "Verified owner authentication is required to inspect owner activity." });
+      return;
+    }
+    res.json(getOwnerActivityReport());
   });
 
   // Auth routes
@@ -10151,7 +10523,12 @@ async function startServer() {
   });
 
   app.post("/api/auth/logout", (req, res) => {
+    const ownerSess = resolveOwnerSession(req);
+    if (ownerSess.verified) {
+      revokeOwnerSessionByJti(ownerSess.verified.jti, ownerSess.verified.exp);
+    }
     clearSessionCookie(req, res);
+    clearOwnerCookie(req, res);
     res.json({ ok: true });
   });
 
@@ -10657,6 +11034,7 @@ async function startServer() {
           `Upload was incomplete (${pending.receivedChunks.size}/${expectedChunks} chunks received). Please re-upload the file.`
         );
       }
+      const contentSignature = await computeServerFileSignature(pending.filePath);
       await ensureFastStartMp4(pending.filePath);
       const meta = await probeVideo(pending.filePath, Boolean(pending.allowAudio));
       const stat = fs.statSync(pending.filePath);
@@ -10676,7 +11054,6 @@ async function startServer() {
 
       const { user: uploadUser } = resolveRequestAuth(req);
       const inferredMime = inferVideoMimeType(pending.filePath, pending.mimeType);
-      const contentSignature = await computeServerFileSignature(pending.filePath);
       const project: ProjectInternal = {
         id,
         userId: uploadUser?.id,
@@ -10738,6 +11115,7 @@ async function startServer() {
       }
 
       const id = `vid_${crypto.randomBytes(5).toString("hex")}`;
+      const contentSignature = await computeServerFileSignature(req.file.path);
       await ensureFastStartMp4(req.file.path);
       const meta = await probeVideo(req.file.path);
       const stat = fs.statSync(req.file.path);
@@ -10747,7 +11125,6 @@ async function startServer() {
       const videoMode: VideoMode = normalizeVideoMode(req.body?.videoMode);
       const { user: uploadUser } = resolveRequestAuth(req);
       const inferredMime = inferVideoMimeType(req.file.path, req.file.mimetype);
-      const contentSignature = await computeServerFileSignature(req.file.path);
 
       const project: ProjectInternal = {
         id,
@@ -11050,7 +11427,7 @@ async function startServer() {
     } catch (err) {
       console.error("Sample creation error:", err);
       const message = formatGeminiError(err, "Failed to generate sample video.");
-      res.status(500).json({ error: message });
+      res.status(aiErrorStatus(err)).json({ error: message });
     }
   });
 
@@ -11163,7 +11540,8 @@ async function startServer() {
 
   app.get("/api/videos/:id/thumbnail/:idx", async (req, res) => {
     const idx = clamp(parseInt(req.params.idx, 10) || 0, 0, 7);
-    const thumbPath = path.join(WORK_DIR, req.params.id, `thumb_${idx}.jpg`);
+    const thumbDir = path.join(WORK_DIR, req.params.id);
+    const thumbPath = path.join(thumbDir, `thumb_${idx}.jpg`);
     if (!fs.existsSync(thumbPath)) {
       const pendingStrip = filmstripPromises.get(req.params.id);
       if (pendingStrip) {
@@ -11171,6 +11549,31 @@ async function startServer() {
       }
     }
     if (!fs.existsSync(thumbPath)) {
+      const fallback = path.join(thumbDir, "thumb_0.jpg");
+      if (fs.existsSync(fallback)) {
+        res.sendFile(fallback);
+        return;
+      }
+      const project = projects.get(req.params.id);
+      if (project?.filePath && fs.existsSync(project.filePath) && project.hasVideo !== false) {
+        try {
+          fs.mkdirSync(thumbDir, { recursive: true });
+          const count = Math.max(1, project.thumbnailCount || 8);
+          const t = Math.min(
+            Math.max(0.1, ((idx + 0.5) / count) * Math.max(0.5, project.duration || 1)),
+            Math.max(0.1, (project.duration || 1) - 0.15)
+          );
+          await generateClipThumbnail(project.filePath, thumbPath, t).catch(async () => {
+            await generateClipThumbnail(project.filePath, thumbPath, 0).catch(() => undefined);
+          });
+          if (fs.existsSync(thumbPath)) {
+            res.sendFile(thumbPath);
+            return;
+          }
+        } catch {
+          // fall through to existing clip thumb or 404
+        }
+      }
       res.status(404).send("Thumbnail not found");
       return;
     }
@@ -11277,6 +11680,18 @@ async function startServer() {
       autoApplyAiEdits,
       autoSfx,
     };
+    const reqUsageCtx = getActiveUsageContext();
+    if (aiMode !== "offline") {
+      try {
+        enforceAiCreditAndSpendGuard("video_analysis", 1200, reqUsageCtx);
+      } catch (guardErr) {
+        res.status(aiErrorStatus(guardErr)).json({
+          error: formatGeminiError(guardErr, "Daily or monthly AI credit limit reached."),
+        });
+        return;
+      }
+    }
+
     const job: AnalysisJob = {
       status: "running",
       stage:
@@ -11290,26 +11705,28 @@ async function startServer() {
 
     res.status(202).json({ status: job.status, stage: job.stage });
 
-    analyzeWithGemini(project, settings, (stage) => {
-      const current = analysisJobs.get(project.id);
-      if (current && current.status === "running") {
-        current.stage = stage;
-      }
-    })
-      .then((result) => {
-        project.summary = result.summary;
-        project.clips = result.clips;
-        project.transcript = result.transcript;
-        project.analyzedAt = new Date().toISOString();
-        project.analysisSettings = settings;
-        saveProjects();
-        analysisJobs.set(project.id, { status: "done", stage: "Analysis complete" });
+    runWithUsageContext(reqUsageCtx, () =>
+      analyzeWithGemini(project, settings, (stage) => {
+        const current = analysisJobs.get(project.id);
+        if (current && current.status === "running") {
+          current.stage = stage;
+        }
       })
-      .catch((err) => {
-        console.error("Analysis error:", err);
-        const message = formatGeminiError(err, "AI video analysis failed.");
-        analysisJobs.set(project.id, { status: "error", stage: "Failed", error: message });
-      });
+        .then((result) => {
+          project.summary = result.summary;
+          project.clips = result.clips;
+          project.transcript = result.transcript;
+          project.analyzedAt = new Date().toISOString();
+          project.analysisSettings = settings;
+          saveProjects();
+          analysisJobs.set(project.id, { status: "done", stage: "Analysis complete" });
+        })
+        .catch((err) => {
+          console.error("Analysis error:", err);
+          const message = formatGeminiError(err, "AI video analysis failed.");
+          analysisJobs.set(project.id, { status: "error", stage: "Failed", error: message });
+        })
+    );
   });
 
   app.get("/api/videos/:id/analyze/status", (req, res) => {
@@ -11380,7 +11797,7 @@ async function startServer() {
     } catch (err) {
       console.error("Caption sync error:", err);
       const message = formatGeminiError(err, "Failed to sync AI captions.");
-      res.status(500).json({ error: message });
+      res.status(aiErrorStatus(err)).json({ error: message });
     }
   });
 
@@ -11427,7 +11844,7 @@ async function startServer() {
     } catch (err) {
       console.error("Batch auto-subtitles error:", err);
       const message = formatGeminiError(err, "Failed to generate AI auto-subtitles.");
-      res.status(500).json({ error: message });
+      res.status(aiErrorStatus(err)).json({ error: message });
     }
   });
 
@@ -11473,7 +11890,7 @@ async function startServer() {
       res.json({ onScreenTexts });
     } catch (err) {
       console.error("On-screen text generation error:", err);
-      res.status(500).json({
+      res.status(aiErrorStatus(err)).json({
         error: formatGeminiError(err, "Failed to generate AI on-screen text."),
       });
     }
@@ -11522,7 +11939,7 @@ async function startServer() {
       res.json({ sfxCues, sfxEnabled: true });
     } catch (err) {
       console.error("Auto-SFX generation error:", err);
-      res.status(500).json({
+      res.status(aiErrorStatus(err)).json({
         error: formatGeminiError(err, "Failed to generate AI Auto SFX."),
       });
     }
@@ -11575,7 +11992,11 @@ async function startServer() {
       fs.mkdirSync(dstWorkDir, { recursive: true });
       if (fs.existsSync(srcWorkDir)) {
         for (const entry of fs.readdirSync(srcWorkDir)) {
-          if (/^thumb_\d+\.jpg$/i.test(entry) || entry === "preview_proxy.mp4") {
+          if (
+            /^thumb_\d+\.jpg$/i.test(entry) ||
+            entry === "preview_h264.mp4" ||
+            entry === "preview_proxy.mp4"
+          ) {
             const fromPath = path.join(srcWorkDir, entry);
             const toPath = path.join(dstWorkDir, entry);
             if (!fs.existsSync(toPath)) {
@@ -11739,7 +12160,7 @@ async function startServer() {
       });
     } catch (err) {
       console.error("Regenerate all AI error:", err);
-      res.status(500).json({
+      res.status(aiErrorStatus(err)).json({
         error: formatGeminiError(err, "Failed to regenerate all AI edits."),
       });
     }
@@ -11936,7 +12357,7 @@ Rules:
       res.json({ startTime: nextStart, endTime: nextEnd, reason });
     } catch (err) {
       console.error("AI smart trim error:", err);
-      res.status(500).json({ error: formatGeminiError(err, "Failed to smart-trim clip.") });
+      res.status(aiErrorStatus(err)).json({ error: formatGeminiError(err, "Failed to smart-trim clip.") });
     } finally {
       if (tempAudioPath && fs.existsSync(tempAudioPath)) {
         try {
@@ -12094,7 +12515,7 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
       res.json({ options: options.slice(0, 3) });
     } catch (err) {
       console.error("AI rewrite error:", err);
-      res.status(500).json({ error: formatGeminiError(err, "Failed to generate AI hook rewrites.") });
+      res.status(aiErrorStatus(err)).json({ error: formatGeminiError(err, "Failed to generate AI hook rewrites.") });
     }
   });
 
@@ -12439,7 +12860,7 @@ Rules:
       });
     } catch (err) {
       console.error("AI edit error:", err);
-      res.status(500).json({ error: formatGeminiError(err, "Failed to apply AI clip edits.") });
+      res.status(aiErrorStatus(err)).json({ error: formatGeminiError(err, "Failed to apply AI clip edits.") });
     }
   });
 
@@ -12520,7 +12941,7 @@ Rules:
       });
     } catch (err) {
       console.error("AI Auto-Edit error:", err);
-      res.status(500).json({ error: formatGeminiError(err, "Failed to generate AI Auto-Edit timeline.") });
+      res.status(aiErrorStatus(err)).json({ error: formatGeminiError(err, "Failed to generate AI Auto-Edit timeline.") });
     }
   });
 

@@ -49,6 +49,7 @@ import { CompactNumberInput } from './CompactNumberInput';
 import { AI_EDIT_STYLES } from '../lib/autoEditTimeline';
 import {
   type CachedLocalVideoMeta,
+  dedupeUniqueSourceProjects,
   isProjectCachedInVault,
 } from '../lib/videoReuse';
 import { CollapsibleToolGroup } from './StudioToolSystem';
@@ -678,75 +679,81 @@ export function UploadWorkspace({
                         View all ({projects.length + restorableVaultEntries.length})
                       </a>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {projects.slice(0, 4).map((proj) => (
-                        <div
-                          key={`quick_${proj.id}`}
-                          className="rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-zinc-950 truncate">
-                              {proj.originalName}
-                            </p>
-                            <p className="text-[10px] font-mono text-zinc-500 tabular-nums">
-                              {formatDurationLabel(proj.duration)} · {proj.clips.length}{' '}
-                              {proj.clips.length === 1 ? 'clip' : 'clips'}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                onReuseProject
-                                  ? onReuseProject(proj, 'studio')
-                                  : onSelectProject(proj)
-                              }
-                              className="px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    {(() => {
+                      const uniqueQuickProjects = dedupeUniqueSourceProjects(projects).slice(0, 4);
+                      const slotsLeft = Math.max(0, 4 - uniqueQuickProjects.length);
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {uniqueQuickProjects.map((proj) => (
+                            <div
+                              key={`quick_${proj.id}`}
+                              className="rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
                             >
-                              Use
-                            </button>
-                            {onReuseProject && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                title="Create fresh clips using your current Workflow & Settings without re-uploading"
-                                onClick={() => onReuseProject(proj, 'new-clips')}
-                                className="px-2 py-1 rounded-md border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-[11px] font-medium cursor-pointer disabled:opacity-50"
-                              >
-                                New Clips
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                      {projects.length < 4 &&
-                        restorableVaultEntries.slice(0, 4 - projects.length).map((entry) => (
-                          <div
-                            key={`quick_vault_${entry.cacheKey}`}
-                            className="rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-zinc-950 truncate">
-                                {entry.originalName}
-                              </p>
-                              <p className="text-[10px] font-mono text-zinc-500 tabular-nums">
-                                Saved in browser · {formatBytes(entry.sizeBytes)}
-                              </p>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-zinc-950 truncate">
+                                  {proj.originalName}
+                                </p>
+                                <p className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                                  {formatDurationLabel(proj.duration)} · {proj.clips.length}{' '}
+                                  {proj.clips.length === 1 ? 'clip' : 'clips'}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    onReuseProject
+                                      ? onReuseProject(proj, 'studio')
+                                      : onSelectProject(proj)
+                                  }
+                                  className="px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  Use
+                                </button>
+                                {onReuseProject && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    title="Create fresh clips using your current Workflow & Settings without re-uploading"
+                                    onClick={() => onReuseProject(proj, 'new-clips')}
+                                    className="px-2 py-1 rounded-md border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                                  >
+                                    New Clips
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            {onRestoreVaultEntry && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => onRestoreVaultEntry(entry, 'studio')}
-                                className="px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                          ))}
+                          {slotsLeft > 0 &&
+                            restorableVaultEntries.slice(0, slotsLeft).map((entry) => (
+                              <div
+                                key={`quick_vault_${entry.cacheKey}`}
+                                className="rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
                               >
-                                Restore
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                    </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-zinc-950 truncate">
+                                    {entry.originalName}
+                                  </p>
+                                  <p className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                                    Saved in browser · {formatBytes(entry.sizeBytes)}
+                                  </p>
+                                </div>
+                                {onRestoreVaultEntry && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => onRestoreVaultEntry(entry, 'studio')}
+                                    className="px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                                  >
+                                    Restore
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </>

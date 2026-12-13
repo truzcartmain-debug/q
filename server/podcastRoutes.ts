@@ -29,6 +29,13 @@ import {
   type SpeechKeepSegment,
 } from "../src/lib/silenceRemoval.ts";
 import { SFX_CATALOG } from "../src/data/sfxLibrary.ts";
+import { checkQuotaPreFlight, recordRequestDispatch } from "./aiQuota.ts";
+import {
+  CreditLimitError,
+  EmergencySpendCapError,
+  enforceAiCreditAndSpendGuard,
+  recordAiUsageOutcome,
+} from "./usagePolicy.ts";
 import type {
   AspectRatio,
   CaptionWord,
@@ -2225,6 +2232,16 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
     }
 
     try {
+      enforceAiCreditAndSpendGuard("image_generation", 500);
+      const quotaGate = checkQuotaPreFlight("gemini", "gemini-3.1-flash-lite-image", 500);
+      if (!quotaGate.allowed) {
+        res.status(429).json({
+          error: quotaGate.reason || "Gemini provider rate limit active. Please retry shortly.",
+        });
+        return;
+      }
+      recordRequestDispatch("gemini", "gemini-3.1-flash-lite-image", 500);
+
       const response = await ai.models.generateContent({
         model: "gemini-3.1-flash-lite-image",
         contents: `Create a high-contrast editorial cinematic B-roll photograph or visual scene representing: ${prompt}. Clean composition suitable for a 9:16 social media podcast video cutaway, no text overlays.`,
@@ -2255,13 +2272,24 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, fname), Buffer.from(b64, "base64"));
 
+      recordAiUsageOutcome({
+        action: "image_generation",
+        estimatedTokens: 500,
+        modelUsed: "gemini-3.1-flash-lite-image",
+        providerUsed: "gemini",
+      });
+
       res.json({
         filename: fname,
         mediaKind: "image",
         mediaUrl: `/api/podcast/broll/${safeId(project.id)}/${encodeURIComponent(fname)}`,
       });
     } catch (err) {
-      res.status(502).json({
+      const status =
+        err instanceof CreditLimitError || err instanceof EmergencySpendCapError
+          ? err.statusCode
+          : 502;
+      res.status(status).json({
         error:
           err instanceof Error
             ? err.message

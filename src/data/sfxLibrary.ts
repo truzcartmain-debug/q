@@ -1,4 +1,4 @@
-import { SfxId } from '../types';
+import type { SfxId } from '../types';
 
 export interface SfxAsset {
   id: SfxId;

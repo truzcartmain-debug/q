@@ -9,9 +9,11 @@ import {
   LogOut,
   Mic,
   Scissors,
+  ShieldCheck,
+  Shield,
   Upload,
 } from 'lucide-react';
-import { AuthUser } from '../types';
+import { AuthUser, OwnerModeStatusResponse } from '../types';
 
 export type WorkspaceTab = 'library' | 'studio' | 'podcast' | 'transcript' | 'exports';
 
@@ -26,6 +28,8 @@ interface TopBarProps {
   onOpenAuth: () => void;
   onSignOut: () => void;
   onOpenAiUsage?: () => void;
+  ownerStatus?: OwnerModeStatusResponse | null;
+  onOpenOwnerMode: () => void;
 }
 
 export function TopBar({
@@ -39,6 +43,8 @@ export function TopBar({
   onOpenAuth,
   onSignOut,
   onOpenAiUsage,
+  ownerStatus,
+  onOpenOwnerMode,
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -109,22 +115,22 @@ export function TopBar({
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-zinc-200/90 bg-white/95 backdrop-blur-sm px-3 sm:px-4 md:px-6 flex items-center justify-between gap-3 md:gap-6 shrink-0">
+      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-zinc-200/90 bg-white/95 backdrop-blur-sm px-2 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-3 md:gap-4 shrink-0">
         {/* Zone 1: Monochrome Wordmark */}
         <button
           type="button"
           onClick={() => onTabChange('library')}
           title="Return to KlipCut Library"
-          className="flex items-center gap-2.5 text-base md:text-lg font-bold tracking-tight text-zinc-950 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 rounded-md px-1 cursor-pointer"
+          className="flex items-center gap-1.5 sm:gap-2 text-sm sm:text-base md:text-lg font-bold tracking-tight text-zinc-950 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 rounded-md px-0.5 cursor-pointer"
         >
-          <span className="w-7 h-7 rounded-lg bg-zinc-950 text-white flex items-center justify-center shrink-0 shadow-xs">
+          <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-zinc-950 text-white flex items-center justify-center shrink-0 shadow-xs">
             <Scissors className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
           </span>
           <span className="font-display">KlipCut</span>
         </button>
 
         {/* Zone 2: Clean single-line nav links with subtle workspace icons (Desktop) */}
-        <nav aria-label="Primary Workspace" className="hidden md:flex items-center gap-1 lg:gap-2 overflow-x-auto">
+        <nav aria-label="Primary Workspace" className="hidden md:flex items-center gap-0.5 lg:gap-1.5 overflow-x-auto min-w-0">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -135,7 +141,7 @@ export function TopBar({
                 disabled={item.disabled}
                 title={item.title}
                 onClick={() => onTabChange(item.id)}
-                className={`relative h-12 md:h-14 px-2.5 lg:px-3 inline-flex items-center gap-1.5 text-xs lg:text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 tabular-nums ${
+                className={`relative h-12 md:h-14 px-2 lg:px-2.5 inline-flex items-center gap-1.5 text-xs lg:text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 tabular-nums ${
                   item.disabled
                     ? 'text-zinc-300 cursor-not-allowed'
                     : isActive
@@ -161,18 +167,42 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: AI Usage + Account Sign-In / Profile + Primary Upload CTA */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Zone 3: OWNER MODE + AI Usage + Account Sign-In / Profile + Primary Upload CTA */}
+        <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
+          {ownerStatus?.featureEnabled !== false && (
+            <button
+              type="button"
+              onClick={onOpenOwnerMode}
+              title={
+                ownerStatus?.active
+                  ? `Owner Mode is ON (${ownerStatus.ownerEmail || 'verified owner'}). Click to inspect activity or turn off.`
+                  : 'Open Owner Mode authentication'
+              }
+              aria-label={ownerStatus?.active ? 'OWNER MODE ON' : 'OWNER MODE'}
+              className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 md:py-2 rounded-lg border text-[10px] sm:text-xs font-bold tracking-tight transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0 ${
+                ownerStatus?.active
+                  ? 'border-amber-400 bg-amber-100 hover:bg-amber-200/90 text-amber-950 shadow-xs'
+                  : 'border-zinc-300 bg-zinc-100 hover:bg-zinc-200 text-zinc-900'
+              }`}
+            >
+              {ownerStatus?.active ? (
+                <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-800 shrink-0" aria-hidden="true" />
+              ) : (
+                <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-zinc-700 shrink-0" aria-hidden="true" />
+              )}
+              <span>{ownerStatus?.active ? 'OWNER MODE · ON' : 'OWNER MODE'}</span>
+            </button>
+          )}
           {onOpenAiUsage && (
             <button
               type="button"
               onClick={onOpenAiUsage}
               title="Open AI Usage & Quota Dashboard"
               aria-label="Open AI Usage & Quota Dashboard"
-              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 md:py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-800 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] md:min-h-0"
+              className="inline-flex items-center justify-center gap-1.5 px-1.5 sm:px-2.5 py-1.5 md:py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-800 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
             >
               <Activity className="w-3.5 h-3.5 text-zinc-700" aria-hidden="true" />
-              <span className="hidden sm:inline">AI Usage</span>
+              <span className="hidden lg:inline">AI Usage</span>
             </button>
           )}
           {user ? (
@@ -181,7 +211,7 @@ export function TopBar({
                 type="button"
                 onClick={() => setAccountMenuOpen((v) => !v)}
                 title={`Signed in as ${user.name}`}
-                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-xs font-semibold text-zinc-900 transition-colors duration-150 cursor-pointer min-h-[36px] md:min-h-0"
+                className="inline-flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-xs font-semibold text-zinc-900 transition-colors duration-150 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
               >
                 <span className="w-5 h-5 rounded-md bg-zinc-950 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {userInitial}
@@ -218,7 +248,8 @@ export function TopBar({
               type="button"
               onClick={onOpenAuth}
               title="Sign in to sync your saved presets and settings"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 md:py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] md:min-h-0"
+              aria-label="Sign In"
+              className="inline-flex items-center gap-1.5 px-1.5 sm:px-3 py-1.5 md:py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
             >
               <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Sign In</span>
@@ -229,10 +260,11 @@ export function TopBar({
             type="button"
             onClick={onUploadClick}
             title="Upload a new video from your device"
-            className="inline-flex items-center gap-1.5 md:gap-2 px-3 sm:px-3.5 md:px-4 py-1.5 md:py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 active:scale-[0.98] text-white text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 cursor-pointer min-h-[36px] md:min-h-0"
+            className="inline-flex items-center gap-1 sm:gap-1.5 md:gap-2 px-2 sm:px-3.5 md:px-4 py-1.5 md:py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 active:scale-[0.98] text-white text-[11px] sm:text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
           >
-            <Upload className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
-            <span>Upload Video</span>
+            <Upload className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.3]" aria-hidden="true" />
+            <span className="sm:hidden">Upload</span>
+            <span className="hidden sm:inline">Upload Video</span>
           </button>
         </div>
       </header>

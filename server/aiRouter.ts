@@ -19,7 +19,14 @@ import {
   setProviderHardDisableUntil,
   _resetQuotaStoreForTests,
   type PersistedModelHealth,
-} from "./aiQuota";
+} from "./aiQuota.ts";
+import {
+  CreditLimitError,
+  EmergencySpendCapError,
+  enforceAiCreditAndSpendGuard,
+  recordAiUsageOutcome,
+  type CreditActionType,
+} from "./usagePolicy.ts";
 
 export type AiProvider = "gemini" | "openai" | "groq";
 
@@ -1333,6 +1340,8 @@ export async function transcribeAudioWithWordTimestamps(opts: {
   }
   if (candidates.length === 0) return null;
 
+  enforceAiCreditAndSpendGuard("audio_transcription", 250);
+
   const buf = Buffer.from(opts.audioPart.inlineData.data, "base64");
   if (buf.length === 0 || buf.length > 24 * 1024 * 1024) return null;
 
@@ -1439,6 +1448,12 @@ export async function transcribeAudioWithWordTimestamps(opts: {
 
       if (result) {
         recordModelSuccess(cand.model);
+        recordAiUsageOutcome({
+          action: "audio_transcription",
+          estimatedTokens: 250,
+          modelUsed: cand.model,
+          providerUsed: cand.provider,
+        });
         return result;
       }
     } catch (err) {
@@ -1554,7 +1569,19 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
       : null);
   const effectiveTtlMs = opts.cacheTtlMs ?? (effectiveCacheKey ? 45_000 : 0);
 
+  const mapTaskToCreditAction = (t: AiTaskType): CreditActionType => {
+    if (t === "video_analysis") return "video_analysis";
+    if (t === "audio_transcription") return "audio_transcription";
+    if (t === "caption_generation") return "caption_generation";
+    if (t === "editing_decisions") return "editing_decisions";
+    if (t === "tts") return "tts";
+    return "text_generation";
+  };
+
   const runCore = async (): Promise<TaskRunResult> => {
+    const creditAction = mapTaskToCreditAction(opts.task);
+    enforceAiCreditAndSpendGuard(creditAction, estimatedTokens);
+
     const preferredSpec =
       opts.preferredModel && opts.preferredModel !== "auto"
         ? MODEL_REGISTRY[opts.preferredModel]
@@ -1839,13 +1866,28 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
 
   if (effectiveCacheKey) {
     const out = await runWithDedupAndCache(effectiveCacheKey, effectiveTtlMs, runCore);
+    if (!out.cached && !out.deduped) {
+      recordAiUsageOutcome({
+        action: mapTaskToCreditAction(opts.task),
+        estimatedTokens,
+        modelUsed: out.value.modelUsed,
+        providerUsed: out.value.providerUsed,
+      });
+    }
     return {
       ...out.value,
       cached: out.cached,
       deduped: out.deduped,
     };
   }
-  return runCore();
+  const directRes = await runCore();
+  recordAiUsageOutcome({
+    action: mapTaskToCreditAction(opts.task),
+    estimatedTokens,
+    modelUsed: directRes.modelUsed,
+    providerUsed: directRes.providerUsed,
+  });
+  return directRes;
 }
 
 export async function runTtsWithFallback(script: string): Promise<{
@@ -1861,6 +1903,8 @@ export async function runTtsWithFallback(script: string): Promise<{
   if (queue.length === 0) {
     throw new Error("No TTS model configured.");
   }
+
+  enforceAiCreditAndSpendGuard("tts", 120);
 
   let lastErr: unknown = null;
   for (let i = 0; i < queue.length; i++) {
@@ -1886,6 +1930,12 @@ export async function runTtsWithFallback(script: string): Promise<{
           throw new Error("Gemini TTS returned no audio payload.");
         }
         recordModelSuccess(spec.id);
+        recordAiUsageOutcome({
+          action: "tts",
+          estimatedTokens: 120,
+          modelUsed: spec.id,
+          providerUsed: "gemini",
+        });
         return {
           audioBuffer: Buffer.from(base64Audio, "base64"),
           modelUsed: spec.id,
@@ -1894,6 +1944,12 @@ export async function runTtsWithFallback(script: string): Promise<{
       }
       const res = await callOpenAiTts(spec, script);
       recordModelSuccess(spec.id);
+      recordAiUsageOutcome({
+        action: "tts",
+        estimatedTokens: 120,
+        modelUsed: spec.id,
+        providerUsed: spec.provider,
+      });
       return {
         audioBuffer: res.audioBuffer,
         modelUsed: spec.id,

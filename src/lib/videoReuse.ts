@@ -120,6 +120,30 @@ export function findReusableUploadedProject<T extends ReusableProjectLike>(
   return null;
 }
 
+export function buildSourceIdentityKey(
+  project: Pick<ReusableProjectLike, 'originalName' | 'sizeBytes' | 'contentSignature'>
+): string {
+  const sig = String(project.contentSignature || '').trim();
+  if (sig) return sig;
+  return `name_${normalizeMediaFilename(project.originalName)}_${Math.max(
+    0,
+    Math.floor(Number(project.sizeBytes) || 0)
+  )}`;
+}
+
+export function dedupeUniqueSourceProjects<T extends ReusableProjectLike>(projects: T[]): T[] {
+  if (!Array.isArray(projects) || projects.length === 0) return [];
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const proj of projects) {
+    const key = buildSourceIdentityKey(proj);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(proj);
+  }
+  return out;
+}
+
 export function isProjectCachedInVault(
   project: Pick<VideoProject, 'id' | 'originalName' | 'sizeBytes' | 'contentSignature'>,
   vaultEntries: CachedLocalVideoMeta[]
