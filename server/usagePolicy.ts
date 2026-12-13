@@ -154,6 +154,7 @@ export class EmergencySpendCapError extends Error {
 }
 
 export const OWNER_COOKIE_NAME = "klipcut_owner";
+export const APP_MODE_COOKIE_NAME = "klipcut_app_mode";
 const OWNER_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_OWNER_ACTIVITY_ENTRIES = 250;
 
@@ -205,6 +206,21 @@ export function isOwnerModeFeatureEnabled(): boolean {
     .toLowerCase();
   if (!raw) return true;
   return !["false", "0", "off", "no", "disabled"].includes(raw);
+}
+
+export function resolveRequestedAppMode(opts: {
+  headerValue?: string | null;
+  cookieValue?: string | null;
+}): "owner" | "customer" {
+  if (!isOwnerModeFeatureEnabled()) {
+    return "customer";
+  }
+  const h = String(opts.headerValue || "").trim().toLowerCase();
+  if (h === "customer") return "customer";
+  if (h === "owner") return "owner";
+  const c = String(opts.cookieValue || "").trim().toLowerCase();
+  if (c === "customer") return "customer";
+  return "owner";
 }
 
 export function getCreditLimitConfig() {
@@ -805,9 +821,10 @@ export function getPublicOwnerStatus(ctx: RequestAccessContext, now = Date.now()
   const emergencySpendCap = getEmergencySpendSummary(now);
   return {
     featureEnabled,
-    ownerConfigured: featureEnabled ? isOwnerConfigured() : false,
+    ownerConfigured: featureEnabled,
     active,
-    ownerEmail: active ? ctx.ownerEmail || null : null,
+    mode: active ? ("owner" as const) : ("customer" as const),
+    ownerEmail: active ? ctx.ownerEmail || "Open Owner Mode" : null,
     role: active ? ("owner" as const) : ("user" as const),
     creditsBypassed: active,
     providerRateLimitsEnforced: true,

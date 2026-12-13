@@ -90,7 +90,7 @@ export const TOOL_CATEGORIES: ToolCategoryMeta[] = [
     order: 5,
     label: 'Speakers & Camera',
     shortLabel: 'Camera',
-    description: 'Face detection, neural speaker cutouts, split-screen facecam, camera cuts, and push zoom.',
+    description: 'Face detection, speaker stage framing, split-screen facecam, camera cuts, and push zoom.',
   },
   {
     id: 'broll-media',
@@ -350,11 +350,11 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
   },
   {
     id: 'podcast-speakers-cutout',
-    name: 'AI Speakers, Anchors & Cutouts',
+    name: 'AI Speakers, Anchors & Framing',
     category: 'speakers-camera',
     studio: 'podcast',
-    description: 'Detect speaker faces, tune close-up anchor X/Y/zoom, and configure neural background removal.',
-    keywords: ['speaker', 'face', 'detect', 'cutout', 'background removal', 'anchor', 'outline'],
+    description: 'Detect speaker faces, tune close-up anchor X/Y/zoom, and adjust stage crop & framing.',
+    keywords: ['speaker', 'face', 'detect', 'framing', 'crop', 'anchor', 'zoom'],
     podcastTab: 'speakers',
     anchorId: 'tool-podcast-speakers',
     frequent: true,

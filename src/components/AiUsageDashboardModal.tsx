@@ -222,7 +222,7 @@ export function AiUsageDashboardModal({
                               : 'bg-zinc-200 text-zinc-800'
                           }`}
                         >
-                          {snapshot.ownerModeActive ? 'Owner Bypass Active' : 'Standard Limit'}
+                          {snapshot.ownerModeActive ? 'Owner Mode Active' : 'Customer Mode'}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-zinc-800">
@@ -238,8 +238,8 @@ export function AiUsageDashboardModal({
                       </div>
                       <p className="text-[11px] text-zinc-500">
                         {snapshot.ownerModeActive
-                          ? 'Verified Owner Mode bypasses app credit limits and logs owner activity separately.'
-                          : 'Shared testing & customer accounts respect server-enforced daily and monthly credits.'}
+                          ? 'Owner Mode is ON — app credit limits are bypassed and activity is logged separately.'
+                          : 'Customer Mode is active — standard daily and monthly app credit limits apply.'}
                       </p>
                     </div>
                   )}

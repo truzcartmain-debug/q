@@ -51,7 +51,7 @@ export function createDefaultSpeakerCutout(
   overrides: Partial<PodcastSpeakerCutoutConfig> = {}
 ): PodcastSpeakerCutoutConfig {
   return {
-    backgroundRemoval: true,
+    backgroundRemoval: false,
     backgroundColor: '#000000',
     backgroundBlur: 0,
     subjectScale: 1.0,

@@ -382,7 +382,7 @@ export function ClipPlayer({
     }, 900);
     const pollInterval = window.setInterval(() => {
       if (!cancelled) void checkProxy();
-    }, 2500);
+    }, 3500);
 
     return () => {
       cancelled = true;

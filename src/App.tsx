@@ -40,12 +40,19 @@ import {
   apiFetch,
   apiUrl,
   getAuthHeaders,
+  safeParseJson,
+  setAppMode,
   setAuthToken,
   setMediaToken,
   setOwnerToken,
   setSelectedAiModeHeader,
   setSelectedAiModelHeader,
 } from './lib/api';
+import {
+  computeBackoffDelayMs,
+  parseRetryAfterMs,
+  shouldRetryUploadChunk,
+} from './lib/httpRetry';
 import {
   applyPresetSettingsToClip,
   extractPresetSettingsFromClip,
@@ -78,23 +85,6 @@ import {
   type CachedLocalVideoMeta,
   getRestorableVaultEntries,
 } from './lib/videoReuse';
-
-async function safeParseJson<T = Record<string, unknown>>(res: Response): Promise<T> {
-  const text = await res.text();
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    if (!res.ok) {
-      if (res.status === 404 || res.status === 405) {
-        throw new Error(
-          `Backend API returned HTTP ${res.status}. If you deployed the frontend to Vercel, connect a persistent Node backend via VITE_API_URL or vercel.json /api rewrites.`
-        );
-      }
-      throw new Error(`Request failed with HTTP ${res.status}. Please try again.`);
-    }
-    throw new Error('Server returned an unexpected non-JSON response.');
-  }
-}
 
 function sendChunkOnce(
   uploadId: string,
@@ -137,18 +127,27 @@ function sendChunkOnce(
       } catch {
         // non-JSON response
       }
-      const err = new Error(serverMsg || `Chunk ${index + 1} failed (HTTP ${xhr.status}).`) as Error & {
+      const err = new Error(
+        serverMsg ||
+          (xhr.status === 429
+            ? `Upload temporarily throttled while sending part ${index + 1} (HTTP 429).`
+            : `Chunk ${index + 1} failed (HTTP ${xhr.status}).`)
+      ) as Error & {
         status?: number;
+        retryAfterMs?: number | null;
       };
       err.status = xhr.status;
+      err.retryAfterMs = parseRetryAfterMs(xhr.getResponseHeader('Retry-After'));
       reject(err);
     };
 
     xhr.onerror = () => {
       const err = new Error('Network error while uploading video chunk.') as Error & {
         status?: number;
+        retryAfterMs?: number | null;
       };
       err.status = 0;
+      err.retryAfterMs = null;
       reject(err);
     };
     xhr.send(chunk);
@@ -160,24 +159,32 @@ async function uploadChunkWithXhr(
   index: number,
   offset: number,
   chunk: Blob,
-  onProgress: (loadedBytesInChunk: number) => void
+  onProgress: (loadedBytesInChunk: number) => void,
+  onRateLimit?: (waitMs: number) => void
 ): Promise<void> {
-  const maxAttempts = 3;
+  const maxAttempts = 5;
   let lastErr: unknown;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (attempt > 0) {
-      await new Promise((r) => setTimeout(r, attempt * 500));
-    }
     try {
       await sendChunkOnce(uploadId, index, offset, chunk, onProgress);
       return;
     } catch (err) {
       lastErr = err;
-      const status = (err as { status?: number })?.status ?? 0;
-      const retryable = status === 0 || status === 429 || status >= 500;
-      if (!retryable || attempt === maxAttempts - 1) {
+      const typedErr = err as { status?: number; retryAfterMs?: number | null };
+      const status = typedErr?.status ?? 0;
+      if (!shouldRetryUploadChunk(status, attempt, maxAttempts)) {
         throw err;
       }
+      const waitMs = computeBackoffDelayMs({
+        attempt,
+        retryAfterMs: typedErr?.retryAfterMs,
+        baseDelayMs: status === 429 ? 1400 : 750,
+        maxDelayMs: 15_000,
+      });
+      if (status === 429) {
+        onRateLimit?.(waitMs);
+      }
+      await new Promise((r) => setTimeout(r, waitMs));
     }
   }
   throw lastErr;
@@ -397,6 +404,9 @@ export default function App() {
       if (!nextStatus.active || !nextStatus.featureEnabled) {
         setOwnerToken(null);
       }
+      if (nextStatus.featureEnabled) {
+        setAppMode(nextStatus.active ? 'owner' : 'customer');
+      }
       setOwnerStatus(nextStatus);
     },
     []
@@ -405,6 +415,7 @@ export default function App() {
   const handleTurnOffOwnerMode = useCallback(async () => {
     if (turningOffOwnerMode) return;
     setTurningOffOwnerMode(true);
+    setAppMode('customer');
     try {
       const res = await apiFetch('/api/owner/deactivate', { method: 'POST' });
       const data = await safeParseJson<{ ok?: boolean; status?: OwnerModeStatusResponse }>(res);
@@ -416,6 +427,26 @@ export default function App() {
       }
     } catch {
       setOwnerToken(null);
+      await refreshOwnerStatus();
+    } finally {
+      setTurningOffOwnerMode(false);
+    }
+  }, [turningOffOwnerMode, refreshOwnerStatus]);
+
+  const handleTurnOnOwnerMode = useCallback(async () => {
+    if (turningOffOwnerMode) return;
+    setTurningOffOwnerMode(true);
+    setAppMode('owner');
+    try {
+      const res = await apiFetch('/api/owner/activate', { method: 'POST' });
+      const data = await safeParseJson<{ ok?: boolean; status?: OwnerModeStatusResponse }>(res);
+      setOwnerToken(null);
+      if (data.status) {
+        setOwnerStatus(data.status);
+      } else {
+        await refreshOwnerStatus();
+      }
+    } catch {
       await refreshOwnerStatus();
     } finally {
       setTurningOffOwnerMode(false);
@@ -887,11 +918,36 @@ export default function App() {
         }
         if (startData.stage) setAnalyzingStage(startData.stage);
 
-        // Poll status until complete (avoids reverse-proxy 504 timeouts on long videos)
+        // Poll status until complete (avoids reverse-proxy 504/429 bursts on long videos)
         let updatedProject: VideoProject | null = null;
+        let transientPollErrors = 0;
         while (!updatedProject) {
-          await new Promise((r) => setTimeout(r, 1200));
-          const statusRes = await apiFetch(`/api/videos/${projectId}/analyze/status`);
+          await new Promise((r) => setTimeout(r, 1500));
+          let statusRes: Response;
+          try {
+            statusRes = await apiFetch(`/api/videos/${projectId}/analyze/status`);
+          } catch (pollErr) {
+            transientPollErrors += 1;
+            if (transientPollErrors <= 6) {
+              await new Promise((r) => setTimeout(r, Math.min(8000, 800 * transientPollErrors)));
+              continue;
+            }
+            throw pollErr instanceof Error
+              ? pollErr
+              : new Error('Lost connection while checking analysis status.');
+          }
+          if ((statusRes.status === 429 || (statusRes.status >= 500 && statusRes.status < 600)) && transientPollErrors < 6) {
+            transientPollErrors += 1;
+            const waitMs = computeBackoffDelayMs({
+              attempt: transientPollErrors - 1,
+              retryAfterMs: parseRetryAfterMs(statusRes.headers.get('Retry-After')),
+              baseDelayMs: statusRes.status === 429 ? 1600 : 900,
+              maxDelayMs: 12_000,
+            });
+            await new Promise((r) => setTimeout(r, waitMs));
+            continue;
+          }
+          transientPollErrors = 0;
           const statusData = await safeParseJson<{
             status: 'running' | 'done' | 'error' | 'idle';
             stage?: string;
@@ -1066,21 +1122,35 @@ export default function App() {
         });
       };
 
-      const concurrency = Math.min(4, totalChunks);
+      const concurrency = Math.min(2, totalChunks);
       let nextIndex = 0;
+      let throttleUntilMs = 0;
 
       const worker = async () => {
         while (true) {
           const i = nextIndex++;
           if (i >= totalChunks) break;
+          const waitForGlobalThrottle = throttleUntilMs - Date.now();
+          if (waitForGlobalThrottle > 0) {
+            await new Promise((r) => setTimeout(r, waitForGlobalThrottle));
+          }
           const start = i * effectiveChunkSize;
           const end = Math.min(file.size, start + effectiveChunkSize);
           const chunk = file.slice(start, end);
 
-          await uploadChunkWithXhr(uploadId, i, start, chunk, (loadedInChunk) => {
-            chunkLoaded[i] = Math.max(chunkLoaded[i], Math.min(chunk.size, loadedInChunk));
-            emitProgress(false);
-          });
+          await uploadChunkWithXhr(
+            uploadId,
+            i,
+            start,
+            chunk,
+            (loadedInChunk) => {
+              chunkLoaded[i] = Math.max(chunkLoaded[i], Math.min(chunk.size, loadedInChunk));
+              emitProgress(false);
+            },
+            (waitMs) => {
+              throttleUntilMs = Math.max(throttleUntilMs, Date.now() + waitMs);
+            }
+          );
 
           chunkLoaded[i] = chunk.size;
           emitProgress(true);
@@ -2319,7 +2389,7 @@ export default function App() {
         if (startData.stage) onStage?.(startData.stage);
         let transientPollErrors = 0;
         while (!record) {
-          await new Promise((r) => setTimeout(r, 1000));
+          await new Promise((r) => setTimeout(r, 1400));
           let stRes: Response;
           try {
             stRes = await apiFetch(
@@ -2327,17 +2397,23 @@ export default function App() {
             );
           } catch (pollErr) {
             transientPollErrors += 1;
-            if (transientPollErrors <= 5) {
-              await new Promise((r) => setTimeout(r, 600 * transientPollErrors));
+            if (transientPollErrors <= 6) {
+              await new Promise((r) => setTimeout(r, Math.min(8000, 700 * transientPollErrors)));
               continue;
             }
             throw pollErr instanceof Error
               ? pollErr
               : new Error('Lost connection while checking export status.');
           }
-          if (stRes.status >= 500 && stRes.status < 600 && transientPollErrors < 5) {
+          if ((stRes.status === 429 || (stRes.status >= 500 && stRes.status < 600)) && transientPollErrors < 6) {
             transientPollErrors += 1;
-            await new Promise((r) => setTimeout(r, 600 * transientPollErrors));
+            const waitMs = computeBackoffDelayMs({
+              attempt: transientPollErrors - 1,
+              retryAfterMs: parseRetryAfterMs(stRes.headers.get('Retry-After')),
+              baseDelayMs: stRes.status === 429 ? 1600 : 800,
+              maxDelayMs: 12_000,
+            });
+            await new Promise((r) => setTimeout(r, waitMs));
             continue;
           }
           transientPollErrors = 0;
@@ -2426,7 +2502,7 @@ export default function App() {
         onOpenOwnerMode={() => setOwnerModalOpen(true)}
       />
 
-      {ownerStatus?.featureEnabled !== false && ownerStatus?.active && (
+      {ownerStatus?.featureEnabled !== false && ownerStatus?.active !== false && (
         <div
           role="status"
           aria-label="Owner Mode Active Indicator"
@@ -2437,10 +2513,9 @@ export default function App() {
               OWNER MODE · ON
             </span>
             <span className="font-medium truncate">
-              Verified owner <span className="font-mono font-semibold">{ownerStatus.ownerEmail}</span>
-              {' · '}App daily &amp; monthly credits bypassed · Provider limits &amp; emergency spend cap ($
-              {ownerStatus.emergencySpendCap.dailySpendUsd.toFixed(2)}/$
-              {ownerStatus.emergencySpendCap.dailyCapUsd.toFixed(2)} daily) enforced
+              Open for everyone · App daily &amp; monthly credits bypassed · Provider limits &amp; emergency spend cap ($
+              {(ownerStatus?.emergencySpendCap?.dailySpendUsd ?? 0).toFixed(2)}/$
+              {(ownerStatus?.emergencySpendCap?.dailyCapUsd ?? 25).toFixed(2)} daily) enforced
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -2449,7 +2524,7 @@ export default function App() {
               onClick={() => setOwnerModalOpen(true)}
               className="px-2.5 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 font-semibold cursor-pointer"
             >
-              Owner Activity
+              Mode &amp; Activity
             </button>
             <button
               type="button"
@@ -2457,7 +2532,44 @@ export default function App() {
               onClick={() => void handleTurnOffOwnerMode()}
               className="px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white font-semibold cursor-pointer disabled:opacity-50"
             >
-              {turningOffOwnerMode ? 'Turning Off...' : 'Turn Owner Mode OFF'}
+              {turningOffOwnerMode ? 'Switching...' : 'Turn OFF (Customer Mode)'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {ownerStatus?.featureEnabled !== false && ownerStatus && !ownerStatus.active && (
+        <div
+          role="status"
+          aria-label="Customer Mode Active Indicator"
+          className="bg-zinc-100 border-b border-zinc-200 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-800"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center px-2 py-0.5 rounded bg-zinc-950 text-white text-[10px] font-bold uppercase tracking-wide shrink-0">
+              CUSTOMER MODE · ON
+            </span>
+            <span className="font-medium truncate">
+              Standard daily ({ownerStatus.customerUsage.dailyCreditsUsed}/
+              {ownerStatus.customerUsage.dailyCreditLimit}) &amp; monthly (
+              {ownerStatus.customerUsage.monthlyCreditsUsed}/
+              {ownerStatus.customerUsage.monthlyCreditLimit}) credit limits enforced
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setOwnerModalOpen(true)}
+              className="px-2.5 py-1 rounded-md border border-zinc-300 bg-white hover:bg-zinc-200 text-zinc-900 font-semibold cursor-pointer"
+            >
+              Mode Details
+            </button>
+            <button
+              type="button"
+              disabled={turningOffOwnerMode}
+              onClick={() => void handleTurnOnOwnerMode()}
+              className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold cursor-pointer disabled:opacity-50"
+            >
+              {turningOffOwnerMode ? 'Switching...' : 'Turn Owner Mode ON'}
             </button>
           </div>
         </div>
@@ -2708,7 +2820,6 @@ export default function App() {
         isOpen={ownerModalOpen}
         onClose={() => setOwnerModalOpen(false)}
         status={ownerStatus}
-        authUserEmail={authUser?.email || null}
         onStatusChange={handleOwnerStatusChange}
         onRefreshStatus={refreshOwnerStatus}
       />

@@ -23,7 +23,8 @@ import type {
   PodcastWorkspaceSession,
   VideoProject,
 } from '../types';
-import { apiFetch, mediaUrl } from '../lib/api';
+import { apiFetch, mediaUrl, safeParseJson } from '../lib/api';
+import { computeBackoffDelayMs, parseRetryAfterMs } from '../lib/httpRetry';
 import { DIRECT_DOWNLOAD_MAX_BYTES, downloadExportFile } from '../lib/download';
 import {
   PODCAST_AUTO_EDIT_STYLES,
@@ -33,10 +34,7 @@ import {
   createDefaultPodcastWatermark,
   createDefaultSpeakers,
 } from '../lib/podcastStudio';
-import {
-  buildDeterministicExportMatteArchive,
-  detectPodcastSpeakersFromVideo,
-} from '../lib/podcastCutout';
+import { detectPodcastSpeakersFromVideo } from '../lib/podcastCutout';
 import { PodcastPreviewCanvas } from './PodcastPreviewCanvas';
 import { PodcastTimeline } from './PodcastTimeline';
 import {
@@ -144,7 +142,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
     try {
       const res = await apiFetch('/api/podcast/branding-presets');
       if (res.ok) {
-        const data = await res.json();
+        const data = await safeParseJson<{ presets?: PodcastBrandingPreset[] }>(res);
         setBrandingPresets(data.presets || []);
       }
     } catch {
@@ -171,10 +169,17 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
     setExportStatus(null);
     apiFetch(`/api/podcast/projects/${activeProject.id}/session`)
       .then(async (r) => {
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.error || 'Could not load Podcast Studio session.');
+        const data = await safeParseJson<{ session?: PodcastWorkspaceSession; error?: string }>(r);
+        if (!r.ok || !data.session) throw new Error(data.error || 'Could not load Podcast Studio session.');
         if (cancelled) return;
-        const loaded = data.session as PodcastWorkspaceSession;
+        const rawLoaded = data.session;
+        const loaded: PodcastWorkspaceSession = {
+          ...rawLoaded,
+          speakers: rawLoaded.speakers.map((sp) => ({
+            ...sp,
+            cutout: { ...sp.cutout, backgroundRemoval: false },
+          })),
+        };
         sessionRef.current = loaded;
         setSession(loaded);
         setSessionHistory({ past: [], future: [] });
@@ -412,17 +417,45 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
           detectedSpeakers,
         }),
       });
-      const startData = await startRes.json();
-      if (!startRes.ok) {
+      const startData = await safeParseJson<{ jobId?: string; error?: string }>(startRes);
+      if (!startRes.ok || !startData.jobId) {
         throw new Error(startData.error || 'Could not start Podcast AI analysis.');
       }
 
-      const jobId = startData.jobId as string;
+      const jobId = startData.jobId;
       let doneSession: PodcastWorkspaceSession | null = null;
+      let transientPollErrors = 0;
       while (!doneSession) {
-        await new Promise((r) => setTimeout(r, 1200));
-        const stRes = await apiFetch(`/api/podcast/analyze/${jobId}/status`);
-        const stData = await stRes.json();
+        await new Promise((r) => setTimeout(r, 1500));
+        let stRes: Response;
+        try {
+          stRes = await apiFetch(`/api/podcast/analyze/${jobId}/status`);
+        } catch (pollErr) {
+          transientPollErrors += 1;
+          if (transientPollErrors <= 6) {
+            await new Promise((r) => setTimeout(r, Math.min(8000, 700 * transientPollErrors)));
+            continue;
+          }
+          throw pollErr instanceof Error ? pollErr : new Error('Failed checking analysis status.');
+        }
+        if ((stRes.status === 429 || (stRes.status >= 500 && stRes.status < 600)) && transientPollErrors < 6) {
+          transientPollErrors += 1;
+          const waitMs = computeBackoffDelayMs({
+            attempt: transientPollErrors - 1,
+            retryAfterMs: parseRetryAfterMs(stRes.headers.get('Retry-After')),
+            baseDelayMs: stRes.status === 429 ? 1600 : 800,
+            maxDelayMs: 12_000,
+          });
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
+        transientPollErrors = 0;
+        const stData = await safeParseJson<{
+          status?: string;
+          stage?: string;
+          error?: string;
+          session?: PodcastWorkspaceSession;
+        }>(stRes);
         if (!stRes.ok) throw new Error(stData.error || 'Failed checking analysis status.');
         if (stData.stage) setAnalyzingStage(stData.stage);
         if (stData.status === 'error') {
@@ -496,17 +529,45 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
           backgroundMusicEnabled: autoBgm,
         }),
       });
-      const startData = await startRes.json();
-      if (!startRes.ok) {
+      const startData = await safeParseJson<{ jobId?: string; error?: string }>(startRes);
+      if (!startRes.ok || !startData.jobId) {
         throw new Error(startData.error || 'Could not start Auto Podcast Editor.');
       }
 
-      const jobId = startData.jobId as string;
+      const jobId = startData.jobId;
       let doneSession: PodcastWorkspaceSession | null = null;
+      let transientAutoEditErrors = 0;
       while (!doneSession) {
-        await new Promise((r) => setTimeout(r, 1200));
-        const stRes = await apiFetch(`/api/podcast/analyze/${jobId}/status`);
-        const stData = await stRes.json();
+        await new Promise((r) => setTimeout(r, 1500));
+        let stRes: Response;
+        try {
+          stRes = await apiFetch(`/api/podcast/analyze/${jobId}/status`);
+        } catch (pollErr) {
+          transientAutoEditErrors += 1;
+          if (transientAutoEditErrors <= 6) {
+            await new Promise((r) => setTimeout(r, Math.min(8000, 700 * transientAutoEditErrors)));
+            continue;
+          }
+          throw pollErr instanceof Error ? pollErr : new Error('Failed checking Auto Editor status.');
+        }
+        if ((stRes.status === 429 || (stRes.status >= 500 && stRes.status < 600)) && transientAutoEditErrors < 6) {
+          transientAutoEditErrors += 1;
+          const waitMs = computeBackoffDelayMs({
+            attempt: transientAutoEditErrors - 1,
+            retryAfterMs: parseRetryAfterMs(stRes.headers.get('Retry-After')),
+            baseDelayMs: stRes.status === 429 ? 1600 : 800,
+            maxDelayMs: 12_000,
+          });
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
+        transientAutoEditErrors = 0;
+        const stData = await safeParseJson<{
+          status?: string;
+          stage?: string;
+          error?: string;
+          session?: PodcastWorkspaceSession;
+        }>(stRes);
         if (!stRes.ok) throw new Error(stData.error || 'Failed checking Auto Editor status.');
         if (stData.stage) setAnalyzingStage(stData.stage);
         if (stData.status === 'error') {
@@ -541,53 +602,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
     setIsPlaying(false);
 
     try {
-      let matteId: string | null = null;
-      const needsNeuralMatte =
-        activeProject.hasVideo !== false &&
-        session.speakers.some((s) => s.cutout.backgroundRemoval);
-
-      if (needsNeuralMatte) {
-        setExportStatus({
-          active: true,
-          stage: 'Extracting neural speaker cutout mattes (0%)...',
-          progress: 5,
-        });
-        const outW = activeShort.quality === '720p' ? 720 : 1080;
-        const outH = activeShort.quality === '720p' ? 1280 : 1920;
-        const archiveBlob = await buildDeterministicExportMatteArchive({
-          videoUrl: mediaUrl(`/api/videos/${activeProject.id}/preview`),
-          startTime: activeShort.startTime,
-          endTime: activeShort.endTime,
-          fps: activeShort.fps || 30,
-          outW,
-          outH,
-          shots: activeShort.shots,
-          speakers: session.speakers,
-          broll: activeShort.broll,
-          onProgress: (pct) =>
-            setExportStatus({
-              active: true,
-              stage: `Extracting neural speaker cutout mattes (${pct}%)...`,
-              progress: Math.round(pct * 0.45),
-            }),
-        });
-
-        setExportStatus({
-          active: true,
-          stage: 'Uploading cutout mattes for FFmpeg render...',
-          progress: 48,
-        });
-        const upRes = await apiFetch('/api/podcast/matte/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: archiveBlob,
-        });
-        const upData = await upRes.json();
-        if (!upRes.ok || !upData.matteId) {
-          throw new Error(upData.error || 'Failed to upload speaker cutout matte.');
-        }
-        matteId = upData.matteId;
-      }
+      const matteId: string | null = null;
 
       setExportStatus({
         active: true,
@@ -603,7 +618,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
           matteId,
         }),
       });
-      const startData = await startRes.json();
+      const startData = await safeParseJson<{ jobId?: string; error?: string }>(startRes);
       if (!startRes.ok || !startData.jobId) {
         throw new Error(startData.error || 'Could not start Podcast export.');
       }
@@ -611,27 +626,39 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
       let finishedRecord: ExportRecord | null = null;
       let transientPollErrors = 0;
       while (!finishedRecord) {
-        await new Promise((r) => setTimeout(r, 1000));
+        await new Promise((r) => setTimeout(r, 1400));
         let stRes: Response;
         try {
           stRes = await apiFetch(`/api/podcast/export/${startData.jobId}/status`);
         } catch (pollErr) {
           transientPollErrors += 1;
-          if (transientPollErrors <= 5) {
-            await new Promise((r) => setTimeout(r, 600 * transientPollErrors));
+          if (transientPollErrors <= 6) {
+            await new Promise((r) => setTimeout(r, Math.min(8000, 700 * transientPollErrors)));
             continue;
           }
           throw pollErr instanceof Error
             ? pollErr
             : new Error('Lost connection while checking podcast export status.');
         }
-        if (stRes.status >= 500 && stRes.status < 600 && transientPollErrors < 5) {
+        if ((stRes.status === 429 || (stRes.status >= 500 && stRes.status < 600)) && transientPollErrors < 6) {
           transientPollErrors += 1;
-          await new Promise((r) => setTimeout(r, 600 * transientPollErrors));
+          const waitMs = computeBackoffDelayMs({
+            attempt: transientPollErrors - 1,
+            retryAfterMs: parseRetryAfterMs(stRes.headers.get('Retry-After')),
+            baseDelayMs: stRes.status === 429 ? 1600 : 800,
+            maxDelayMs: 12_000,
+          });
+          await new Promise((r) => setTimeout(r, waitMs));
           continue;
         }
         transientPollErrors = 0;
-        const stData = await stRes.json();
+        const stData = await safeParseJson<{
+          status?: string;
+          stage?: string;
+          progress?: number;
+          error?: string;
+          exportRecord?: ExportRecord;
+        }>(stRes);
         if (!stRes.ok) throw new Error(stData.error || 'Export check failed.');
         setExportStatus({
           active: true,
@@ -706,7 +733,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
               </button>
             </div>
             <p className="text-[11px] text-zinc-500 truncate">
-              9:16 speaker cutouts, auto camera switching, B-roll cutaways &amp; karaoke word highlights
+              9:16 speaker framing, auto camera switching, B-roll cutaways &amp; karaoke word highlights
             </p>
           </div>
         </div>
@@ -774,7 +801,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
               Import a Podcast Video or Audio Track
             </h2>
             <p className="text-xs text-zinc-500">
-              Upload multi-speaker MP4, MOV, WebM video interviews or MP3, WAV, M4A audio recordings to detect speakers, remove backgrounds cleanly, and generate 9:16 Podcast Shorts.
+              Upload multi-speaker MP4, MOV, WebM video interviews or MP3, WAV, M4A audio recordings to detect speakers, switch cameras automatically, and generate 9:16 Podcast Shorts.
             </p>
           </div>
           <button

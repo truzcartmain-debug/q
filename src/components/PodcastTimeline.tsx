@@ -319,7 +319,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
           </div>
           <div className="h-8 px-2.5 flex items-center gap-1.5">
             <Camera className="w-3 h-3 text-zinc-500 shrink-0" />
-            <span className="truncate">Camera &amp; Cutouts</span>
+            <span className="truncate">Camera Shots</span>
           </div>
           <div className="h-8 px-2.5 flex items-center gap-1.5">
             <UserCheck className="w-3 h-3 text-zinc-500 shrink-0" />

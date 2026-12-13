@@ -23,10 +23,7 @@ import {
 } from '../lib/backgroundMusic';
 import { SFX_BY_ID } from '../data/sfxLibrary';
 import { resolveCinematicGlowCssFontStack } from '../lib/cinematicGlow';
-import {
-  getPodcastImageSegmenter,
-  renderCutoutSpeakerToCanvas,
-} from '../lib/podcastCutout';
+import { renderCutoutSpeakerToCanvas } from '../lib/podcastCutout';
 import { mediaUrl } from '../lib/api';
 import { CompactNumberInput } from './CompactNumberInput';
 
@@ -57,8 +54,6 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
   onUpdateFx,
 }) => {
   const [viewMode, setViewMode] = useState<'composited' | 'original'>('composited');
-  const [segmenterReady, setSegmenterReady] = useState(false);
-  const [segmenterError, setSegmenterError] = useState<string | null>(null);
   const [mediaReady, setMediaReady] = useState(false);
 
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
@@ -66,7 +61,6 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
   const triggeredSfxRef = useRef<Set<string>>(new Set());
   const prevPlayTimeRef = useRef<number>(currentTime);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const segmenterRef = useRef<Awaited<ReturnType<typeof getPodcastImageSegmenter>> | null>(null);
   const brollCacheRef = useRef<
     Map<string, { kind: 'image' | 'video'; el: HTMLImageElement | HTMLVideoElement }>
   >(new Map());
@@ -93,29 +87,6 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
   };
 
   const hasVideo = project.hasVideo !== false;
-
-  // Initialize MediaPipe segmenter when any speaker enables background removal
-  useEffect(() => {
-    const needsCutout = hasVideo && speakers.some((s) => s.cutout.backgroundRemoval);
-    if (!needsCutout || segmenterRef.current) return;
-    let cancelled = false;
-    getPodcastImageSegmenter()
-      .then((seg) => {
-        if (!cancelled) {
-          segmenterRef.current = seg;
-          setSegmenterReady(true);
-          setSegmenterError(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setSegmenterError(err instanceof Error ? err.message : 'Cutout model failed to initialize.');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [hasVideo, speakers]);
 
   // Cache branding logo image cleanly
   useEffect(() => {
@@ -471,7 +442,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
                   renderCutoutSpeakerToCanvas({
                     targetCtx: ctx,
                     videoEl: media,
-                    segmenter: segmenterRef.current,
+                    segmenter: null,
                     instruction: inst,
                     timestampMs: performance.now(),
                     compositeAlpha: shotAlpha,
@@ -489,7 +460,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
                 renderCutoutSpeakerToCanvas({
                   targetCtx: ctx,
                   videoEl: media,
-                  segmenter: segmenterRef.current,
+                  segmenter: null,
                   instruction: inst,
                   timestampMs: performance.now(),
                   compositeAlpha: shotAlpha,
@@ -679,14 +650,8 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
         )}
       </div>
 
-      {segmenterError && (
-        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1 w-full">
-          Neural cutout fallback: {segmenterError}
-        </p>
-      )}
-      {!segmenterError && speakers.some((s) => s.cutout.backgroundRemoval) && hasVideo && (
-        <div className="w-full flex items-center justify-between text-[11px] text-zinc-500 px-1">
-          <span>{segmenterReady ? 'Neural speaker cutout active' : 'Initializing cutout model...'}</span>
+      {hasVideo && (
+        <div className="w-full flex items-center justify-end text-[11px] text-zinc-500 px-1">
           <span className="tabular-nums font-mono">
             {currentTime.toFixed(1)}s / {short.endTime.toFixed(1)}s
           </span>

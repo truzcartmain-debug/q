@@ -658,6 +658,7 @@ export interface OwnerModeStatusResponse {
   featureEnabled: boolean;
   ownerConfigured: boolean;
   active: boolean;
+  mode?: 'owner' | 'customer';
   ownerEmail: string | null;
   role: 'user' | 'owner';
   creditsBypassed: boolean;

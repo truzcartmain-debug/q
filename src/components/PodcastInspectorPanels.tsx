@@ -399,7 +399,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
     {
       id: 'speakers',
       label: 'Speakers',
-      tooltip: 'Detect speakers, tune close-up anchors & background cutouts',
+      tooltip: 'Detect speakers, tune close-up anchors & stage framing',
       icon: UserCheck,
     },
     {
@@ -488,7 +488,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   Detected Podcast Speakers ({speakers.length})
                 </h3>
                 <p className="text-[11px] text-zinc-500">
-                  Configure speaker identities, upper-body crop, and neural black-background cutouts.
+                  Configure speaker identities, close-up anchors, and upper-body framing.
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
@@ -660,29 +660,15 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   </div>
                 </CollapsibleToolGroup>
 
-                {/* Neural Background Removal & Cutout Studio Controls */}
+                {/* Speaker Stage Framing & Crop Controls */}
                 <CollapsibleToolGroup
-                  title="Cinematic Background Removal Cutout"
-                  summary={selectedSpeaker.cutout.backgroundRemoval ? 'Active' : 'OFF'}
-                  subtitle="Isolates speaker over pure black with crisp hair/shoulder edges."
-                  icon={Sparkles}
+                  title="Stage Framing & Crop"
+                  summary={`${Math.round(selectedSpeaker.cutout.subjectScale * 100)}%`}
+                  subtitle="Fine-tune speaker scale, position offsets, edge crop, vignette & shadow."
+                  icon={Sliders}
                   defaultOpen={true}
-                  headerRight={
-                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedSpeaker.cutout.backgroundRemoval}
-                        onChange={(e) =>
-                          updateCutout({ backgroundRemoval: e.target.checked })
-                        }
-                        className="accent-zinc-950 w-4 h-4 cursor-pointer"
-                      />
-                      Active
-                    </label>
-                  }
                 >
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <label className="space-y-1 text-[11px] font-medium text-zinc-700">
                       <span>Stage Color</span>
                       <div className="flex items-center gap-1.5">
@@ -710,23 +696,6 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       </div>
                     </label>
 
-                    <label className="space-y-1 text-[11px] font-medium text-zinc-700">
-                      <span>Cutout Quality</span>
-                      <select
-                        value={selectedSpeaker.cutout.quality}
-                        onChange={(e) =>
-                          updateCutout({
-                            quality: e.target.value as PodcastSpeakerCutoutConfig['quality'],
-                          })
-                        }
-                        className="w-full px-2 py-1.5 rounded-md border border-zinc-200 text-xs bg-white"
-                      >
-                        <option value="fast">Fast</option>
-                        <option value="balanced">Balanced</option>
-                        <option value="ultra">Ultra Fine</option>
-                      </select>
-                    </label>
-
                     <RangeControl
                       label="Subject Scale"
                       value={selectedSpeaker.cutout.subjectScale}
@@ -750,7 +719,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                  <div className="grid grid-cols-2 gap-3 pt-1">
                     <RangeControl
                       label="Pos X"
                       value={selectedSpeaker.cutout.subjectOffsetX}
@@ -768,24 +737,6 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       step={0.01}
                       format={(v) => `${Math.round(v * 100)}%`}
                       onChange={(v) => updateCutout({ subjectOffsetY: v })}
-                    />
-                    <RangeControl
-                      label="Edge Tighten"
-                      value={selectedSpeaker.cutout.edgeRefinement}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateCutout({ edgeRefinement: v })}
-                    />
-                    <RangeControl
-                      label="Edge Feather"
-                      value={selectedSpeaker.cutout.edgeFeather}
-                      min={0}
-                      max={10}
-                      step={0.2}
-                      format={(v) => `${v.toFixed(1)}px`}
-                      onChange={(v) => updateCutout({ edgeFeather: v })}
                     />
                   </div>
 
@@ -829,80 +780,41 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     />
                   </div>
 
-                  {/* Shadow & Silhouette Outline */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-zinc-100">
-                    <div className="space-y-2">
-                      <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-zinc-800 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedSpeaker.cutout.shadowEnabled}
-                          onChange={(e) =>
-                            updateCutout({ shadowEnabled: e.target.checked })
-                          }
-                          className="accent-zinc-950 cursor-pointer"
+                  {/* Subject Drop Shadow */}
+                  <div className="pt-2 border-t border-zinc-100 space-y-2">
+                    <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-zinc-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedSpeaker.cutout.shadowEnabled}
+                        onChange={(e) =>
+                          updateCutout({ shadowEnabled: e.target.checked })
+                        }
+                        className="accent-zinc-950 cursor-pointer"
+                      />
+                      Subject Drop Shadow
+                    </label>
+                    {selectedSpeaker.cutout.shadowEnabled && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <RangeControl
+                          label="Opacity"
+                          value={selectedSpeaker.cutout.shadowOpacity}
+                          min={0.1}
+                          max={1}
+                          step={0.05}
+                          format={(v) => `${Math.round(v * 100)}%`}
+                          onChange={(v) => updateCutout({ shadowOpacity: v })}
                         />
-                        Subject Drop Shadow
-                      </label>
-                      {selectedSpeaker.cutout.shadowEnabled && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <RangeControl
-                            label="Opacity"
-                            value={selectedSpeaker.cutout.shadowOpacity}
-                            min={0.1}
-                            max={1}
-                            step={0.05}
-                            format={(v) => `${Math.round(v * 100)}%`}
-                            onChange={(v) => updateCutout({ shadowOpacity: v })}
-                          />
-                          <RangeControl
-                            label="Blur"
-                            value={selectedSpeaker.cutout.shadowBlur}
-                            min={2}
-                            max={36}
-                            step={1}
-                            format={(v) => `${v}px`}
-                            onChange={(v) => updateCutout({ shadowBlur: v })}
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-zinc-800 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedSpeaker.cutout.outlineEnabled}
-                          onChange={(e) =>
-                            updateCutout({ outlineEnabled: e.target.checked })
-                          }
-                          className="accent-zinc-950 cursor-pointer"
+                        <RangeControl
+                          label="Blur"
+                          value={selectedSpeaker.cutout.shadowBlur}
+                          min={2}
+                          max={36}
+                          step={1}
+                          format={(v) => `${v}px`}
+                          onChange={(v) => updateCutout({ shadowBlur: v })}
                         />
-                        Subject Silhouette Outline
-                      </label>
-                      {selectedSpeaker.cutout.outlineEnabled && (
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="color"
-                            value={selectedSpeaker.cutout.outlineColor}
-                            onChange={(e) =>
-                              updateCutout({ outlineColor: e.target.value })
-                            }
-                            className="w-8 h-7 p-0.5 rounded border border-zinc-200 cursor-pointer"
-                          />
-                          <div className="flex-1">
-                            <RangeControl
-                              label="Width"
-                              value={selectedSpeaker.cutout.outlineWidth}
-                              min={1}
-                              max={8}
-                              step={0.5}
-                              format={(v) => `${v}px`}
-                              onChange={(v) => updateCutout({ outlineWidth: v })}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </CollapsibleToolGroup>
               </div>

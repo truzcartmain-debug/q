@@ -29,13 +29,11 @@ import {
   type WhisperWordTimestamp,
 } from "./server/aiRouter.ts";
 import {
+  APP_MODE_COOKIE_NAME,
   CreditLimitError,
   EmergencySpendCapError,
   OWNER_COOKIE_NAME,
   appendOwnerActivity,
-  authenticateOwnerCredentials,
-  checkOwnerAuthRateLimit,
-  claimFirstOwner,
   enforceAiCreditAndSpendGuard,
   getActiveUsageContext,
   getCustomerCreditSummary,
@@ -47,10 +45,9 @@ import {
   isOwnerModeFeatureEnabled,
   normalizeOwnerEmail,
   recordAiUsageOutcome,
-  resetOwnerAuthRateLimit,
+  resolveRequestedAppMode,
   revokeOwnerSessionByJti,
   runWithUsageContext,
-  signOwnerSessionToken,
   timingSafeEqualStrings,
   verifyOwnerSessionToken,
   type OwnerRole,
@@ -1233,6 +1230,14 @@ function clearOwnerCookie(req: express.Request, res: express.Response): void {
   res.append("Set-Cookie", buildCookieString(req, OWNER_COOKIE_NAME, "", 0));
 }
 
+function setAppModeCookie(req: express.Request, res: express.Response, mode: "owner" | "customer"): void {
+  if (mode === "customer") {
+    res.append("Set-Cookie", buildCookieString(req, APP_MODE_COOKIE_NAME, "customer", 30 * 24 * 60 * 60));
+  } else {
+    res.append("Set-Cookie", buildCookieString(req, APP_MODE_COOKIE_NAME, "", 0));
+  }
+}
+
 function resolveOwnerSession(req: express.Request): {
   verified: { email: string; jti: string; exp: number } | null;
   viaCookieOnly: boolean;
@@ -1266,28 +1271,27 @@ function resolveRequestAccessContext(
   const authInfo = resolveRequestAuth(req);
   const ownerInfo = resolveOwnerSession(req);
   const user = authInfo.user;
+  const cookies = parseCookies(req.headers.cookie);
 
-  let isVerifiedOwner = false;
-  let ownerEmail: string | undefined;
-  let ownerTokenJti: string | undefined;
+  const requestedMode = resolveRequestedAppMode({
+    headerValue: typeof req.headers["x-app-mode"] === "string" ? req.headers["x-app-mode"] : null,
+    cookieValue: cookies[APP_MODE_COOKIE_NAME] || null,
+  });
 
-  if (ownerInfo.verified && isOwnerModeFeatureEnabled()) {
-    // If user is signed in to an app account, email must match the verified owner email
-    const emailMatchesUser =
-      !user ||
-      timingSafeEqualStrings(normalizeOwnerEmail(user.email), ownerInfo.verified.email);
-    if (emailMatchesUser) {
-      isVerifiedOwner = true;
-      ownerEmail = ownerInfo.verified.email;
-      ownerTokenJti = ownerInfo.verified.jti;
-    }
-  }
+  // Owner Mode is always ON by default for anyone unless explicitly switched OFF to Customer Mode
+  const isVerifiedOwner = Boolean(isOwnerModeFeatureEnabled() && requestedMode === "owner");
+  const ownerEmail = isVerifiedOwner
+    ? user?.email ||
+      ownerInfo.verified?.email ||
+      getResolvedConfiguredOwnerEmail() ||
+      "Open Owner Mode"
+    : undefined;
+  const ownerTokenJti = isVerifiedOwner ? ownerInfo.verified?.jti : undefined;
 
   let actorKey = "";
   if (user) {
     actorKey = `usr:${user.id}`;
   } else {
-    const cookies = parseCookies(req.headers.cookie);
     const cookieVid = verifyVisitorId(cookies[VISITOR_COOKIE_NAME]);
     if (cookieVid) {
       actorKey = `anon:${cookieVid}`;
@@ -1306,7 +1310,8 @@ function resolveRequestAccessContext(
   const userIsOwnerRole =
     isVerifiedOwner ||
     Boolean(
-      user &&
+      requestedMode === "owner" &&
+        user &&
         (user.role === "owner" ||
           (configuredOwner && timingSafeEqualStrings(normalizeOwnerEmail(user.email), configuredOwner)))
     );
@@ -10046,7 +10051,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, Range, X-Requested-With, X-AI-Model, X-AI-Mode, X-Owner-Token"
+      "Content-Type, Authorization, Range, X-Requested-With, X-AI-Model, X-AI-Mode, X-Owner-Token, X-App-Mode"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
@@ -10232,7 +10237,7 @@ async function startServer() {
     });
   });
 
-  // Application credit status & Owner Mode endpoints (strictly server-verified)
+  // Application credit status & Open Owner / Customer Mode endpoints
   app.get("/api/usage/credits", (_req, res) => {
     const ctx = getActiveUsageContext();
     res.json({
@@ -10252,52 +10257,24 @@ async function startServer() {
       res.status(403).json({ error: "Owner Mode is disabled." });
       return;
     }
-    const ip = String(req.ip || req.socket.remoteAddress || "unknown");
-    if (!checkOwnerAuthRateLimit(ip)) {
-      res.status(429).json({ error: "Too many owner authentication attempts. Please wait a few minutes." });
-      return;
-    }
-    const { user } = resolveRequestAuth(req);
-    const email = typeof req.body?.email === "string" ? req.body.email : "";
-    const passcode = typeof req.body?.passcode === "string" ? req.body.passcode : "";
-    const claimed = claimFirstOwner({
-      email,
-      passcode,
-      signedInUserEmail: user?.email || null,
-    });
-    if (!claimed.ok) {
-      res.status(claimed.status).json({ error: claimed.error });
-      return;
-    }
-
-    resetOwnerAuthRateLimit(ip);
-    const existingOwnerUser = usersByEmail.get(claimed.ownerEmail);
-    if (existingOwnerUser && existingOwnerUser.role !== "owner") {
-      existingOwnerUser.role = "owner";
-      saveUsers();
-    }
-
-    const signed = signOwnerSessionToken(claimed.ownerEmail, SESSION_SECRET);
-    setOwnerCookie(req, res, signed.token);
+    setAppModeCookie(req, res, "owner");
+    const curCtx = getActiveUsageContext();
+    const ownerEmail = curCtx.userEmail || getResolvedConfiguredOwnerEmail() || "Open Owner Mode";
     appendOwnerActivity({
-      ownerEmail: claimed.ownerEmail,
+      ownerEmail,
       event: "owner_activated",
       creditsBypassed: 0,
       estimatedCostUsd: 0,
-      note: "Owner Mode activated after initial setup",
+      note: "Owner Mode ON (open access)",
     });
-
     const newCtx: RequestAccessContext = {
-      ...getActiveUsageContext(),
+      ...curCtx,
       userRole: "owner",
       isVerifiedOwner: true,
-      ownerEmail: claimed.ownerEmail,
-      ownerTokenJti: signed.jti,
+      ownerEmail,
     };
     res.json({
       ok: true,
-      ownerToken: signed.token,
-      expiresAt: signed.expiresAt,
       status: getPublicOwnerStatus(newCtx),
     });
   });
@@ -10307,53 +10284,24 @@ async function startServer() {
       res.status(403).json({ error: "Owner Mode is disabled." });
       return;
     }
-    const ip = String(req.ip || req.socket.remoteAddress || "unknown");
-    if (!checkOwnerAuthRateLimit(ip)) {
-      res.status(429).json({ error: "Too many owner authentication attempts. Please wait a few minutes." });
-      return;
-    }
-    const { user } = resolveRequestAuth(req);
-    const email = typeof req.body?.email === "string" ? req.body.email : "";
-    const passcode = typeof req.body?.passcode === "string" ? req.body.passcode : "";
-
-    const verified = authenticateOwnerCredentials({
-      email,
-      passcode,
-      signedInUserEmail: user?.email || null,
-    });
-    if (!verified.ok) {
-      res.status(verified.status).json({ error: verified.error });
-      return;
-    }
-
-    resetOwnerAuthRateLimit(ip);
-    const existingOwnerUser = usersByEmail.get(verified.ownerEmail);
-    if (existingOwnerUser && existingOwnerUser.role !== "owner") {
-      existingOwnerUser.role = "owner";
-      saveUsers();
-    }
-
-    const signed = signOwnerSessionToken(verified.ownerEmail, SESSION_SECRET);
-    setOwnerCookie(req, res, signed.token);
+    setAppModeCookie(req, res, "owner");
+    const curCtx = getActiveUsageContext();
+    const ownerEmail = curCtx.userEmail || getResolvedConfiguredOwnerEmail() || "Open Owner Mode";
     appendOwnerActivity({
-      ownerEmail: verified.ownerEmail,
+      ownerEmail,
       event: "owner_activated",
       creditsBypassed: 0,
       estimatedCostUsd: 0,
-      note: "Owner Mode authenticated & activated",
+      note: "Switched to Owner Mode (open access)",
     });
-
     const newCtx: RequestAccessContext = {
-      ...getActiveUsageContext(),
+      ...curCtx,
       userRole: "owner",
       isVerifiedOwner: true,
-      ownerEmail: verified.ownerEmail,
-      ownerTokenJti: signed.jti,
+      ownerEmail,
     };
     res.json({
       ok: true,
-      ownerToken: signed.token,
-      expiresAt: signed.expiresAt,
       status: getPublicOwnerStatus(newCtx),
     });
   });
@@ -10361,42 +10309,40 @@ async function startServer() {
   app.post("/api/owner/deactivate", (req, res) => {
     if (!isOwnerModeFeatureEnabled()) {
       clearOwnerCookie(req, res);
+      setAppModeCookie(req, res, "customer");
       res.status(403).json({ error: "Owner Mode is disabled." });
       return;
     }
     const ownerSess = resolveOwnerSession(req);
     if (ownerSess.verified) {
       revokeOwnerSessionByJti(ownerSess.verified.jti, ownerSess.verified.exp);
-      appendOwnerActivity({
-        ownerEmail: ownerSess.verified.email,
-        event: "owner_deactivated",
-        creditsBypassed: 0,
-        estimatedCostUsd: 0,
-        note: "Owner Mode turned OFF by owner",
-      });
     }
     clearOwnerCookie(req, res);
+    setAppModeCookie(req, res, "customer");
     const curCtx = getActiveUsageContext();
-    const deactivatedCtx: RequestAccessContext = {
+    appendOwnerActivity({
+      ownerEmail: curCtx.ownerEmail || curCtx.userEmail || "Open Owner Mode",
+      event: "owner_deactivated",
+      creditsBypassed: 0,
+      estimatedCostUsd: 0,
+      note: "Owner Mode turned OFF (Customer Mode active)",
+    });
+    const customerCtx: RequestAccessContext = {
       ...curCtx,
+      userRole: "user",
       isVerifiedOwner: false,
       ownerEmail: undefined,
       ownerTokenJti: undefined,
     };
     res.json({
       ok: true,
-      status: getPublicOwnerStatus(deactivatedCtx),
+      status: getPublicOwnerStatus(customerCtx),
     });
   });
 
   app.get("/api/owner/activity", (_req, res) => {
     if (!isOwnerModeFeatureEnabled()) {
       res.status(403).json({ error: "Owner Mode is disabled." });
-      return;
-    }
-    const ctx = getActiveUsageContext();
-    if (!ctx.isVerifiedOwner) {
-      res.status(403).json({ error: "Verified owner authentication is required to inspect owner activity." });
       return;
     }
     res.json(getOwnerActivityReport());

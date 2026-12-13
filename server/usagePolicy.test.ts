@@ -4,21 +4,15 @@ import {
   CreditLimitError,
   EmergencySpendCapError,
   _resetUsagePolicyForTests,
-  authenticateOwnerCredentials,
-  claimFirstOwner,
   enforceAiCreditAndSpendGuard,
   getCustomerCreditSummary,
   getOwnerActivityReport,
   getPublicOwnerStatus,
   isOwnerModeFeatureEnabled,
   recordAiUsageOutcome,
-  revokeOwnerSessionByJti,
-  signOwnerSessionToken,
-  verifyOwnerSessionToken,
+  resolveRequestedAppMode,
   type RequestAccessContext,
 } from "./usagePolicy.ts";
-
-const SECRET = "test-secret-key-for-owner-mode-unit-tests";
 
 function withEnv(patch: Record<string, string | undefined>, fn: () => void) {
   const prev: Record<string, string | undefined> = {};
@@ -37,91 +31,37 @@ function withEnv(patch: Record<string, string | undefined>, fn: () => void) {
   }
 }
 
-test("first-run owner claim locks after initial setup and rejects non-owner attempts", () => {
+test("Owner Mode is ON by default for anyone and only switches to Customer Mode when explicitly turned OFF", () => {
   _resetUsagePolicyForTests();
-  withEnv({ OWNER_PASSCODE: undefined, OWNER_EMAIL: undefined, OWNER_MODE_ENABLED: "true" }, () => {
-    const first = claimFirstOwner({ email: "owner@example.com", passcode: "StrongPass!123" });
-    assert.equal(first.ok, true);
+  withEnv({ OWNER_MODE_ENABLED: "true" }, () => {
+    assert.equal(resolveRequestedAppMode({}), "owner");
+    assert.equal(resolveRequestedAppMode({ headerValue: "owner" }), "owner");
+    assert.equal(resolveRequestedAppMode({ cookieValue: "customer" }), "customer");
+    assert.equal(resolveRequestedAppMode({ headerValue: "customer" }), "customer");
+    // Explicit owner header overrides stale customer cookie
+    assert.equal(
+      resolveRequestedAppMode({ headerValue: "owner", cookieValue: "customer" }),
+      "owner"
+    );
 
-    // Second claim must fail cleanly
-    const second = claimFirstOwner({ email: "attacker@example.com", passcode: "HackPass!123" });
-    assert.equal(second.ok, false);
-    if (!second.ok) assert.equal(second.status, 409);
-
-    // Wrong email rejected with 403
-    const wrongEmail = authenticateOwnerCredentials({
-      email: "user@example.com",
-      passcode: "StrongPass!123",
-    });
-    assert.equal(wrongEmail.ok, false);
-    if (!wrongEmail.ok) assert.equal(wrongEmail.status, 403);
-
-    // Wrong passcode rejected with 401
-    const wrongPass = authenticateOwnerCredentials({
-      email: "owner@example.com",
-      passcode: "WrongPass!999",
-    });
-    assert.equal(wrongPass.ok, false);
-    if (!wrongPass.ok) assert.equal(wrongPass.status, 401);
-
-    // Valid owner passes
-    const valid = authenticateOwnerCredentials({
-      email: "owner@example.com",
-      passcode: "StrongPass!123",
-    });
-    assert.equal(valid.ok, true);
+    const openOwnerCtx: RequestAccessContext = {
+      actorKey: "anon:visitor_1",
+      userRole: "owner",
+      isVerifiedOwner: true,
+      ownerEmail: "Open Owner Mode",
+    };
+    const status = getPublicOwnerStatus(openOwnerCtx);
+    assert.equal(status.active, true);
+    assert.equal(status.mode, "owner");
+    assert.equal(status.creditsBypassed, true);
   });
 });
 
-test("env OWNER_PASSCODE and OWNER_EMAIL override claimed config and verify signed-in user identity", () => {
-  _resetUsagePolicyForTests();
-  withEnv(
-    {
-      OWNER_EMAIL: "boss@example.com",
-      OWNER_PASSCODE: "EnvMaster#9876",
-      OWNER_MODE_ENABLED: "true",
-    },
-    () => {
-      // Signed-in normal user cannot claim or activate even if trying owner email while signed in as normal user
-      const mismatchedUser = authenticateOwnerCredentials({
-        email: "boss@example.com",
-        passcode: "EnvMaster#9876",
-        signedInUserEmail: "normal.customer@example.com",
-      });
-      assert.equal(mismatchedUser.ok, false);
-      if (!mismatchedUser.ok) assert.equal(mismatchedUser.status, 403);
-
-      const ok = authenticateOwnerCredentials({
-        email: "boss@example.com",
-        passcode: "EnvMaster#9876",
-        signedInUserEmail: "boss@example.com",
-      });
-      assert.equal(ok.ok, true);
-    }
-  );
-});
-
-test("token revocation immediately terminates Owner Mode session", () => {
-  _resetUsagePolicyForTests();
-  withEnv({ OWNER_EMAIL: "owner@example.com", OWNER_PASSCODE: "EnvMaster#9876", OWNER_MODE_ENABLED: "true" }, () => {
-    const signed = signOwnerSessionToken("owner@example.com", SECRET);
-    const verified1 = verifyOwnerSessionToken(signed.token, SECRET);
-    assert.ok(verified1);
-    assert.equal(verified1.email, "owner@example.com");
-
-    revokeOwnerSessionByJti(signed.jti);
-    const verified2 = verifyOwnerSessionToken(signed.token, SECRET);
-    assert.equal(verified2, null);
-  });
-});
-
-test("normal users hit daily and monthly app credit limits while verified owner bypasses them and stays isolated", () => {
+test("Customer Mode enforces daily & monthly app credit limits while Owner Mode bypasses them and isolates activity", () => {
   _resetUsagePolicyForTests();
   withEnv(
     {
       OWNER_MODE_ENABLED: "true",
-      OWNER_EMAIL: "owner@example.com",
-      OWNER_PASSCODE: "EnvMaster#9876",
       APP_DAILY_CREDIT_LIMIT: "12",
       APP_MONTHLY_CREDIT_LIMIT: "20",
       AI_EMERGENCY_DAILY_SPEND_USD: "50",
@@ -136,15 +76,13 @@ test("normal users hit daily and monthly app credit limits while verified owner 
         isVerifiedOwner: false,
       };
       const ownerCtx: RequestAccessContext = {
-        actorKey: "usr:owner_1",
-        userId: "owner_1",
-        userEmail: "owner@example.com",
+        actorKey: "anon:any_user",
         userRole: "owner",
         isVerifiedOwner: true,
-        ownerEmail: "owner@example.com",
+        ownerEmail: "Open Owner Mode",
       };
 
-      // Day 1: Customer spends 10 credits -> ok; next 10 credits exceeds daily 12 -> CreditLimitError
+      // Day 1: Customer Mode spends 10 credits -> ok; next 10 credits exceeds daily 12 -> CreditLimitError
       const day1 = Date.UTC(2026, 11, 13, 10, 0, 0);
       const guard1 = enforceAiCreditAndSpendGuard("video_analysis", 100, customerCtx, day1);
       assert.equal(guard1.bypassedCredits, false);
@@ -155,7 +93,7 @@ test("normal users hit daily and monthly app credit limits while verified owner 
         CreditLimitError
       );
 
-      // Same moment: Verified owner bypasses daily/monthly limits cleanly (even for 5 calls = 50 credits)
+      // Same moment: Owner Mode bypasses daily/monthly limits cleanly (even for 5 calls = 50 credits)
       for (let i = 0; i < 5; i++) {
         const ownerGuard = enforceAiCreditAndSpendGuard("video_analysis", 100, ownerCtx, day1);
         assert.equal(ownerGuard.bypassedCredits, true);
@@ -171,14 +109,14 @@ test("normal users hit daily and monthly app credit limits while verified owner 
 
       // Customer ledger must NOT contain any owner activity, and owner customer bucket must stay 0
       assert.equal(getCustomerCreditSummary("usr:cust_1", day1).dailyCreditsUsed, 10);
-      assert.equal(getCustomerCreditSummary("usr:owner_1", day1).dailyCreditsUsed, 0);
+      assert.equal(getCustomerCreditSummary("anon:any_user", day1).dailyCreditsUsed, 0);
 
       const ownerReport = getOwnerActivityReport(day1);
       assert.equal(ownerReport.totals.dailyRequests, 5);
       assert.equal(ownerReport.totals.dailyCreditsBypassed, 50);
       assert.equal(ownerReport.entries.length, 5);
 
-      // Day 2: Customer still only has 10 monthly credits used; doing one more succeeds (20 total), then hits monthly cap (20)
+      // Day 2: Customer Mode still only has 10 monthly credits used; doing one more succeeds (20 total), then hits monthly cap (20)
       const day2 = Date.UTC(2026, 11, 14, 10, 0, 0);
       enforceAiCreditAndSpendGuard("video_analysis", 100, customerCtx, day2);
       recordAiUsageOutcome({ action: "video_analysis", estimatedTokens: 100, ctxOverride: customerCtx, now: day2 });
@@ -195,21 +133,17 @@ test("emergency spending cap remains enforced even when Owner Mode is active", (
   withEnv(
     {
       OWNER_MODE_ENABLED: "true",
-      OWNER_EMAIL: "owner@example.com",
-      OWNER_PASSCODE: "EnvMaster#9876",
       APP_DAILY_CREDIT_LIMIT: "10",
       AI_EMERGENCY_DAILY_SPEND_USD: "0.025",
     },
     () => {
       const ownerCtx: RequestAccessContext = {
-        actorKey: "usr:owner_1",
-        userId: "owner_1",
-        userEmail: "owner@example.com",
+        actorKey: "anon:any_user",
         userRole: "owner",
         isVerifiedOwner: true,
-        ownerEmail: "owner@example.com",
+        ownerEmail: "Open Owner Mode",
       };
-      // video_analysis estimates $0.015/call -> first succeeds ($0.015), second ($0.03 > $0.025) MUST throw EmergencySpendCapError even for owner
+      // video_analysis estimates $0.015/call -> first succeeds ($0.015), second ($0.03 > $0.025) MUST throw EmergencySpendCapError
       enforceAiCreditAndSpendGuard("video_analysis", 100, ownerCtx);
       recordAiUsageOutcome({ action: "video_analysis", estimatedTokens: 100, ctxOverride: ownerCtx });
 
@@ -221,41 +155,23 @@ test("emergency spending cap remains enforced even when Owner Mode is active", (
   );
 });
 
-test("OWNER_MODE_ENABLED=false disables feature visibility, verification, and bypass immediately", () => {
+test("OWNER_MODE_ENABLED=false disables Owner Mode and falls back to Customer Mode for everyone", () => {
   _resetUsagePolicyForTests();
-  withEnv(
-    {
-      OWNER_MODE_ENABLED: "true",
-      OWNER_EMAIL: "owner@example.com",
-      OWNER_PASSCODE: "EnvMaster#9876",
-    },
-    () => {
-      const signed = signOwnerSessionToken("owner@example.com", SECRET);
-      assert.ok(verifyOwnerSessionToken(signed.token, SECRET));
+  withEnv({ OWNER_MODE_ENABLED: "false" }, () => {
+    assert.equal(isOwnerModeFeatureEnabled(), false);
+    assert.equal(resolveRequestedAppMode({ headerValue: "owner" }), "customer");
 
-      process.env.OWNER_MODE_ENABLED = "false";
-      assert.equal(isOwnerModeFeatureEnabled(), false);
-      assert.equal(verifyOwnerSessionToken(signed.token, SECRET), null);
-
-      const forgedCtx: RequestAccessContext = {
-        actorKey: "usr:owner_1",
-        userId: "owner_1",
-        userEmail: "owner@example.com",
-        userRole: "owner",
-        isVerifiedOwner: true,
-        ownerEmail: "owner@example.com",
-      };
-      const status = getPublicOwnerStatus(forgedCtx);
-      assert.equal(status.featureEnabled, false);
-      assert.equal(status.active, false);
-      assert.equal(status.creditsBypassed, false);
-
-      const auth = authenticateOwnerCredentials({
-        email: "owner@example.com",
-        passcode: "EnvMaster#9876",
-      });
-      assert.equal(auth.ok, false);
-      if (!auth.ok) assert.equal(auth.status, 403);
-    }
-  );
+    const ctx: RequestAccessContext = {
+      actorKey: "anon:any_user",
+      userRole: "owner",
+      isVerifiedOwner: true,
+      ownerEmail: "Open Owner Mode",
+    };
+    const status = getPublicOwnerStatus(ctx);
+    assert.equal(status.featureEnabled, false);
+    assert.equal(status.active, false);
+    assert.equal(status.mode, "customer");
+    assert.equal(status.creditsBypassed, false);
+  });
 });
+
