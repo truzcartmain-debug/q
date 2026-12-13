@@ -197,11 +197,11 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                   <span className="text-[11px] font-semibold truncate">{preset.label}</span>
                   {isNew5 ? (
                     <span className="inline-flex items-center -space-x-1 shrink-0">
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFD700]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#00E5FF]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#39FF14]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF3333]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF8C00]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
                     </span>
                   ) : isMix ? (
                     <span className="inline-flex items-center -space-x-1 shrink-0">

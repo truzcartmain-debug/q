@@ -560,6 +560,84 @@ export interface AiProviderStatus {
   probedAt?: string;
 }
 
+export type AiProvider = 'gemini' | 'openai' | 'groq';
+
+export interface AiTaskRoutingEntry {
+  activeBest: string | null;
+  healthyCount: number;
+  limitHitCount: number;
+  priorityOrder: string[];
+}
+
+export interface AiProviderUsageSummary {
+  provider: AiProvider;
+  label: string;
+  configured: boolean;
+  keyFingerprint: string;
+  accountScope: string;
+  health: 'healthy' | 'degraded' | 'limit_hit' | 'unavailable';
+  rpmUsed: number;
+  rpdUsed: number;
+  tpmUsed: number;
+  totalTokensToday: number;
+  cooldownRemainingSec: number;
+  estimatedResetAt: string | null;
+  lastError: string | null;
+  activeModels: number;
+  totalModels: number;
+}
+
+export interface AiModelQuotaSummary {
+  id: string;
+  label: string;
+  provider: AiProvider;
+  tier: 'flagship' | 'fast' | 'specialized';
+  tasks: string[];
+  supportsVision: boolean;
+  supportsAudioInput: boolean;
+  supportsAudioTranscription: boolean;
+  supportsTts: boolean;
+  status: AiModelLiveStatus;
+  limitHit: boolean;
+  configured: boolean;
+  keyFingerprint: string;
+  accountScope: string;
+  rpmUsed: number;
+  rpmLimit: number;
+  rpdUsed: number;
+  rpdLimit: number;
+  tpmUsed: number;
+  tpmLimit: number;
+  rpdTokens: number;
+  totalRequestsLifetime: number;
+  totalTokensLifetime: number;
+  remainingRequestsHeader: number | null;
+  remainingTokensHeader: number | null;
+  estimatedResetAt: string | null;
+  cooldownRemainingSec: number;
+  lastErrorKind: string | null;
+  lastError: string | null;
+  lastStatus: number | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+}
+
+export interface AiUsageSnapshot {
+  generatedAt: string;
+  selectedMode: AiExecutionMode;
+  selectedModel: string;
+  activeBestModel: string | null;
+  providers: AiProviderUsageSummary[];
+  taskRouting: Record<string, AiTaskRoutingEntry>;
+  models: AiModelQuotaSummary[];
+  stats: {
+    cacheHits: number;
+    dedupHits: number;
+    cacheEntries: number;
+    inFlightRequests: number;
+  };
+}
+
 export interface AnalysisSettings {
   videoMode?: VideoMode;
   autoEditStyle?: AiEditStyle;
@@ -875,17 +953,58 @@ export interface PodcastBrandingPreset {
   watermark: PodcastWatermarkConfig;
 }
 
+export type PodcastAutoStyleId =
+  | 'viral-interview'
+  | 'dynamic-debate'
+  | 'cinematic-glow'
+  | 'clean-doc';
+
+export interface PodcastAudioSfxCue {
+  id: string;
+  sfxId: string;
+  name: string;
+  start: number;
+  duration?: number;
+  volume?: number;
+  reason?: string;
+}
+
 export interface PodcastFxTrackConfig {
   backgroundColor: string; // '#000000' default
   studioVignette: number; // 0 to 1
   cameraAutoEdit: boolean;
   audioGain: number; // 0.2 to 2.0 (default 1.0)
   audioMuted: boolean;
+  // Upgraded audio, silence, color & camera motion FX
+  noiseReduction?: number; // 0 to 1
+  voiceEnhance?: boolean;
+  autoLevel?: boolean;
+  removeSilence?: boolean;
+  silenceThresholdDb?: number; // -42 to -20, default -32
+  minSilenceSec?: number; // 0.35 to 1.5, default 0.55
+  backgroundMusicEnabled?: boolean;
+  backgroundMusicTrack?: 'none' | 'joyful-chess';
+  backgroundMusicVolume?: number; // 0.05 to 0.8
+  bgmDucking?: number; // 0 to 1
+  sfxEnabled?: boolean;
+  sfxVolume?: number; // 0 to 1.5
+  sfxCues?: PodcastAudioSfxCue[];
+  colorGrade?: ColorGrade;
+  sharpness?: number;
+  ccBrightness?: number;
+  ccContrast?: number;
+  ccSaturation?: number;
+  faceTrackingZoom?: boolean;
+  autoZoomIntensity?: number; // 0 to 0.28
 }
 
 export interface PodcastShortProject {
   id: string;
   title: string;
+  hook?: string;
+  socialCaption?: string;
+  hashtags?: string[];
+  autoStyleId?: PodcastAutoStyleId;
   reason: string;
   viralityScore: number;
   startTime: number;
@@ -910,6 +1029,12 @@ export interface PodcastWorkspaceSession {
   waveformPeaks: number[]; // normalized [0..1] amplitude envelope
   analyzedAt?: string;
   notes?: string;
+  aiRoutingSummary?: {
+    asrModel?: string;
+    reasoningModel?: string;
+    visionModel?: string;
+    usedLocalFallback?: boolean;
+  };
 }
 
 

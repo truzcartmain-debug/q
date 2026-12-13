@@ -11,6 +11,7 @@ import { PodcastStudioWorkspace } from './components/PodcastStudioWorkspace';
 import { TranscriptView } from './components/TranscriptView';
 import { ExportsView } from './components/ExportsView';
 import { AuthModal } from './components/AuthModal';
+import { AiUsageDashboardModal } from './components/AiUsageDashboardModal';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -251,6 +252,7 @@ export default function App() {
     activeBestModel: null,
   });
   const [probingModels, setProbingModels] = useState(false);
+  const [aiUsageModalOpen, setAiUsageModalOpen] = useState(false);
   const [autoAnalyze, setAutoAnalyze] = useState(true);
 
   const [uploadProgress, setUploadProgress] = useState<{
@@ -2169,6 +2171,7 @@ export default function App() {
           splitBottomCrop: clip.splitBottomCrop,
           colorGrade: clip.colorGrade || 'none',
           sharpness: clip.sharpness ?? 0,
+          sharpnessEdge: clip.sharpnessEdge ?? 0,
           ccBrightness: clip.ccBrightness ?? 0,
           ccContrast: clip.ccContrast ?? 0,
           ccSaturation: clip.ccSaturation ?? 0,
@@ -2238,11 +2241,30 @@ export default function App() {
       let record: ExportRecord | null = startData.export || null;
       if (!record && startData.jobId) {
         if (startData.stage) onStage?.(startData.stage);
+        let transientPollErrors = 0;
         while (!record) {
           await new Promise((r) => setTimeout(r, 1000));
-          const stRes = await apiFetch(
-            `/api/videos/${activeProject.id}/export/${startData.jobId}/status`
-          );
+          let stRes: Response;
+          try {
+            stRes = await apiFetch(
+              `/api/videos/${activeProject.id}/export/${startData.jobId}/status`
+            );
+          } catch (pollErr) {
+            transientPollErrors += 1;
+            if (transientPollErrors <= 5) {
+              await new Promise((r) => setTimeout(r, 600 * transientPollErrors));
+              continue;
+            }
+            throw pollErr instanceof Error
+              ? pollErr
+              : new Error('Lost connection while checking export status.');
+          }
+          if (stRes.status >= 500 && stRes.status < 600 && transientPollErrors < 5) {
+            transientPollErrors += 1;
+            await new Promise((r) => setTimeout(r, 600 * transientPollErrors));
+            continue;
+          }
+          transientPollErrors = 0;
           const stData = await safeParseJson<{
             status: 'running' | 'done' | 'error';
             stage?: string;
@@ -2272,8 +2294,20 @@ export default function App() {
   };
 
   const handleBatchExportTop = async (clips: ClipCandidate[], quality: ExportQuality) => {
+    const errors: string[] = [];
     for (const clip of clips) {
-      await handleExportClip(clip, quality).catch(() => null);
+      try {
+        await handleExportClip(clip, quality);
+      } catch (err) {
+        errors.push(
+          `${clip.title}: ${err instanceof Error ? err.message : 'Export failed.'}`
+        );
+      }
+    }
+    if (errors.length > 0) {
+      const msg = errors.join(' | ');
+      setErrorMessage(msg);
+      throw new Error(msg);
     }
   };
 
@@ -2297,7 +2331,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-950 flex flex-col">
+    <div className="min-h-screen bg-[#F6F7F9] text-zinc-950 flex flex-col">
       <TopBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -2311,6 +2345,7 @@ export default function App() {
         user={authUser}
         onOpenAuth={() => setAuthModalOpen(true)}
         onSignOut={handleSignOut}
+        onOpenAiUsage={() => setAiUsageModalOpen(true)}
       />
 
       {errorMessage && activeTab !== 'library' && (
@@ -2349,7 +2384,7 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex-1 min-h-0 pb-16 md:pb-0">
+      <div className="flex-1 min-h-0 pb-20 md:pb-0">
         {reuseNotice && activeTab === 'studio' && (
           <div
             role="status"
@@ -2420,6 +2455,7 @@ export default function App() {
             onProbeModels={() => handleProbeModels(true)}
             probingModels={probingModels}
             aiProviderStatus={aiProviderStatus}
+            onOpenAiUsageDashboard={() => setAiUsageModalOpen(true)}
           />
         )}
 
@@ -2505,6 +2541,7 @@ export default function App() {
             }
             uploadProgress={uploadProgress}
             aiMode={settings.aiMode || 'normal'}
+            onOpenAiUsageDashboard={() => setAiUsageModalOpen(true)}
             onExportComplete={(rec) => setExportsList((prev) => [rec, ...prev])}
           />
         )}
@@ -2542,6 +2579,14 @@ export default function App() {
         initialCustomSkulls={customSkulls}
         initialActiveCustomSkullId={activeCustomSkullId}
         onAuthSuccess={handleAuthSuccess}
+      />
+
+      <AiUsageDashboardModal
+        isOpen={aiUsageModalOpen}
+        onClose={() => setAiUsageModalOpen(false)}
+        aiMode={settings.aiMode || 'normal'}
+        onProbeModels={() => handleProbeModels(true)}
+        probingModels={probingModels}
       />
     </div>
   );

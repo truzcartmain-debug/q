@@ -10,8 +10,10 @@
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: #FAFAFA;
+    background-color: #F6F7F9;
     color: #09090B;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, .font-display {

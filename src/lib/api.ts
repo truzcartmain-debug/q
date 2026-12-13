@@ -67,3 +67,15 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
     headers: mergedHeaders,
   });
 }
+
+export async function safeParseJson<T = Record<string, unknown>>(res: Response): Promise<T> {
+  const raw = await res.text();
+  if (!raw) return {} as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new Error(
+      `Unexpected non-JSON response (${res.status}): ${raw.slice(0, 140).replace(/\s+/g, ' ')}`
+    );
+  }
+}

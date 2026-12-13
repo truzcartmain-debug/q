@@ -466,7 +466,7 @@ export function sanitizeImportedPresetSettings(raw: unknown): ClipPresetSettings
         : undefined,
     captionOffset:
       typeof obj.captionOffset === 'number'
-        ? clampFinite(obj.captionOffset, -5, 5, 0)
+        ? clampFinite(obj.captionOffset, -15, 15, 0)
         : undefined,
     captionPosition,
     captionX: typeof obj.captionX === 'number' ? clampFinite(obj.captionX, 5, 95, 50) : undefined,

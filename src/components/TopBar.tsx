@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   ChevronDown,
   Download,
   FileText,
@@ -24,6 +25,7 @@ interface TopBarProps {
   user: AuthUser | null;
   onOpenAuth: () => void;
   onSignOut: () => void;
+  onOpenAiUsage?: () => void;
 }
 
 export function TopBar({
@@ -36,6 +38,7 @@ export function TopBar({
   user,
   onOpenAuth,
   onSignOut,
+  onOpenAiUsage,
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -55,14 +58,24 @@ export function TopBar({
     id: WorkspaceTab;
     label: string;
     shortLabel: string;
+    title: string;
     icon: typeof FolderOpen;
     disabled?: boolean;
   }> = [
-    { id: 'library', label: 'Library', shortLabel: 'Library', icon: FolderOpen },
+    {
+      id: 'library',
+      label: 'Library',
+      shortLabel: 'Library',
+      title: 'Upload videos, configure AI clipping presets, and manage projects',
+      icon: FolderOpen,
+    },
     {
       id: 'studio',
       label: clipCount > 0 ? `Studio (${clipCount})` : 'Studio',
       shortLabel: clipCount > 0 ? `Studio (${clipCount})` : 'Studio',
+      title: hasActiveProject
+        ? 'Edit viral clips, reframing, kinetic captions, SFX, and render MP4s'
+        : 'Select or upload a video in Library first',
       icon: Scissors,
       disabled: !hasActiveProject,
     },
@@ -70,12 +83,16 @@ export function TopBar({
       id: 'podcast',
       label: 'Podcast Studio',
       shortLabel: 'Podcast',
+      title: 'Multi-speaker podcast editor with camera switching, cutouts, B-roll & voice polish',
       icon: Mic,
     },
     {
       id: 'transcript',
       label: 'Transcript',
       shortLabel: 'Transcript',
+      title: hasActiveProject
+        ? 'Search spoken dialogue and turn any moment into a new clip'
+        : 'Select or upload a video in Library first',
       icon: FileText,
       disabled: !hasActiveProject,
     },
@@ -83,6 +100,7 @@ export function TopBar({
       id: 'exports',
       label: exportCount > 0 ? `Exports (${exportCount})` : 'Exports',
       shortLabel: exportCount > 0 ? `Exports (${exportCount})` : 'Exports',
+      title: 'Preview and download rendered MP4 exports',
       icon: Download,
     },
   ];
@@ -91,30 +109,33 @@ export function TopBar({
 
   return (
     <>
-      <header className="h-12 md:h-14 border-b border-zinc-200 bg-white px-4 md:px-6 flex items-center justify-between gap-3 md:gap-8 shrink-0">
+      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-zinc-200/90 bg-white/95 backdrop-blur-sm px-3 sm:px-4 md:px-6 flex items-center justify-between gap-3 md:gap-6 shrink-0">
         {/* Zone 1: Monochrome Wordmark */}
         <button
           type="button"
           onClick={() => onTabChange('library')}
+          title="Return to KlipCut Library"
           className="flex items-center gap-2.5 text-base md:text-lg font-bold tracking-tight text-zinc-950 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 rounded-md px-1 cursor-pointer"
         >
-          <span className="w-7 h-7 rounded-md bg-zinc-950 text-white flex items-center justify-center shrink-0">
+          <span className="w-7 h-7 rounded-lg bg-zinc-950 text-white flex items-center justify-center shrink-0 shadow-xs">
             <Scissors className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
           </span>
           <span className="font-display">KlipCut</span>
         </button>
 
-        {/* Zone 2: Clean single-line text nav links (Desktop) */}
-        <nav aria-label="Primary Workspace" className="hidden md:flex items-center gap-4 lg:gap-7 overflow-x-auto">
+        {/* Zone 2: Clean single-line nav links with subtle workspace icons (Desktop) */}
+        <nav aria-label="Primary Workspace" className="hidden md:flex items-center gap-1 lg:gap-2 overflow-x-auto">
           {navItems.map((item) => {
+            const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 disabled={item.disabled}
+                title={item.title}
                 onClick={() => onTabChange(item.id)}
-                className={`relative py-4 text-sm font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 tabular-nums ${
+                className={`relative h-12 md:h-14 px-2.5 lg:px-3 inline-flex items-center gap-1.5 text-xs lg:text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 tabular-nums ${
                   item.disabled
                     ? 'text-zinc-300 cursor-not-allowed'
                     : isActive
@@ -122,11 +143,17 @@ export function TopBar({
                     : 'text-zinc-500 hover:text-zinc-950 cursor-pointer'
                 }`}
               >
-                {item.label}
+                <Icon
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    item.disabled ? 'text-zinc-300' : isActive ? 'text-zinc-950' : 'text-zinc-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{item.label}</span>
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-0.5 bg-zinc-950"
+                    className="absolute inset-x-2 bottom-0 h-0.5 bg-zinc-950 rounded-t"
                   />
                 )}
               </button>
@@ -134,14 +161,27 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: Account Sign-In / Profile + Primary Upload CTA */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: AI Usage + Account Sign-In / Profile + Primary Upload CTA */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {onOpenAiUsage && (
+            <button
+              type="button"
+              onClick={onOpenAiUsage}
+              title="Open AI Usage & Quota Dashboard"
+              aria-label="Open AI Usage & Quota Dashboard"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 md:py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-800 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] md:min-h-0"
+            >
+              <Activity className="w-3.5 h-3.5 text-zinc-700" aria-hidden="true" />
+              <span className="hidden sm:inline">AI Usage</span>
+            </button>
+          )}
           {user ? (
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
                 onClick={() => setAccountMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-xs font-semibold text-zinc-900 transition-colors cursor-pointer min-h-[36px] md:min-h-0"
+                title={`Signed in as ${user.name}`}
+                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-xs font-semibold text-zinc-900 transition-colors duration-150 cursor-pointer min-h-[36px] md:min-h-0"
               >
                 <span className="w-5 h-5 rounded-md bg-zinc-950 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {userInitial}
@@ -177,17 +217,19 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] md:min-h-0"
+              title="Sign in to sync your saved presets and settings"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 md:py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] md:min-h-0"
             >
               <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Sign In</span>
+              <span className="hidden sm:inline">Sign In</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onUploadClick}
-            className="inline-flex items-center gap-1.5 md:gap-2 px-3.5 md:px-4 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 cursor-pointer min-h-[36px] md:min-h-0"
+            title="Upload a new video from your device"
+            className="inline-flex items-center gap-1.5 md:gap-2 px-3 sm:px-3.5 md:px-4 py-1.5 md:py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 active:scale-[0.98] text-white text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 cursor-pointer min-h-[36px] md:min-h-0"
           >
             <Upload className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
             <span>Upload Video</span>
@@ -208,6 +250,7 @@ export function TopBar({
               key={item.id}
               type="button"
               disabled={item.disabled}
+              title={item.title}
               onClick={() => onTabChange(item.id)}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 item.disabled

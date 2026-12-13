@@ -125,20 +125,21 @@ function buildWeightedWordTimings(text: string, start: number, end: number) {
   });
 }
 
-export type SubtitleUploadTimingMode = 'auto' | 'clip' | 'video';
+export type SubtitleUploadTimingMode = 'auto' | 'clip' | 'video' | 'fit';
 
-export function parseUploadedSubtitleFile(
-  content: string,
-  clipStart: number,
-  clipEnd: number,
-  timingMode: SubtitleUploadTimingMode = 'auto'
-): { captions: CaptionBeat[]; detectedMode: 'clip' | 'video' } {
+export interface RawSubtitleCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export function parseRawSubtitleCues(content: string, fallbackDurationSec = 30): RawSubtitleCue[] {
   const normalized = content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   if (!normalized) {
     throw new Error('Subtitle file is empty.');
   }
 
-  const rawCues: Array<{ start: number; end: number; text: string }> = [];
+  const rawCues: RawSubtitleCue[] = [];
 
   // 1. Check ASS/SSA Dialogue lines
   const assLines = normalized.split('\n').filter((l) => /^Dialogue:/i.test(l.trim()));
@@ -161,48 +162,64 @@ export function parseUploadedSubtitleFile(
       }
     }
   } else {
-    // 2. SRT / VTT block parsing
-    const blocks = normalized
+    // 2. SRT / VTT line-scanner (works with both double-newline and single-newline separated cues)
+    const lines = normalized
       .replace(/^WEBVTT[^\n]*\n*/i, '')
-      .split(/\n{2,}/);
+      .split('\n');
 
     const arrowRe =
-      /((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3}|\d{1,2}:\d{2})\s*-->\s*((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3}|\d{1,2}:\d{2})/;
+      /((?:\d+:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?|\d{1,2}:\d{2})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?|\d{1,2}:\d{2})/;
 
-    for (const block of blocks) {
-      const lines = block
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-      if (lines.length === 0) continue;
-      const tsIdx = lines.findIndex((l) => arrowRe.test(l));
-      if (tsIdx !== -1) {
-        const m = lines[tsIdx].match(arrowRe);
-        if (!m) continue;
-        const st = parseSubtitleTimestamp(m[1]);
-        const en = parseSubtitleTimestamp(m[2]);
-        const txt = lines
-          .slice(tsIdx + 1)
-          .join(' ')
-          .replace(/<[^>]+>/g, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-        if (st !== null && en !== null && en > st && txt) {
-          rawCues.push({ start: st, end: en, text: txt });
-        }
+    let i = 0;
+    while (i < lines.length) {
+      const trimmed = lines[i].trim();
+      const match = trimmed.match(arrowRe);
+      if (!match) {
+        i += 1;
+        continue;
       }
+      const st = parseSubtitleTimestamp(match[1]);
+      const en = parseSubtitleTimestamp(match[2]);
+      const textParts: string[] = [];
+      let j = i + 1;
+      while (j < lines.length) {
+        const cur = lines[j].trim();
+        if (!cur) {
+          j += 1;
+          break;
+        }
+        if (arrowRe.test(cur)) {
+          break;
+        }
+        // If current line is purely a cue index number followed immediately by a timestamp arrow line, stop before it
+        if (/^\d+$/.test(cur) && j + 1 < lines.length && arrowRe.test(lines[j + 1].trim())) {
+          break;
+        }
+        textParts.push(cur);
+        j += 1;
+      }
+      const txt = textParts
+        .join(' ')
+        .replace(/\{\\[^}]+\}/g, '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (st !== null && en !== null && en > st && txt) {
+        rawCues.push({ start: st, end: en, text: txt });
+      }
+      i = j;
     }
 
     // 3. Inline timestamped text lines like "[00:12.5] Hello world" or "00:12 - 00:15 Hello world"
     if (rawCues.length === 0) {
-      const clipDur = Math.max(1, clipEnd - clipStart);
-      const lines = normalized
+      const clipDur = Math.max(1, fallbackDurationSec);
+      const nonEmptyLines = normalized
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean);
 
       const stamped: Array<{ start: number; end?: number; text: string }> = [];
-      for (const line of lines) {
+      for (const line of nonEmptyLines) {
         const rangeMatch = line.match(
           /^\[?((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?)\]?\s*[-–>to]+\s*\[?((?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?)\]?[:\s-]+(.+)$/i
         );
@@ -224,18 +241,18 @@ export function parseUploadedSubtitleFile(
       }
 
       if (stamped.length > 0) {
-        for (let i = 0; i < stamped.length; i++) {
-          const cur = stamped[i];
-          const next = stamped[i + 1];
+        for (let k = 0; k < stamped.length; k++) {
+          const cur = stamped[k];
+          const next = stamped[k + 1];
           const en = cur.end ?? (next ? Math.max(cur.start + 0.3, next.start) : cur.start + 2.4);
           rawCues.push({ start: cur.start, end: en, text: cur.text });
         }
-      } else if (lines.length > 0) {
+      } else if (nonEmptyLines.length > 0) {
         // Plain text lines distributed cleanly across clip
-        const step = clipDur / lines.length;
-        lines.forEach((line, i) => {
-          const st = Number((i * step).toFixed(2));
-          const en = Number(((i + 1) * step).toFixed(2));
+        const step = clipDur / nonEmptyLines.length;
+        nonEmptyLines.forEach((line, idx) => {
+          const st = Number((idx * step).toFixed(2));
+          const en = Number(((idx + 1) * step).toFixed(2));
           rawCues.push({ start: st, end: en, text: line });
         });
       }
@@ -246,34 +263,69 @@ export function parseUploadedSubtitleFile(
     throw new Error('Could not find valid subtitles in this file. Supported: .srt, .vtt, .ass, or .txt');
   }
 
+  return rawCues.sort((a, b) => a.start - b.start);
+}
+
+export function mapRawCuesToClipTimeline(
+  rawCues: RawSubtitleCue[],
+  clipStart: number,
+  clipEnd: number,
+  timingMode: SubtitleUploadTimingMode = 'clip'
+): { captions: CaptionBeat[]; detectedMode: 'clip' | 'video' | 'fit' } {
+  if (!rawCues || rawCues.length === 0) {
+    throw new Error('No subtitle cues available.');
+  }
+
   const clipDur = Math.max(0.5, clipEnd - clipStart);
+  const minCueStart = Math.min(...rawCues.map((c) => c.start));
   const maxCueEnd = Math.max(...rawCues.map((c) => c.end));
+  const cueSpan = Math.max(0.2, maxCueEnd - minCueStart);
   const overlapsClip = rawCues.some((c) => c.end > clipStart + 0.1 && c.start < clipEnd - 0.1);
 
-  let resolvedMode: 'clip' | 'video';
-  if (timingMode === 'clip' || timingMode === 'video') {
+  let resolvedMode: 'clip' | 'video' | 'fit';
+  if (timingMode === 'clip' || timingMode === 'video' || timingMode === 'fit') {
     resolvedMode = timingMode;
   } else {
-    resolvedMode =
-      clipStart > 1.5 && maxCueEnd <= clipDur + 1.5
-        ? 'clip'
-        : overlapsClip
-        ? 'video'
-        : maxCueEnd <= clipDur + 1.5
-        ? 'clip'
-        : 'video';
+    const looksClipRelative =
+      clipStart > 1.0 &&
+      minCueStart < Math.max(8.0, clipStart * 0.45) &&
+      maxCueEnd <= clipDur * 1.4 + 2.5;
+    if (looksClipRelative) {
+      resolvedMode = 'clip';
+    } else if (overlapsClip) {
+      resolvedMode = 'video';
+    } else if (maxCueEnd <= clipDur * 1.4 + 2.5) {
+      resolvedMode = 'clip';
+    } else {
+      // No cues overlapped the clip window in video time; fit cleanly onto the clip timeline so user can adjust
+      resolvedMode = 'fit';
+    }
   }
 
   const baseId = Date.now();
   const mapped: CaptionBeat[] = [];
+  const fitOrigin = minCueStart <= 1.5 ? 0 : minCueStart;
+  const fitSpan = Math.max(0.2, maxCueEnd - fitOrigin);
+
   for (let i = 0; i < rawCues.length; i++) {
     const cue = rawCues[i];
-    const absStart = resolvedMode === 'clip' ? clipStart + cue.start : cue.start;
-    const absEnd = resolvedMode === 'clip' ? clipStart + cue.end : cue.end;
-    if (absEnd <= clipStart || absStart >= clipEnd) continue;
+    let absStart: number;
+    let absEnd: number;
+    if (resolvedMode === 'fit') {
+      absStart = clipStart + ((cue.start - fitOrigin) / fitSpan) * clipDur;
+      absEnd = clipStart + ((cue.end - fitOrigin) / fitSpan) * clipDur;
+    } else if (resolvedMode === 'clip') {
+      absStart = clipStart + cue.start;
+      absEnd = clipStart + cue.end;
+    } else {
+      absStart = cue.start;
+      absEnd = cue.end;
+    }
+
+    if (absEnd <= clipStart + 0.02 || absStart >= clipEnd - 0.02) continue;
     const clampedStart = Number(Math.max(clipStart, absStart).toFixed(3));
     const clampedEnd = Number(Math.min(clipEnd, Math.max(clampedStart + 0.1, absEnd)).toFixed(3));
-    if (clampedEnd - clampedStart < 0.08) continue;
+    if (clampedEnd - clampedStart < 0.06) continue;
 
     // Split long SRT lines into crisp 2-5 word kinetic chunks if > 6 words
     const words = cue.text.split(/\s+/).filter(Boolean);
@@ -300,13 +352,34 @@ export function parseUploadedSubtitleFile(
     }
   }
 
+  // Last-resort fallback if no cues landed in [clipStart, clipEnd] (e.g. a partial late-video SRT uploaded onto an early clip)
+  if (mapped.length === 0 && rawCues.length > 0 && cueSpan > 0) {
+    if (resolvedMode === 'clip' && overlapsClip) {
+      return mapRawCuesToClipTimeline(rawCues, clipStart, clipEnd, 'video');
+    }
+    if (timingMode === 'auto' || timingMode === 'clip') {
+      return mapRawCuesToClipTimeline(rawCues, clipStart, clipEnd, 'fit');
+    }
+  }
+
   if (mapped.length === 0) {
     throw new Error(
       resolvedMode === 'video'
-        ? 'Uploaded subtitles had no cues within this clip time range. Try "Clip-Relative (0s)" mode.'
+        ? 'Uploaded subtitles had no cues within this clip time range. Try "Start (0s)" or "Fit Clip" mode.'
         : 'Uploaded subtitles produced no valid cues in this clip.'
     );
   }
 
   return { captions: mapped, detectedMode: resolvedMode };
+}
+
+export function parseUploadedSubtitleFile(
+  content: string,
+  clipStart: number,
+  clipEnd: number,
+  timingMode: SubtitleUploadTimingMode = 'clip'
+): { captions: CaptionBeat[]; detectedMode: 'clip' | 'video' | 'fit'; rawCues: RawSubtitleCue[] } {
+  const rawCues = parseRawSubtitleCues(content, Math.max(1, clipEnd - clipStart));
+  const { captions, detectedMode } = mapRawCuesToClipTimeline(rawCues, clipStart, clipEnd, timingMode);
+  return { captions, detectedMode, rawCues };
 }

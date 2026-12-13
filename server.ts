@@ -3,7 +3,7 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { execFile } from "child_process";
+import { execFile, spawn } from "child_process";
 import { promisify } from "util";
 import multer from "multer";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
@@ -15,15 +15,29 @@ import { AsyncLocalStorage } from "async_hooks";
 import {
   runTaskWithFallback,
   runTtsWithFallback,
+  transcribeAudioWithWordTimestamps,
   getPublicModelCatalog,
+  getDetailedAiUsageSnapshot,
+  initAiRouterStore,
+  resetAiCooldowns,
   probeModelsHealth,
   getProviderKeys,
   MODEL_REGISTRY,
   type AiExecutionMode,
   type AiTaskType,
   type TaskCompatibilityRequirements,
+  type WhisperWordTimestamp,
 } from "./server/aiRouter.ts";
+import {
+  type AcousticEnvelope,
+  applyWhisperWordAnchors,
+  buildAcousticEnvelopeFromRms,
+  detectAndRemoveTimestampOffset,
+  normalizeAlignedBeats,
+  snapTimestampToSpeechWindow,
+} from "./src/lib/acousticAlignment.ts";
 import { registerPodcastRoutes } from "./server/podcastRoutes.ts";
+import { buildCssRgbStageFilters } from "./server/mediaPipeline.ts";
 import {
   computeNeonOutlineMetrics,
   getCinematicNeonWordTimeline,
@@ -203,7 +217,10 @@ function ensureFfmpegFonts(): void {
   }
 }
 
-async function runFfmpeg(args: string[]) {
+async function runFfmpeg(
+  args: string[],
+  opts?: { durationSec?: number; onProgress?: (pct: number) => void }
+) {
   await ensureFfmpegReady();
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (RESOLVED_FONTCONFIG_FILE) {
@@ -212,7 +229,50 @@ async function runFfmpeg(args: string[]) {
   if (RESOLVED_FONTCONFIG_PATH) {
     env.FONTCONFIG_PATH = RESOLVED_FONTCONFIG_PATH;
   }
-  return execFileAsync(FFMPEG_BIN, args, { env });
+
+  return new Promise<{ stderr: string }>((resolve, reject) => {
+    const child = spawn(FFMPEG_BIN, ["-nostdin", ...args], {
+      stdio: ["ignore", "ignore", "pipe"],
+      env,
+    });
+    let stderrTail = "";
+    let lastPct = -1;
+    const durationSec =
+      typeof opts?.durationSec === "number" && Number.isFinite(opts.durationSec) && opts.durationSec > 0
+        ? opts.durationSec
+        : 0;
+
+    child.stderr.on("data", (chunk: Buffer) => {
+      const text = chunk.toString();
+      stderrTail = (stderrTail + text).slice(-6000);
+      if (durationSec > 0 && opts?.onProgress) {
+        const matches = Array.from(text.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g));
+        const last = matches[matches.length - 1];
+        if (last) {
+          const curSec = Number(last[1]) * 3600 + Number(last[2]) * 60 + Number(last[3]);
+          const pct = clamp(Math.round((curSec / durationSec) * 100), 1, 99);
+          if (pct > lastPct) {
+            lastPct = pct;
+            opts.onProgress(pct);
+          }
+        }
+      }
+    });
+
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      if (code === 0) {
+        resolve({ stderr: stderrTail });
+      } else {
+        const tailMsg = stderrTail.trim().split(/\r?\n/).slice(-8).join(" | ").slice(-500);
+        reject(
+          new Error(
+            `FFmpeg render failed (${code ?? signal ?? "unknown"})${tailMsg ? `: ${tailMsg}` : "."}`
+          )
+        );
+      }
+    });
+  });
 }
 
 let ffmpegInitPromise: Promise<void> | null = null;
@@ -290,6 +350,7 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 for (const dir of [WORK_ROOT, UPLOAD_DIR, WORK_DIR, EXPORT_DIR]) {
   fs.mkdirSync(dir, { recursive: true });
 }
+initAiRouterStore(WORK_ROOT);
 
 function resolveSessionSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
@@ -1567,6 +1628,8 @@ async function probeVideo(filePath: string, allowAudioOnly = false) {
         r_frame_rate?: string;
         avg_frame_rate?: string;
         duration?: string;
+        tags?: { rotate?: string };
+        side_data_list?: Array<{ rotation?: number | string }>;
         disposition?: { attached_pic?: number };
       }>;
     };
@@ -1574,8 +1637,17 @@ async function probeVideo(filePath: string, allowAudioOnly = false) {
       (s) => s.codec_type === "video" && !s.disposition?.attached_pic
     );
     const audioStream = info.streams?.find((s) => s.codec_type === "audio");
-    const vWidth = Number(videoStream?.width || videoStream?.coded_width || 0);
-    const vHeight = Number(videoStream?.height || videoStream?.coded_height || 0);
+    let vWidth = Number(videoStream?.width || videoStream?.coded_width || 0);
+    let vHeight = Number(videoStream?.height || videoStream?.coded_height || 0);
+    const rawRotate =
+      videoStream?.tags?.rotate ??
+      videoStream?.side_data_list?.find((sd) => sd && sd.rotation !== undefined)?.rotation;
+    const rotDeg = Math.round(Math.abs(Number(rawRotate) || 0)) % 360;
+    if (vWidth > 0 && vHeight > 0 && (rotDeg === 90 || rotDeg === 270)) {
+      const tmpW = vWidth;
+      vWidth = vHeight;
+      vHeight = tmpW;
+    }
     const hasVideo = Boolean(videoStream && vWidth > 0 && vHeight > 0);
     if (!hasVideo && (!allowAudioOnly || !audioStream)) {
       if (audioStream && !allowAudioOnly) {
@@ -1739,8 +1811,8 @@ async function ensureFastStartMp4(filePath: string): Promise<void> {
       try {
         await execFileAsync(
           FFMPEG_BIN,
-          ["-y", "-i", filePath, "-c", "copy", "-movflags", "+faststart", tmpPath],
-          { timeout: 60000 }
+          ["-nostdin", "-y", "-i", filePath, "-c", "copy", "-movflags", "+faststart", tmpPath],
+          { timeout: 60000, maxBuffer: 16 * 1024 * 1024 }
         );
         if (fs.existsSync(tmpPath) && fs.statSync(tmpPath).size > 1024) {
           fs.renameSync(tmpPath, filePath);
@@ -1892,7 +1964,7 @@ async function ensurePreviewMp4(projectId: string, sourcePath: string): Promise<
           "0",
           tmpPath,
         ],
-        { timeout: 180000 }
+        { timeout: 180000, maxBuffer: 16 * 1024 * 1024 }
       );
       fs.renameSync(tmpPath, previewPath);
       return previewPath;
@@ -3685,7 +3757,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         const tl = getCinematicNeonWordTimeline({
           beatStart: adjStart,
           beatEnd: adjEnd,
-          words: beat.words,
+          words: beat.words?.map((w) => ({
+            ...w,
+            start: w.start + offset,
+            end: w.end + offset,
+          })),
           l1Lines: metrics.l1Lines,
           l2Lines: metrics.l2Lines,
           cfg: neonCfg,
@@ -3895,7 +3971,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         const tl = getCinematicGlowTimeline({
           beatStart: adjStart,
           beatEnd: adjEnd,
-          words: beat.words,
+          words: beat.words?.map((w) => ({
+            ...w,
+            start: w.start + offset,
+            end: w.end + offset,
+          })),
           l1Lines: metrics.l1Lines,
           l2Lines: metrics.l2Lines,
           cfg: cgCfg,
@@ -4084,7 +4164,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             // 2. Three-pass soft optical radial halo matching CSS multi-stop text-shadow (no white/yellow dimming, no chunky opaque borders)
             if (hasGlow) {
-              const gScale = clamp(cgCfg.glowIntensity * cgCfg.glowOpacity, 0, 3.0);
+              const glowRgb = hexToRgbTuple(glowColorHex);
+              const glowLum =
+                (0.299 * glowRgb.r + 0.587 * glowRgb.g + 0.114 * glowRgb.b) / 255;
+              const lumBalance = glowLum > 0.86 ? 0.68 : 1.0;
+              const gScale = clamp(
+                cgCfg.glowIntensity * cgCfg.glowOpacity * lumBalance,
+                0,
+                3.0
+              );
 
               const cloudBord = Math.max(
                 1.0,
@@ -5017,103 +5105,6 @@ function computePulseTimestamps(captions: CaptionBeat[], clipStart: number, clip
     }
   }
   return times;
-}
-
-type Mat3 = [
-  [number, number, number],
-  [number, number, number],
-  [number, number, number],
-];
-
-function mulMat3(a: Mat3, b: Mat3): Mat3 {
-  const out: Mat3 = [
-    [0, 0, 0],
-    [0, 0, 0],
-    [0, 0, 0],
-  ];
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 3; j++) {
-      out[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
-    }
-  }
-  return out;
-}
-
-function cssSaturateMat(s: number): Mat3 {
-  return [
-    [0.2126 + 0.7874 * s, 0.7152 - 0.7152 * s, 0.0722 - 0.0722 * s],
-    [0.2126 - 0.2126 * s, 0.7152 + 0.2848 * s, 0.0722 - 0.0722 * s],
-    [0.2126 - 0.2126 * s, 0.7152 - 0.7152 * s, 0.0722 + 0.9278 * s],
-  ];
-}
-
-function cssSepiaMat(p: number): Mat3 {
-  return [
-    [1 - 0.607 * p, 0.769 * p, 0.189 * p],
-    [0.349 * p, 1 - 0.314 * p, 0.168 * p],
-    [0.272 * p, 0.534 * p, 1 - 0.869 * p],
-  ];
-}
-
-function cssHueRotateMat(deg: number): Mat3 {
-  const rad = (deg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return [
-    [0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928],
-    [0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.140, 0.072 - cos * 0.072 - sin * 0.283],
-    [0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072],
-  ];
-}
-
-function buildCssRgbStageFilters(
-  opts: {
-    contrast: number;
-    brightness: number;
-    saturate: number;
-    sepia: number;
-    hueRotateDeg: number;
-    enableExpr?: string;
-  }
-): string[] {
-  const { contrast, brightness, saturate, sepia, hueRotateDeg, enableExpr } = opts;
-  const parts: string[] = [];
-  const enableSuffix = enableExpr ? `:enable='${enableExpr}'` : "";
-
-  if (Math.abs(contrast - 1) > 0.001 || Math.abs(brightness - 1) > 0.001) {
-    // Exact CSS contrast(C) followed by multiplicative brightness(B) in 8-bit RGB
-    const slope = (contrast * brightness).toFixed(5);
-    const offset = (255 * brightness * 0.5 * (1 - contrast)).toFixed(3);
-    const expr = `'clip(val*${slope}+(${offset}),0,255)'`;
-    parts.push(`lutrgb=r=${expr}:g=${expr}:b=${expr}${enableSuffix}`);
-  }
-
-  let mat: Mat3 = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ];
-  let hasMatrix = false;
-  if (Math.abs(saturate - 1) > 0.001) {
-    mat = mulMat3(cssSaturateMat(saturate), mat);
-    hasMatrix = true;
-  }
-  if (Math.abs(sepia) > 0.001) {
-    mat = mulMat3(cssSepiaMat(sepia), mat);
-    hasMatrix = true;
-  }
-  if (Math.abs(hueRotateDeg) > 0.01) {
-    mat = mulMat3(cssHueRotateMat(hueRotateDeg), mat);
-    hasMatrix = true;
-  }
-
-  if (hasMatrix) {
-    const c = (v: number) => clamp(v, -2, 2).toFixed(4);
-    parts.push(
-      `colorchannelmixer=rr=${c(mat[0][0])}:rg=${c(mat[0][1])}:rb=${c(mat[0][2])}:gr=${c(mat[1][0])}:gg=${c(mat[1][1])}:gb=${c(mat[1][2])}:br=${c(mat[2][0])}:bg=${c(mat[2][1])}:bb=${c(mat[2][2])}${enableSuffix}`
-    );
-  }
-  return parts;
 }
 
 export function buildViralFxFilters(opts: {
@@ -6877,8 +6868,63 @@ Instructions:
 
     normalizedClips.sort((a, b) => b.viralityScore - a.viralityScore);
 
+    const autoApplyAiEdits = !isGamingHookWorkflow && settings.autoApplyAiEdits !== false;
+    // Even when autoApplyAiEdits is disabled, acoustically align initial clip captions if audio exists
+    if (normalizedClips.length > 0 && !autoApplyAiEdits && !isGamingHookWorkflow && project.hasAudio) {
+      for (const clip of normalizedClips) {
+        if (!Array.isArray(clip.captions) || clip.captions.length === 0) continue;
+        try {
+          const clipDur = Math.max(0.8, clip.endTime - clip.startTime);
+          const initVadPath = path.join(projWorkDir, `init_vad_${clip.id}.wav`);
+          const fastSeek = Math.max(0, clip.startTime - 2);
+          const fineSeek = clip.startTime - fastSeek;
+          await execFileAsync(FFMPEG_BIN, [
+            "-y",
+            "-ss",
+            fastSeek.toFixed(3),
+            "-i",
+            project.filePath,
+            "-vn",
+            "-af",
+            `atrim=start=${fineSeek.toFixed(3)}:duration=${clipDur.toFixed(3)},asetpts=PTS-STARTPTS,highpass=f=145,lowpass=f=3800`,
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            initVadPath,
+          ]);
+          const env = await analyzeWavSpeechEnvelope(initVadPath, clipDur);
+          const alignedInit = normalizeAlignedBeats(
+            clip.captions.map((c) => ({
+              start: Number((c.start - clip.startTime).toFixed(3)),
+              end: Number((c.end - clip.startTime).toFixed(3)),
+              text: c.text,
+              emphasisWord: c.emphasisWord,
+              words: c.words?.map((w) => ({
+                word: w.word,
+                start: Number((w.start - clip.startTime).toFixed(3)),
+                end: Number((w.end - clip.startTime).toFixed(3)),
+              })),
+            })),
+            env.speechWindows,
+            env.vocalOnsets,
+            clip.startTime,
+            clipDur,
+            env
+          );
+          if (alignedInit.length > 0) {
+            clip.captions = alignedInit;
+          }
+          if (fs.existsSync(initVadPath)) fs.unlinkSync(initVadPath);
+        } catch {
+          // Keep original captions on fallback
+        }
+      }
+    }
+
     // Refine each clip's subtitles, AI hook overlay & Auto-SFX cues sequentially to respect rate/quota limits
-    const autoApplyAiEdits = settings.autoApplyAiEdits !== false;
     const autoSfx = settings.autoSfx !== false;
     if (normalizedClips.length > 0 && (autoApplyAiEdits || isGamingHookWorkflow)) {
       onStage?.(
@@ -7015,15 +7061,6 @@ Instructions:
   }
 }
 
-interface AcousticEnvelope {
-  speechWindows: Array<{ start: number; end: number }>;
-  vocalOnsets: number[];
-  noiseFloorDb: number;
-  threshDb: number;
-  rmsDbs: number[];
-  hasClearPauses: boolean;
-}
-
 function findWavDataChunk(buf: Buffer): { dataOffset: number; dataSize: number; sampleRate: number } | null {
   if (buf.length < 44 || buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
     return null;
@@ -7077,7 +7114,7 @@ async function analyzeWavSpeechEnvelope(
   audioPath: string,
   totalDur: number
 ): Promise<AcousticEnvelope> {
-  // Fast, exact 10ms RMS + transient vocal onset detection directly from 16kHz mono PCM WAV
+  // Exact 10ms RMS + calibrated vocal onset detection directly from 16kHz mono PCM WAV
   try {
     if (fs.existsSync(audioPath) && audioPath.endsWith(".wav")) {
       const buf = fs.readFileSync(audioPath);
@@ -7099,83 +7136,9 @@ async function analyzeWavSpeechEnvelope(
             const rms = Math.sqrt(sumSq / samplesPerFrame);
             rmsDbs[f] = rms > 1e-6 ? 20 * Math.log10(rms) : -96;
           }
-
-          // Adaptive calibration using p15 noise floor and p78 speech body (resistant to loud isolated spikes & constant BGM)
-          const activeDbs = rmsDbs.filter((v) => v > -90).sort((a, b) => a - b);
-          const noiseFloorDb =
-            activeDbs.length > 10 ? activeDbs[Math.floor(activeDbs.length * 0.15)] : -45;
-          const bodyDb =
-            activeDbs.length > 10 ? activeDbs[Math.floor(activeDbs.length * 0.78)] : -20;
-          const p88Db =
-            activeDbs.length > 10 ? activeDbs[Math.floor(activeDbs.length * 0.88)] : -16;
-          const dynamicRange = Math.max(0, p88Db - noiseFloorDb);
-          const threshDb =
-            dynamicRange < 8
-              ? clamp(noiseFloorDb + 3.5, -52, -20)
-              : clamp(Math.max(noiseFloorDb + 6.5, bodyDb - 18), -50, -21);
-
-          // Hangover smoothing + consonant micro-dip bridging (<= 40ms)
-          const rawActive = rmsDbs.map((db) => db >= threshDb);
-          const smoothed = [...rawActive];
-          let silenceRun = 0;
-          for (let f = 0; f < frameCount; f++) {
-            if (!smoothed[f]) {
-              silenceRun++;
-            } else {
-              if (silenceRun > 0 && silenceRun <= 4 && f - silenceRun > 0) {
-                for (let k = f - silenceRun; k < f; k++) smoothed[k] = true;
-              }
-              silenceRun = 0;
-            }
-          }
-
-          const speechWindows: Array<{ start: number; end: number }> = [];
-          let inSpeech = false;
-          let winStartFrame = 0;
-          for (let f = 0; f < frameCount; f++) {
-            if (smoothed[f] && !inSpeech) {
-              inSpeech = true;
-              winStartFrame = f;
-            } else if (!smoothed[f] && inSpeech) {
-              inSpeech = false;
-              const startSec = Number(((winStartFrame * frameMs) / 1000).toFixed(3));
-              const endSec = Number(Math.min(totalDur, (f * frameMs) / 1000).toFixed(3));
-              if (endSec - startSec >= 0.04) {
-                speechWindows.push({ start: startSec, end: endSec });
-              }
-            }
-          }
-          if (inSpeech) {
-            const startSec = Number(((winStartFrame * frameMs) / 1000).toFixed(3));
-            const endSec = Number(totalDur.toFixed(3));
-            if (endSec - startSec >= 0.04) {
-              speechWindows.push({ start: startSec, end: endSec });
-            }
-          }
-
-          // Sharp vocal onset spikes (sharp +5.5dB rise over preceding 30ms crossing into active speech)
-          const vocalOnsets: number[] = [];
-          for (let f = 3; f < frameCount - 1; f++) {
-            const prevMean = (rmsDbs[f - 3] + rmsDbs[f - 2] + rmsDbs[f - 1]) / 3;
-            const curLevel = Math.max(rmsDbs[f], rmsDbs[f + 1]);
-            if (curLevel >= threshDb + 1.5 && curLevel - prevMean >= 5.5) {
-              const tSec = Number(((f * frameMs) / 1000).toFixed(3));
-              if (vocalOnsets.length === 0 || tSec - vocalOnsets[vocalOnsets.length - 1] >= 0.08) {
-                vocalOnsets.push(tSec);
-              }
-            }
-          }
-
-          const activeSpeechDur = speechWindows.reduce((acc, w) => acc + (w.end - w.start), 0);
-          const speechCoverage = activeSpeechDur / Math.max(0.2, totalDur);
-          const hasClearPauses =
-            dynamicRange >= 8.5 &&
-            speechCoverage >= 0.06 &&
-            speechCoverage <= 0.91 &&
-            speechWindows.length >= 1;
-
-          if (speechWindows.length > 0) {
-            return { speechWindows, vocalOnsets, noiseFloorDb, threshDb, rmsDbs, hasClearPauses };
+          const env = buildAcousticEnvelopeFromRms(rmsDbs, totalDur, frameMs);
+          if (env.speechWindows.length > 0) {
+            return env;
           }
         }
       }
@@ -7189,7 +7152,7 @@ async function analyzeWavSpeechEnvelope(
       "-i",
       audioPath,
       "-af",
-      "silencedetect=noise=-34dB:d=0.05",
+      "highpass=f=145,lowpass=f=3800,silencedetect=noise=-34dB:d=0.05",
       "-f",
       "null",
       "-",
@@ -7247,394 +7210,6 @@ async function analyzeWavSpeechEnvelope(
   }
 }
 
-function snapTimestampToSpeechWindow(
-  t: number,
-  edge: "start" | "end",
-  speechWindows: Array<{ start: number; end: number }>,
-  vocalOnsets: number[] = [],
-  maxSnapDist = 0.14
-): number {
-  if (speechWindows.length === 0) return t;
-  const inside = speechWindows.find((w) => t >= w.start - 0.01 && t <= w.end + 0.01);
-  if (inside) {
-    // If start edge sits slightly near a real vocal onset burst within +-65ms, snap crisply to that onset
-    if (edge === "start" && vocalOnsets.length > 0) {
-      let bestOnset = t;
-      let bestDist = 0.065;
-      for (const onset of vocalOnsets) {
-        const d = Math.abs(onset - t);
-        if (d < bestDist && onset >= inside.start - 0.01 && onset <= inside.end) {
-          bestDist = d;
-          bestOnset = onset;
-        }
-      }
-      return bestOnset;
-    }
-    return t;
-  }
-
-  // t sits inside a silence gap: pull cleanly onto nearest speech boundary within maxSnapDist
-  let bestDist = maxSnapDist;
-  let snapped = t;
-  for (const w of speechWindows) {
-    if (edge === "start") {
-      const dForward = w.start - t;
-      if (dForward > 0 && dForward <= bestDist) {
-        bestDist = dForward;
-        snapped = w.start;
-      }
-    } else {
-      const dBack = t - w.end;
-      if (dBack > 0 && dBack <= bestDist) {
-        bestDist = dBack;
-        snapped = w.end;
-      }
-    }
-  }
-  return snapped;
-}
-
-function hasLongSilenceBetween(
-  tA: number,
-  tB: number,
-  speechWindows: Array<{ start: number; end: number }>,
-  minGapSec = 0.25
-): boolean {
-  if (tB - tA < minGapSec) return false;
-  // Check if any gap between adjacent speechWindows covers >= minGapSec inside [tA, tB]
-  for (let i = 0; i < speechWindows.length - 1; i++) {
-    const gapStart = speechWindows[i].end;
-    const gapEnd = speechWindows[i + 1].start;
-    if (gapEnd <= tA || gapStart >= tB) continue;
-    const overlap = Math.min(tB, gapEnd) - Math.max(tA, gapStart);
-    if (overlap >= minGapSec) return true;
-  }
-  return false;
-}
-
-function detectAndRemoveTimestampOffset(
-  rawBeats: Array<{
-    start?: number;
-    end?: number;
-    text?: string;
-    emphasisWord?: string;
-    words?: Array<{ word?: string; start?: number; end?: number }>;
-  }>,
-  offsetCandidate: number,
-  dur: number
-) {
-  const sampleTimes: number[] = [];
-  for (const b of rawBeats) {
-    if (Array.isArray(b.words)) {
-      for (const w of b.words) {
-        if (Number.isFinite(Number(w.start))) sampleTimes.push(Number(w.start));
-        if (Number.isFinite(Number(w.end))) sampleTimes.push(Number(w.end));
-      }
-    }
-    if (Number.isFinite(Number(b.start))) sampleTimes.push(Number(b.start));
-    if (Number.isFinite(Number(b.end))) sampleTimes.push(Number(b.end));
-  }
-  if (sampleTimes.length === 0) return rawBeats;
-
-  const maxTime = Math.max(...sampleTimes);
-  const minTime = Math.min(...sampleTimes);
-  // Check if AI accidentally emitted milliseconds instead of seconds
-  const scaleFactor = maxTime > Math.max(45, dur * 12) ? 0.001 : 1;
-  // Check if AI emitted video-absolute timestamps instead of segment-relative [0..dur]
-  const scaledMin = minTime * scaleFactor;
-  const scaledMax = maxTime * scaleFactor;
-  const subOffset =
-    offsetCandidate > 1.2 &&
-    scaledMin >= offsetCandidate - 0.5 &&
-    scaledMax <= offsetCandidate + dur + 1.0 &&
-    scaledMax > dur + 0.5
-      ? offsetCandidate
-      : 0;
-
-  if (scaleFactor === 1 && subOffset === 0) return rawBeats;
-
-  return rawBeats.map((b) => ({
-    ...b,
-    start: Number.isFinite(Number(b.start)) ? Number(b.start) * scaleFactor - subOffset : b.start,
-    end: Number.isFinite(Number(b.end)) ? Number(b.end) * scaleFactor - subOffset : b.end,
-    words: Array.isArray(b.words)
-      ? b.words.map((w) => ({
-          ...w,
-          start: Number.isFinite(Number(w.start)) ? Number(w.start) * scaleFactor - subOffset : w.start,
-          end: Number.isFinite(Number(w.end)) ? Number(w.end) * scaleFactor - subOffset : w.end,
-        }))
-      : b.words,
-  }));
-}
-
-function optimizeWordsToAcousticEnvelope(
-  words: Array<{
-    word: string;
-    relStart: number;
-    relEnd: number;
-    beatGroup: number;
-    emphasisLower?: string;
-  }>,
-  envelope: AcousticEnvelope | undefined,
-  dur: number
-) {
-  if (!envelope || !envelope.hasClearPauses || envelope.rmsDbs.length < 25 || words.length === 0) {
-    return words;
-  }
-  const { rmsDbs, threshDb, vocalOnsets } = envelope;
-  const frameCount = rmsDbs.length;
-
-  // Normalized per-10ms frame speech activity score [-0.6 .. +1.0]
-  const frameScores = rmsDbs.map((db) => clamp((db - (threshDb - 3)) / 10, -0.6, 1.0));
-
-  const scoreShift = (delta: number): number => {
-    let scoreSum = 0;
-    let totalFrames = 0;
-    let onsetHits = 0;
-    for (const w of words) {
-      const s = clamp(w.relStart + delta, 0, dur);
-      const e = clamp(w.relEnd + delta, 0, dur);
-      if (e - s < 0.03) {
-        scoreSum -= 0.4;
-        totalFrames += 1;
-        continue;
-      }
-      const fStart = clamp(Math.floor(s * 100), 0, frameCount - 1);
-      const fEnd = clamp(Math.ceil(e * 100), fStart + 1, frameCount);
-      for (let f = fStart; f < fEnd; f++) {
-        scoreSum += frameScores[f];
-        totalFrames++;
-      }
-      if (vocalOnsets.some((on) => Math.abs(on - s) <= 0.05)) {
-        onsetHits++;
-      }
-    }
-    if (totalFrames === 0) return -1;
-    return scoreSum / totalFrames + 0.08 * (onsetHits / words.length) - 0.035 * Math.abs(delta);
-  };
-
-  const zeroScore = scoreShift(0);
-  let bestDelta = 0;
-  let bestScore = zeroScore;
-  for (let d = -0.9; d <= 0.901; d += 0.02) {
-    const sc = scoreShift(d);
-    if (sc > bestScore) {
-      bestScore = sc;
-      bestDelta = d;
-    }
-  }
-
-  if (Math.abs(bestDelta) >= 0.06 && bestScore > zeroScore + 0.05) {
-    return words.map((w) => {
-      const ns = clamp(w.relStart + bestDelta, 0, Math.max(0, dur - 0.05));
-      const ne = clamp(w.relEnd + bestDelta, ns + 0.05, dur);
-      return {
-        ...w,
-        relStart: Number(ns.toFixed(3)),
-        relEnd: Number(ne.toFixed(3)),
-      };
-    });
-  }
-  return words;
-}
-
-function normalizeAlignedBeats(
-  rawBeatsInput: Array<{
-    start?: number;
-    end?: number;
-    text?: string;
-    emphasisWord?: string;
-    words?: Array<{ word?: string; start?: number; end?: number }>;
-  }>,
-  speechWindows: Array<{ start: number; end: number }>,
-  vocalOnsets: number[],
-  clipStartTime: number,
-  dur: number,
-  envelope?: AcousticEnvelope
-): CaptionBeat[] {
-  const rawBeats = detectAndRemoveTimestampOffset(rawBeatsInput, clipStartTime, dur);
-  const canSnapSilence = envelope ? envelope.hasClearPauses : speechWindows.length > 1;
-
-  const rawWordsFlat: Array<{
-    word: string;
-    relStart: number;
-    relEnd: number;
-    beatGroup: number;
-    emphasisLower?: string;
-  }> = [];
-  let parseCursor = 0;
-
-  for (let bIdx = 0; bIdx < rawBeats.length; bIdx++) {
-    const b = rawBeats[bIdx];
-    const textStr = String(b.text || "").trim();
-    const rawTextTokens = textStr.split(/\s+/).filter(Boolean);
-    const rawWords = Array.isArray(b.words)
-      ? b.words
-          .map((w) => ({
-            word: String(w.word || "").trim(),
-            start: Number(w.start),
-            end: Number(w.end),
-          }))
-          .filter((w) => w.word.length > 0 && Number.isFinite(w.start) && Number.isFinite(w.end))
-      : [];
-
-    if (rawWords.length === 0 && rawTextTokens.length === 0) continue;
-
-    let wordEntries: Array<{ word: string; start: number; end: number }>;
-    if (rawWords.length > 0) {
-      if (rawWords.length === rawTextTokens.length && rawTextTokens.length > 0) {
-        wordEntries = rawWords.map((rw, idx) => ({
-          word: rawTextTokens[idx],
-          start: rw.start,
-          end: rw.end,
-        }));
-      } else {
-        wordEntries = rawWords;
-      }
-    } else {
-      const bRelStart = clamp(Number(b.start) || parseCursor, 0, Math.max(0, dur - 0.1));
-      const bRelEnd = clamp(Number(b.end) || bRelStart + 1.0, bRelStart + 0.1, dur);
-      const span = bRelEnd - bRelStart;
-      const weights = rawTextTokens.map((w) => Math.max(2, w.replace(/[^a-z0-9]/gi, "").length) + 1.5);
-      const totalWeight = Math.max(1, weights.reduce((s, v) => s + v, 0));
-      let c = bRelStart;
-      wordEntries = rawTextTokens.map((token, idx) => {
-        const wDur = idx === rawTextTokens.length - 1 ? bRelEnd - c : (weights[idx] / totalWeight) * span;
-        const wEnd = Math.min(dur, Math.max(c + 0.05, c + wDur));
-        const item = { word: token, start: c, end: wEnd };
-        c = wEnd;
-        return item;
-      });
-    }
-
-    const emphLower = b.emphasisWord ? String(b.emphasisWord).trim().toLowerCase() : undefined;
-    for (const entry of wordEntries) {
-      const s = clamp(entry.start, 0, Math.max(0, dur - 0.05));
-      const e = clamp(entry.end, s + 0.05, dur);
-      rawWordsFlat.push({
-        word: entry.word,
-        relStart: s,
-        relEnd: e,
-        beatGroup: bIdx,
-        emphasisLower: emphLower,
-      });
-      parseCursor = Math.max(parseCursor, e);
-    }
-  }
-
-  if (rawWordsFlat.length === 0) return [];
-
-  // Optimize systematic offset against 10ms speech RMS energy when clear pauses exist
-  const shiftedWords = optimizeWordsToAcousticEnvelope(rawWordsFlat, envelope, dur);
-
-  const flatWords: typeof rawWordsFlat = [];
-  let globalRelCursor = 0;
-
-  for (let i = 0; i < shiftedWords.length; i++) {
-    const entry = shiftedWords[i];
-    let rawStart = clamp(entry.relStart, 0, Math.max(0, dur - 0.05));
-    let rawEnd = clamp(entry.relEnd, rawStart + 0.05, dur);
-
-    if (canSnapSilence) {
-      rawStart = clamp(
-        snapTimestampToSpeechWindow(rawStart, "start", speechWindows, vocalOnsets, 0.42),
-        0,
-        Math.max(0, dur - 0.05)
-      );
-      rawEnd = clamp(
-        snapTimestampToSpeechWindow(rawEnd, "end", speechWindows, vocalOnsets, 0.28),
-        rawStart + 0.05,
-        dur
-      );
-
-      // Trim trailing word end if it stretches across a clear >= 0.28s silence gap
-      if (hasLongSilenceBetween(rawStart, rawEnd, speechWindows, 0.28)) {
-        const hostWin = speechWindows.find((w) => rawStart >= w.start - 0.05 && rawStart <= w.end + 0.05);
-        if (hostWin && hostWin.end >= rawStart + 0.06) {
-          rawEnd = Math.min(rawEnd, hostWin.end);
-        }
-      }
-    }
-
-    // Prevent a single overly-long previous word from dragging all subsequent words late
-    if (rawStart < globalRelCursor && flatWords.length > 0) {
-      const prevWord = flatWords[flatWords.length - 1];
-      if (rawStart > prevWord.relStart + 0.05) {
-        const splitPoint = clamp((prevWord.relEnd + rawStart) / 2, prevWord.relStart + 0.05, rawStart + 0.04);
-        if (splitPoint < prevWord.relEnd) {
-          prevWord.relEnd = Number(splitPoint.toFixed(3));
-          globalRelCursor = prevWord.relEnd;
-        }
-      }
-    }
-
-    const relStart = Number(Math.max(globalRelCursor, rawStart).toFixed(3));
-    const relEnd = Number(Math.min(dur, Math.max(relStart + 0.05, rawEnd)).toFixed(3));
-    if (relEnd - relStart < 0.04) continue;
-
-    flatWords.push({
-      word: entry.word,
-      relStart,
-      relEnd,
-      beatGroup: entry.beatGroup,
-      emphasisLower: entry.emphasisLower,
-    });
-    globalRelCursor = relEnd;
-  }
-
-  if (flatWords.length === 0) return [];
-
-  // Re-group words into beats, automatically splitting whenever beatGroup changes OR an acoustic pause >= 0.24s separates words
-  const groups: Array<typeof flatWords> = [];
-  let currentGroup: typeof flatWords = [flatWords[0]];
-  for (let i = 1; i < flatWords.length; i++) {
-    const prev = flatWords[i - 1];
-    const curr = flatWords[i];
-    const acousticPause =
-      curr.relStart - prev.relEnd >= 0.26 ||
-      (canSnapSilence && hasLongSilenceBetween(prev.relEnd, curr.relStart, speechWindows, 0.24));
-    const beatCharLen =
-      currentGroup.map((w) => w.word).join(" ").length + 1 + curr.word.length;
-
-    if (
-      curr.beatGroup !== prev.beatGroup ||
-      acousticPause ||
-      (currentGroup.length >= 4 && beatCharLen > 24)
-    ) {
-      groups.push(currentGroup);
-      currentGroup = [curr];
-    } else {
-      currentGroup.push(curr);
-    }
-  }
-  if (currentGroup.length > 0) groups.push(currentGroup);
-
-  const baseId = Date.now();
-  return groups.map((grp, idx) => {
-    const words: CaptionWord[] = grp.map((g) => ({
-      word: g.word,
-      start: Number((clipStartTime + g.relStart).toFixed(3)),
-      end: Number((clipStartTime + g.relEnd).toFixed(3)),
-    }));
-    const rawEmph = grp.find((g) => g.emphasisLower)?.emphasisLower;
-    const matchedEmph = rawEmph
-      ? grp.find((g) => {
-          const cw = g.word.replace(/[^a-z0-9']/gi, "").toLowerCase();
-          return cw === rawEmph || g.word.toLowerCase().includes(rawEmph);
-        })?.word
-      : undefined;
-
-    return {
-      id: `cap_${baseId}_${idx}`,
-      start: words[0].start,
-      end: words[words.length - 1].end,
-      text: grp.map((g) => g.word).join(" "),
-      emphasisWord: matchedEmph ? matchedEmph.replace(/[.,!?;:]+$/, "") : undefined,
-      words,
-    };
-  });
-}
-
 type SubtitleLanguage = "auto" | "en" | "hinglish" | "hi" | "es";
 
 function getSubtitleLanguageInstruction(language: SubtitleLanguage = "auto"): string {
@@ -7684,29 +7259,50 @@ async function alignSingleAudioSegmentWithGemini(opts: {
   } = opts;
   const langRule = getSubtitleLanguageInstruction(language);
 
-  // Pass 1: Dedicated verbatim speech transcription via task-specific audio_transcription router
+  // Pass 1: Frame-accurate Whisper word-level transcription when Groq/OpenAI ASR is available,
+  // falling back to standard verbatim transcription if unavailable
   let verbatimTranscript = "";
+  let whisperWords: WhisperWordTimestamp[] = [];
   try {
-    const asrRes = await runTaskWithFallback({
-      task: "audio_transcription",
+    const whisperVerbose = await transcribeAudioWithWordTimestamps({
+      audioPart,
+      promptHint: contextHint,
+      language: language === "hinglish" || language === "auto" ? undefined : language,
       mode: getActiveAiMode(),
-      asrHint: contextHint || undefined,
-      asrLanguage: language,
-      requirements: {
-        requiresAudioTranscription: true,
-      },
-      contents: {
-        parts: [
-          audioPart,
-          {
-            text: `Listen carefully to this ${segDur.toFixed(2)}s audio clip and transcribe EVERY spoken word verbatim in exact chronological order. Output plain text ONLY (no timestamps, no commentary). Never invent words, paraphrase, or skip words. If there is NO spoken dialogue (only silence, noise, or instrumental music), reply with exactly: NO_SPEECH. ${langRule}${contextHint ? ` Topic context: "${contextHint}".` : ""}`,
-          },
-        ],
-      },
     });
-    verbatimTranscript = (asrRes.text ?? "").trim();
+    if (whisperVerbose && whisperVerbose.text) {
+      verbatimTranscript = whisperVerbose.text;
+      whisperWords = whisperVerbose.words.filter(
+        (w) => w.start >= 0 && w.start < segDur && w.end > w.start
+      );
+    }
   } catch {
-    // Proceed to direct audio alignment pass below
+    // Fallback below
+  }
+
+  if (!verbatimTranscript) {
+    try {
+      const asrRes = await runTaskWithFallback({
+        task: "audio_transcription",
+        mode: getActiveAiMode(),
+        asrHint: contextHint || undefined,
+        asrLanguage: language,
+        requirements: {
+          requiresAudioTranscription: true,
+        },
+        contents: {
+          parts: [
+            audioPart,
+            {
+              text: `Listen carefully to this ${segDur.toFixed(2)}s audio clip and transcribe EVERY spoken word verbatim in exact chronological order. Output plain text ONLY (no timestamps, no commentary). Never invent words, paraphrase, or skip words. If there is NO spoken dialogue (only silence, noise, or instrumental music), reply with exactly: NO_SPEECH. ${langRule}${contextHint ? ` Topic context: "${contextHint}".` : ""}`,
+            },
+          ],
+        },
+      });
+      verbatimTranscript = (asrRes.text ?? "").trim();
+    } catch {
+      // Proceed to direct audio alignment pass below
+    }
   }
 
   if (verbatimTranscript.toUpperCase() === "NO_SPEECH" || verbatimTranscript === "[NO_SPEECH]") {
@@ -7722,8 +7318,18 @@ async function alignSingleAudioSegmentWithGemini(opts: {
     .join(" ");
 
   const onsetSample = vocalOnsets.slice(0, 90).map((t) => `${t.toFixed(2)}s`).join(", ");
+  const whisperWordAnchorSummary =
+    whisperWords.length > 0
+      ? whisperWords
+          .slice(0, 140)
+          .map((w) => `${w.word}(${w.start.toFixed(2)}-${w.end.toFixed(2)})`)
+          .join(" ")
+      : "";
 
-  const firstSpeechStart = speechWindows[0]?.start ?? 0;
+  const firstSpeechStart = Math.max(
+    speechWindows[0]?.start ?? 0,
+    whisperWords[0]?.start ?? 0
+  );
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
     audioPart,
@@ -7731,6 +7337,7 @@ async function alignSingleAudioSegmentWithGemini(opts: {
       text: `Perform word-level speech alignment and kinetic caption segmentation for this ${segDur.toFixed(2)}s speech recording.
 Measured waveform acoustic bursts (relative to 0.00s): ${windowsSummary}.
 ${onsetSample ? `Measured sharpest vocal energy onsets: [${onsetSample}].` : ""}
+${whisperWordAnchorSummary ? `Measured Whisper Word Timestamps (frame-accurate speech timing — use these exact word start/end timings unless converting script): ${whisperWordAnchorSummary}.` : ""}
 ${verbatimTranscript ? `Verbatim ASR Transcript (GROUND TRUTH wording — align EVERY word in exact order): "${verbatimTranscript}"` : ""}
 ${contextHint ? `Context hint: "${contextHint}"` : ""}
 Language & Script Rule: ${langRule}
@@ -7738,8 +7345,8 @@ Language & Script Rule: ${langRule}
 Strict Accuracy Rules:
 1. ${verbatimTranscript ? "Use the exact spoken words from Verbatim ASR Transcript in chronological order without replacing, summarizing, skipping, or hallucinating extra words." : "Reproduce the spoken words verbatim in chronological order without skipping words, paraphrasing, or hallucinating unspoken text."} Preserve high-energy shout punctuation like "!!!" when the speaker screams/exclaims loudly.
 2. Break speech into natural, scannable 2 to 4 word beats (max ~24 characters per beat). Break cleanly after punctuation and ALWAYS start a new beat after any pause >= 0.22s.
-3. For EVERY word in each beat, output exact { word, start, end } in seconds RELATIVE TO 0.00s (strictly within [${firstSpeechStart.toFixed(2)}, ${segDur.toFixed(2)}]). NEVER invent spoken words during initial silence before ${firstSpeechStart.toFixed(2)}s.
-4. Lock each phrase and word start tightly to its true vocal onset and acoustic burst boundary from Measured waveform acoustic bursts above — NEVER drift progressively early or late or space words uniformly.
+3. For EVERY word in each beat, output exact { word, start, end } in seconds RELATIVE TO 0.00s (strictly within [${firstSpeechStart.toFixed(2)}, ${segDur.toFixed(2)}]). NEVER anticipate or start a word BEFORE the voice begins sounding (${firstSpeechStart.toFixed(2)}s).
+4. Lock each phrase and word start tightly to the exact moment the syllable begins sounding in audio (never earlier than its Measured Whisper Word Timestamp or sharp vocal onset burst).
 5. Keep words chronological (word[i+1].start >= word[i].end), with beat start = first word start and beat end = last word end.
 6. Pick 1 high-impact emphasisWord from each beat when natural.`,
     },
@@ -7799,12 +7406,42 @@ Strict Accuracy Rules:
     }
     rawParsed = parsedCandidate;
   } catch (err) {
+    // If Whisper gave exact word timestamps, build beats straight from Whisper timing
+    if (whisperWords.length > 0) {
+      const wBeats: typeof rawParsed = [];
+      let bucket: WhisperWordTimestamp[] = [];
+      for (let i = 0; i < whisperWords.length; i++) {
+        const w = whisperWords[i];
+        const prev = bucket[bucket.length - 1];
+        const charLen = bucket.map((b) => b.word).join(" ").length + 1 + w.word.length;
+        if (bucket.length > 0 && (w.start - prev.end >= 0.22 || bucket.length >= 4 || charLen > 24)) {
+          wBeats.push({
+            start: bucket[0].start,
+            end: bucket[bucket.length - 1].end,
+            text: bucket.map((b) => b.word).join(" "),
+            words: bucket,
+          });
+          bucket = [w];
+        } else {
+          bucket.push(w);
+        }
+      }
+      if (bucket.length > 0) {
+        wBeats.push({
+          start: bucket[0].start,
+          end: bucket[bucket.length - 1].end,
+          text: bucket.map((b) => b.word).join(" "),
+          words: bucket,
+        });
+      }
+      if (wBeats.length > 0) return wBeats;
+    }
+
     if (verbatimTranscript) {
       const effectiveWindows =
         speechWindows.length > 0
           ? speechWindows
           : [{ start: 0.05, end: Math.max(0.25, segDur - 0.05) }];
-      // Distribute verified verbatim ASR words proportionally across detected speech bursts
       const words = verbatimTranscript.split(/\s+/).filter(Boolean);
       const totalSpeechDur = Math.max(
         0.2,
@@ -7863,7 +7500,14 @@ Strict Accuracy Rules:
 
   // Recover cleanly if AI emitted clip-absolute or video-absolute timestamps instead of segment-relative [0..segDur]
   const afterClipShift = detectAndRemoveTimestampOffset(rawParsed, clipStartTime + segOffset, segDur);
-  return detectAndRemoveTimestampOffset(afterClipShift, segOffset, segDur) as typeof rawParsed;
+  const segRelativeParsed = detectAndRemoveTimestampOffset(afterClipShift, segOffset, segDur);
+
+  // Anchor word timings back onto measured Whisper verbose_json word timestamps when available
+  return (
+    whisperWords.length > 0
+      ? applyWhisperWordAnchors(segRelativeParsed, whisperWords)
+      : segRelativeParsed
+  ) as typeof rawParsed;
 }
 
 function buildSilenceAlignedChunks(
@@ -7944,6 +7588,7 @@ async function generateClipCaptionsWithGemini(
   const useWav = dur <= 240;
   const uid = `${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
   const clipAudioPath = path.join(projWorkDir, `slice_${uid}.${useWav ? "wav" : "mp3"}`);
+  const vadAudioPath = path.join(projWorkDir, `slice_vad_${uid}.wav`);
   const cleanAudioPath = path.join(projWorkDir, `slice_clean_${uid}.wav`);
 
   const buildResilientLocalCaptions = (
@@ -8056,10 +7701,32 @@ async function generateClipCaptionsWithGemini(
       return [];
     }
 
-    // 2. Analyze true acoustic envelope on raw WAV (10ms RMS + noise-calibrated speech bursts + vocal onsets)
-    const envelope = await analyzeWavSpeechEnvelope(clipAudioPath, dur);
+    // 2. Band-pass filter (145Hz-3800Hz) without compressor/AGC distortion for clean vocal-only VAD & onset detection
+    let vadSourcePath = clipAudioPath;
+    if (useWav) {
+      try {
+        await execFileAsync(FFMPEG_BIN, [
+          "-y",
+          "-i",
+          clipAudioPath,
+          "-af",
+          "highpass=f=145,lowpass=f=3800",
+          "-c:a",
+          "pcm_s16le",
+          vadAudioPath,
+        ]);
+        if (fs.existsSync(vadAudioPath) && fs.statSync(vadAudioPath).size > 44) {
+          vadSourcePath = vadAudioPath;
+        }
+      } catch {
+        vadSourcePath = clipAudioPath;
+      }
+    }
 
-    // 3. Produce a speech-enhanced copy (high-pass + dynamic normalization, zero latency shift) for clearer ASR listening
+    // Analyze true acoustic envelope on vocal-band WAV (10ms RMS + calibrated speech bursts + vocal onsets)
+    const envelope = await analyzeWavSpeechEnvelope(vadSourcePath, dur);
+
+    // 3. Produce a speech-enhanced copy (high-pass + gentle normalization, zero latency shift) for clearer ASR listening
     let asrWavPath = clipAudioPath;
     if (useWav) {
       try {
@@ -8185,7 +7852,7 @@ async function generateClipCaptionsWithGemini(
       envelope
     );
   } finally {
-    for (const p of [clipAudioPath, cleanAudioPath]) {
+    for (const p of [clipAudioPath, vadAudioPath, cleanAudioPath]) {
       try {
         if (fs.existsSync(p)) fs.unlinkSync(p);
       } catch {
@@ -10335,6 +10002,32 @@ async function startServer() {
         error: err instanceof Error ? err.message : "Failed to probe AI model availability.",
       });
     }
+  });
+
+  app.get("/api/ai/usage", (req, res) => {
+    const mode = sanitizeAiMode(
+      typeof req.query.mode === "string"
+        ? req.query.mode
+        : typeof req.headers["x-ai-mode"] === "string"
+        ? req.headers["x-ai-mode"]
+        : activeAiMode
+    );
+    const snapshot = getDetailedAiUsageSnapshot(mode, activeAiModel);
+    res.json(snapshot);
+  });
+
+  app.post("/api/ai/usage/reset", (req, res) => {
+    const modelId = typeof req.body?.modelId === "string" ? req.body.modelId : undefined;
+    const provider =
+      req.body?.provider === "gemini" || req.body?.provider === "groq" || req.body?.provider === "openai"
+        ? req.body.provider
+        : undefined;
+    resetAiCooldowns({ modelId, provider });
+    const mode = sanitizeAiMode(typeof req.body?.mode === "string" ? req.body.mode : activeAiMode);
+    res.json({
+      ok: true,
+      snapshot: getDetailedAiUsageSnapshot(mode, activeAiModel),
+    });
   });
 
   // Auth routes
@@ -13889,11 +13582,18 @@ Rules:
             )
           : undefined;
 
+      const hasSourceVideo = project.hasVideo !== false && project.width > 0 && project.height > 0;
+      const srcVideoW = hasSourceVideo ? project.width : outW;
+      const srcVideoH = hasSourceVideo ? project.height : outH;
+      const baseVideoChain = hasSourceVideo
+        ? `[0:v]${trim0}`
+        : `color=c=0x090D11:s=${outW}x${outH}:r=${targetExportFps}:d=${clipDur.toFixed(3)},format=yuv420p`;
+
       let videoFilterGraph = "";
       let useSimpleVf = false;
       let simpleVfStr = "";
 
-      if (altFramingDecision) {
+      if (altFramingDecision && hasSourceVideo) {
         const altMode = altFramingDecision.cropMode || "split";
         const altWindows = aiEditDecisions
           .filter(
@@ -13917,18 +13617,18 @@ Rules:
           const topH = even(clamp(outH * safeSplitRatio, 120, outH - 120));
           const botH = outH - topH;
           const topCropFilter =
-            computeRegionCropFilter(project.width, project.height, outW, topH, splitTopCrop) +
+            computeRegionCropFilter(srcVideoW, srcVideoH, outW, topH, splitTopCrop) +
             buildPaneZoomSuffix("top", outW, topH);
           const botCropFilter =
-            computeRegionCropFilter(project.width, project.height, outW, botH, splitBottomCrop) +
+            computeRegionCropFilter(srcVideoW, srcVideoH, outW, botH, splitBottomCrop) +
             buildPaneZoomSuffix("bottom", outW, botH);
           const dividerFilter =
             splitDivider !== false ? `,drawbox=x=0:y=${Math.max(0, topH - 3)}:w=${outW}:h=6:color=0x090D11@0.92:t=fill` : "";
           mainFramingChain = `[main_raw]split=2[top_src][bot_src];[top_src]${topCropFilter}[top];[bot_src]${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}[vmain]`;
         } else if (cropMode === "fit") {
           const { bgFilter, fgScale, overlayX, overlayY } = computeFitOverlayFilter(
-            project.width,
-            project.height,
+            srcVideoW,
+            srcVideoH,
             outW,
             outH,
             safeVideoZoom,
@@ -13938,8 +13638,8 @@ Rules:
           mainFramingChain = `[main_raw]split=2[bg_src][fg_src];[bg_src]${bgFilter}[bg];[fg_src]${fgScale}[fg];[bg][fg]overlay=${overlayX}:${overlayY},format=yuv420p[vmain]`;
         } else {
           const cropFilter = computeDynamicFillCropFilter({
-            srcW: project.width,
-            srcH: project.height,
+            srcW: srcVideoW,
+            srcH: srcVideoH,
             outW,
             outH,
             defaultFocusX: safeFocusX,
@@ -13958,18 +13658,18 @@ Rules:
           const topH = even(clamp(outH * altRatio, 120, outH - 120));
           const botH = outH - topH;
           const topCropFilter =
-            computeRegionCropFilter(project.width, project.height, outW, topH, splitTopCrop) +
+            computeRegionCropFilter(srcVideoW, srcVideoH, outW, topH, splitTopCrop) +
             buildPaneZoomSuffix("top", outW, topH);
           const botCropFilter =
-            computeRegionCropFilter(project.width, project.height, outW, botH, splitBottomCrop) +
+            computeRegionCropFilter(srcVideoW, srcVideoH, outW, botH, splitBottomCrop) +
             buildPaneZoomSuffix("bottom", outW, botH);
           const dividerFilter =
             splitDivider !== false ? `,drawbox=x=0:y=${Math.max(0, topH - 3)}:w=${outW}:h=6:color=0x090D11@0.92:t=fill` : "";
           altFramingChain = `[alt_raw]split=2[atop_src][abot_src];[atop_src]${topCropFilter}[atop];[abot_src]${botCropFilter}[abot];[atop][abot]vstack=inputs=2${dividerFilter}[valt]`;
         } else if (altMode === "fit") {
           const { bgFilter, fgScale, overlayX, overlayY } = computeFitOverlayFilter(
-            project.width,
-            project.height,
+            srcVideoW,
+            srcVideoH,
             outW,
             outH,
             safeVideoZoom,
@@ -13981,8 +13681,8 @@ Rules:
           const altFocusX = clamp(Number(altFramingDecision.targetX ?? safeFocusX), 0, 1);
           const altFocusY = clamp(Number(altFramingDecision.targetY ?? safeFocusY), 0, 1);
           const altCropFilter = computeFillCropFilter(
-            project.width,
-            project.height,
+            srcVideoW,
+            srcVideoH,
             outW,
             outH,
             altFocusX,
@@ -13993,17 +13693,17 @@ Rules:
           altFramingChain = `[alt_raw]${altCropFilter}[valt]`;
         }
 
-        const compositeChain = `[0:v]${trim0},split=2[main_raw][alt_raw];${mainFramingChain};${altFramingChain};[vmain][valt]overlay=0:0:enable='${altEnableExpr}'${fxChain}`;
+        const compositeChain = `${baseVideoChain},split=2[main_raw][alt_raw];${mainFramingChain};${altFramingChain};[vmain][valt]overlay=0:0:enable='${altEnableExpr}'${fxChain}`;
         if (hasAnyVideoOverlay) {
           videoFilterGraph = applyWatermarkAndSubs(`${compositeChain}[vbase]`, "vbase");
         } else {
           videoFilterGraph = `${compositeChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
         }
-      } else if (cropMode === "split") {
+      } else if (cropMode === "split" && hasSourceVideo) {
         const topH = even(clamp(outH * safeSplitRatio, 120, outH - 120));
         const botH = outH - topH;
         const topCropFilter =
-          computeRegionCropFilter(project.width, project.height, outW, topH, splitTopCrop) +
+          computeRegionCropFilter(srcVideoW, srcVideoH, outW, topH, splitTopCrop) +
           buildPaneZoomSuffix("top", outW, topH);
         const dividerFilter =
           splitDivider !== false
@@ -14022,29 +13722,29 @@ Rules:
             ) + buildPaneZoomSuffix("bottom", outW, botH);
           if (hasAnyVideoOverlay) {
             videoFilterGraph = applyWatermarkAndSubs(
-              `[0:v]${trim0},fps=${splitFps},${topCropFilter}[top];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${splitFps},${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}[vbase]`,
+              `${baseVideoChain},fps=${splitFps},${topCropFilter}[top];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${splitFps},${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}[vbase]`,
               "vbase"
             );
           } else {
-            videoFilterGraph = `[0:v]${trim0},fps=${splitFps},${topCropFilter}[top];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${splitFps},${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
+            videoFilterGraph = `${baseVideoChain},fps=${splitFps},${topCropFilter}[top];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${splitFps},${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
           }
         } else {
           const botCropFilter =
-            computeRegionCropFilter(project.width, project.height, outW, botH, splitBottomCrop) +
+            computeRegionCropFilter(srcVideoW, srcVideoH, outW, botH, splitBottomCrop) +
             buildPaneZoomSuffix("bottom", outW, botH);
           if (hasAnyVideoOverlay) {
             videoFilterGraph = applyWatermarkAndSubs(
-              `[0:v]${trim0},split=2[top_src][bot_src];[top_src]${topCropFilter}[top];[bot_src]${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}[vbase]`,
+              `${baseVideoChain},split=2[top_src][bot_src];[top_src]${topCropFilter}[top];[bot_src]${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}[vbase]`,
               "vbase"
             );
           } else {
-            videoFilterGraph = `[0:v]${trim0},split=2[top_src][bot_src];[top_src]${topCropFilter}[top];[bot_src]${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
+            videoFilterGraph = `${baseVideoChain},split=2[top_src][bot_src];[top_src]${topCropFilter}[top];[bot_src]${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
           }
         }
-      } else if (cropMode === "fit") {
+      } else if (cropMode === "fit" && hasSourceVideo) {
         const { bgFilter, fgScale, overlayX, overlayY } = computeFitOverlayFilter(
-          project.width,
-          project.height,
+          srcVideoW,
+          srcVideoH,
           outW,
           outH,
           safeVideoZoom,
@@ -14053,30 +13753,34 @@ Rules:
         );
         if (hasAnyVideoOverlay) {
           videoFilterGraph = applyWatermarkAndSubs(
-            `[0:v]${trim0},split=2[bg_src][fg_src];[bg_src]${bgFilter}[bg];[fg_src]${fgScale}[fg];[bg][fg]overlay=${overlayX}:${overlayY},format=yuv420p${fxChain}[vbase]`,
+            `${baseVideoChain},split=2[bg_src][fg_src];[bg_src]${bgFilter}[bg];[fg_src]${fgScale}[fg];[bg][fg]overlay=${overlayX}:${overlayY},format=yuv420p${fxChain}[vbase]`,
             "vbase"
           );
         } else {
-          videoFilterGraph = `[0:v]${trim0},split=2[bg_src][fg_src];[bg_src]${bgFilter}[bg];[fg_src]${fgScale}[fg];[bg][fg]overlay=${overlayX}:${overlayY},format=yuv420p${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
+          videoFilterGraph = `${baseVideoChain},split=2[bg_src][fg_src];[bg_src]${bgFilter}[bg];[fg_src]${fgScale}[fg];[bg][fg]overlay=${overlayX}:${overlayY},format=yuv420p${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
         }
       } else {
-        const cropFilter = computeDynamicFillCropFilter({
-          srcW: project.width,
-          srcH: project.height,
-          outW,
-          outH,
-          defaultFocusX: safeFocusX,
-          defaultFocusY: safeFocusY,
-          videoZoom: safeVideoZoom,
-          clipStart: safeStart,
-          clipDur,
-          aiEditDecisions,
-        });
+        const cropFilter = hasSourceVideo
+          ? computeDynamicFillCropFilter({
+              srcW: srcVideoW,
+              srcH: srcVideoH,
+              outW,
+              outH,
+              defaultFocusX: safeFocusX,
+              defaultFocusY: safeFocusY,
+              videoZoom: safeVideoZoom,
+              clipStart: safeStart,
+              clipDur,
+              aiEditDecisions,
+            })
+          : "setsar=1";
         if (hasAnyVideoOverlay) {
           videoFilterGraph = applyWatermarkAndSubs(
-            `[0:v]${trim0},${cropFilter}${fxChain}[vbase]`,
+            `${baseVideoChain},${cropFilter}${fxChain}[vbase]`,
             "vbase"
           );
+        } else if (!hasSourceVideo) {
+          videoFilterGraph = `${baseVideoChain},${cropFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
         } else {
           simpleVfStr = `${trim0},${cropFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}`;
           useSimpleVf = true;
@@ -14276,31 +13980,51 @@ Rules:
           : "Rendering MP4 with framing, FX & captions..."
       );
 
-      await runFfmpeg(args);
+      let completed = false;
+      try {
+        await runFfmpeg(args, {
+          durationSec: clipDur,
+          onProgress: (pct) => {
+            onStage?.(`Rendering MP4 (${pct}%)...`);
+          },
+        });
 
-      const stat = fs.statSync(outPath);
-      const record: ExportRecord = {
-        id: exportId,
-        userId: project.userId,
-        projectId: project.id,
-        projectTitle: project.originalName,
-        clipId: clipId || "custom",
-        clipTitle: String(title),
-        filename,
-        downloadUrl: `/api/exports/${filename}?download=1`,
-        previewUrl: `/api/exports/${filename}`,
-        aspectRatio,
-        cropMode,
-        captionStyle,
-        quality,
-        duration: clipDur,
-        sizeBytes: stat.size,
-        createdAt: new Date().toISOString(),
-      };
+        const stat = fs.statSync(outPath);
+        if (!stat.size) {
+          throw new Error("Rendered MP4 file was empty.");
+        }
+        const record: ExportRecord = {
+          id: exportId,
+          userId: project.userId,
+          projectId: project.id,
+          projectTitle: project.originalName,
+          clipId: clipId || "custom",
+          clipTitle: String(title),
+          filename,
+          downloadUrl: `/api/exports/${filename}?download=1`,
+          previewUrl: `/api/exports/${filename}`,
+          aspectRatio,
+          cropMode,
+          captionStyle,
+          quality,
+          duration: clipDur,
+          sizeBytes: stat.size,
+          createdAt: new Date().toISOString(),
+        };
 
-      exportsList.unshift(record);
-      saveExports();
-      return toPublicExport(record) as ExportRecord;
+        exportsList.unshift(record);
+        saveExports();
+        completed = true;
+        return toPublicExport(record) as ExportRecord;
+      } finally {
+        if (!completed && fs.existsSync(outPath)) {
+          try {
+            fs.unlinkSync(outPath);
+          } catch {
+            // ignore
+          }
+        }
+      }
     } finally {
       if (assPath && fs.existsSync(assPath)) {
         try {
@@ -14524,6 +14248,19 @@ Rules:
       res.status(status).json({ error: message });
     }
   );
+
+  const mediapipeWasmDir = path.resolve(
+    process.cwd(),
+    "node_modules/@mediapipe/tasks-vision/wasm"
+  );
+  if (fs.existsSync(mediapipeWasmDir)) {
+    app.use(
+      "/mediapipe/wasm",
+      express.static(mediapipeWasmDir, {
+        maxAge: "7d",
+      })
+    );
+  }
 
   if (process.env.NODE_ENV !== "production") {
     try {

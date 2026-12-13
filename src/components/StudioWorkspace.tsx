@@ -90,7 +90,9 @@ import {
   formatDurationLabel,
   formatTimecode,
   getScoreLabel,
+  mapRawCuesToClipTimeline,
   parseUploadedSubtitleFile,
+  RawSubtitleCue,
   SubtitleUploadTimingMode,
 } from '../utils/format';
 import { ClipPlayer } from './ClipPlayer';
@@ -98,10 +100,12 @@ import { CaptionPositionControls } from './CaptionPositionControls';
 import { CinematicGlowControls } from './CinematicGlowControls';
 import { GamingHookBannerControls } from './GamingHookBannerControls';
 import { ScoreTitleCaptionGenerator } from './ScoreTitleCaptionGenerator';
+import { SubtitleTimeline } from './SubtitleTimeline';
 import { WordPhraseController } from './WordPhraseController';
 import {
   DEFAULT_GAMING_HOOK_BANNER,
   formatHookLinesFromText,
+  resolveGamingHookBannerConfig,
 } from '../lib/gamingHookBanner';
 import { AutoEditTimeline } from './AutoEditTimeline';
 import { AreaCropModal } from './AreaCropModal';
@@ -116,8 +120,12 @@ import {
   COLOR_GRADE_PRESETS,
   HIGH_QUALITY_CC_PATCH,
 } from '../lib/colorCorrection';
-import { apiUrl } from '../lib/api';
-import { downloadExportFile } from '../lib/download';
+import { apiUrl, mediaUrl } from '../lib/api';
+import {
+  DIRECT_DOWNLOAD_MAX_BYTES,
+  downloadExportFile,
+  triggerAnchorDownload,
+} from '../lib/download';
 import {
   buildPresetExportBundle,
   describePresetSettings,
@@ -138,6 +146,11 @@ import {
   resolveSkullConfig,
 } from '../lib/skullEnding';
 import { clampCaptionMaxWords } from '../lib/captionPhrase';
+import {
+  CollapsibleToolGroup,
+  StudioToolSearchAndBrowser,
+} from './StudioToolSystem';
+import type { StudioToolItem } from '../lib/toolCatalog';
 
 interface StudioWorkspaceProps {
   project: VideoProject;
@@ -413,9 +426,17 @@ export function StudioWorkspace({
     record: ExportRecord;
     signature: string;
   } | null>(null);
-  const [subtitleUploadTiming, setSubtitleUploadTiming] = useState<SubtitleUploadTimingMode>('auto');
+  const [exportDownloadBlobUrl, setExportDownloadBlobUrl] = useState<{
+    exportId: string;
+    url: string;
+  } | null>(null);
+  const [downloadProgressPct, setDownloadProgressPct] = useState<number | null>(null);
+  const [subtitleUploadTiming, setSubtitleUploadTiming] = useState<SubtitleUploadTimingMode>('clip');
   const [subtitleUploadStatus, setSubtitleUploadStatus] = useState<string | null>(null);
   const [subtitleUploadError, setSubtitleUploadError] = useState<string | null>(null);
+  const [uploadedSrtCache, setUploadedSrtCache] = useState<
+    Record<string, { rawCues: RawSubtitleCue[]; fileName: string; mode: SubtitleUploadTimingMode }>
+  >({});
   const [isAiTrimming, setIsAiTrimming] = useState(false);
   const [aiTrimNote, setAiTrimNote] = useState<string | null>(null);
   const [isAiEditing, setIsAiEditing] = useState(false);
@@ -438,6 +459,30 @@ export function StudioWorkspace({
   const [isRunningAutoEdit, setIsRunningAutoEdit] = useState(false);
   const [autoEditStatusNote, setAutoEditStatusNote] = useState<string | null>(null);
   const [selectedDecisionId, setSelectedDecisionId] = useState<string | null>(null);
+  const [highlightedToolAnchor, setHighlightedToolAnchor] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const handleSelectCatalogTool = (tool: StudioToolItem) => {
+    if (tool.specialAction === 'presets') {
+      setPresetsOpen(true);
+    }
+    if (tool.normalTab) {
+      setInspectorTab(tool.normalTab);
+    }
+    setHighlightedToolAnchor(tool.anchorId);
+    if (highlightTimerRef.current) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedToolAnchor(null);
+    }, 2200);
+    window.setTimeout(() => {
+      const el = document.getElementById(tool.anchorId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+  };
 
   const sortedClips = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -474,15 +519,20 @@ export function StudioWorkspace({
       sb: activeClip.splitBottomCrop,
       cg: activeClip.colorGrade,
       sh: activeClip.sharpness,
+      she: activeClip.sharpnessEdge,
       cb: activeClip.ccBrightness,
       cc: activeClip.ccContrast,
       cs: activeClip.ccSaturation,
+      fy: activeClip.focusY,
+      vz: activeClip.videoZoom,
       bp: activeClip.beatPulse,
       is: activeClip.impactShake,
       if: activeClip.impactFlash,
       ifm: activeClip.impactFlashMode,
       ee: activeClip.endingEffect,
       emo: activeClip.endingEmoji,
+      skf: activeClip.skullFraming,
+      skc: activeClip.skullConfig,
       pt: activeClip.pinnedTag,
       wm: activeClip.watermark,
       cst: activeClip.captionStyle,
@@ -511,21 +561,29 @@ export function StudioWorkspace({
       sfe: activeClip.sfxEnabled,
       sfv: activeClip.sfxVolume,
       sfc: activeClip.sfxCues,
+      bme: activeClip.backgroundMusicEnabled,
+      bmt: activeClip.backgroundMusicTrack,
+      bmv: activeClip.backgroundMusicVolume,
+      bms: activeClip.backgroundMusicStartBoundSec,
+      bmend: activeClip.backgroundMusicEndSec,
       aed: activeClip.aiEditDecisions,
     });
   }, [activeClip, exportQuality]);
 
   const latestExportForActive = useMemo(() => {
     if (!activeClip) return null;
-    if (
-      lastExported &&
-      lastExported.record.clipId === activeClip.id &&
-      lastExported.signature === activeClipExportSignature
-    ) {
-      return lastExported.record;
+    if (lastExported && lastExported.record.clipId === activeClip.id) {
+      return {
+        record: lastExported.record,
+        isOutdated: lastExported.signature !== activeClipExportSignature,
+      };
+    }
+    const existing = exportsForProject.find((e) => e.clipId === activeClip.id);
+    if (existing) {
+      return { record: existing, isOutdated: false };
     }
     return null;
-  }, [activeClip?.id, activeClipExportSignature, lastExported]);
+  }, [activeClip?.id, activeClipExportSignature, exportsForProject, lastExported]);
 
   const resolveVisibleCaptionStyle = (clip: ClipCandidate): CaptionStyle =>
     clip.captionStyle !== 'none'
@@ -535,14 +593,29 @@ export function StudioWorkspace({
 
   const handleDownloadRecord = async (record: ExportRecord) => {
     if (isDownloadingExport) return;
+    if (exportDownloadBlobUrl && exportDownloadBlobUrl.exportId === record.id) {
+      triggerAnchorDownload(exportDownloadBlobUrl.url, record.filename);
+      return;
+    }
+    if (record.sizeBytes > 0 && record.sizeBytes <= DIRECT_DOWNLOAD_MAX_BYTES) {
+      triggerAnchorDownload(mediaUrl(record.downloadUrl), record.filename);
+      return;
+    }
     setIsDownloadingExport(true);
+    setDownloadProgressPct(0);
     setExportError(null);
     try {
-      await downloadExportFile(record.previewUrl || record.downloadUrl, record.filename);
+      const blobUrl = await downloadExportFile(
+        record.previewUrl || record.downloadUrl,
+        record.filename,
+        (pct) => setDownloadProgressPct(pct)
+      );
+      setExportDownloadBlobUrl({ exportId: record.id, url: blobUrl });
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Failed to download MP4 file.');
     } finally {
       setIsDownloadingExport(false);
+      setDownloadProgressPct(null);
     }
   };
 
@@ -557,8 +630,17 @@ export function StudioWorkspace({
       const rec = await onExportClip(exportedClipSnapshot, exportQuality, (st) => setExportStage(st));
       if (rec) {
         setLastExported({ record: rec, signature: exportedSig });
-        setExportStage('Downloading MP4...');
-        await handleDownloadRecord(rec);
+        if (rec.sizeBytes > 0 && rec.sizeBytes <= DIRECT_DOWNLOAD_MAX_BYTES) {
+          triggerAnchorDownload(mediaUrl(rec.downloadUrl), rec.filename);
+        } else {
+          setExportStage('Preparing MP4 download...');
+          const blobUrl = await downloadExportFile(
+            rec.previewUrl || rec.downloadUrl,
+            rec.filename,
+            (pct) => setExportStage(`Downloading MP4 (${pct}%)...`)
+          );
+          setExportDownloadBlobUrl({ exportId: rec.id, url: blobUrl });
+        }
       }
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Failed to export edited clip.');
@@ -583,6 +665,49 @@ export function StudioWorkspace({
     }
   };
 
+  const reapplyUploadedSubtitles = (
+    targetClip: ClipCandidate,
+    rawCues: RawSubtitleCue[],
+    fileName: string,
+    mode: SubtitleUploadTimingMode
+  ) => {
+    setSubtitleUploadError(null);
+    try {
+      const { captions: parsed, detectedMode } = mapRawCuesToClipTimeline(
+        rawCues,
+        targetClip.startTime,
+        targetClip.endTime,
+        mode
+      );
+      const nextStyle =
+        targetClip.captionStyle === 'none'
+          ? lastCaptionStyleRef.current[targetClip.id] || 'hormozi'
+          : targetClip.captionStyle;
+      onUpdateClip(targetClip.id, {
+        captions: parsed,
+        captionStyle: nextStyle,
+        captionOffset: 0,
+      });
+      setUploadedSrtCache((prev) => ({
+        ...prev,
+        [targetClip.id]: { rawCues, fileName, mode },
+      }));
+      const modeLabel =
+        detectedMode === 'clip'
+          ? 'clip 0s'
+          : detectedMode === 'fit'
+          ? 'fit-to-clip'
+          : 'video timeline';
+      setSubtitleUploadStatus(
+        `Loaded ${parsed.length} cues (${modeLabel} sync) from "${fileName}".`
+      );
+    } catch (err) {
+      setSubtitleUploadError(
+        err instanceof Error ? err.message : 'Could not align subtitle file to clip timeline.'
+      );
+    }
+  };
+
   const handleSubtitleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -591,7 +716,7 @@ export function StudioWorkspace({
     setSubtitleUploadStatus(null);
     try {
       const content = await file.text();
-      const { captions: parsed, detectedMode } = parseUploadedSubtitleFile(
+      const { captions: parsed, detectedMode, rawCues } = parseUploadedSubtitleFile(
         content,
         activeClip.startTime,
         activeClip.endTime,
@@ -610,8 +735,18 @@ export function StudioWorkspace({
         captionStyle: nextStyle,
         captionOffset: 0,
       });
+      setUploadedSrtCache((prev) => ({
+        ...prev,
+        [activeClip.id]: { rawCues, fileName: file.name, mode: subtitleUploadTiming },
+      }));
+      const modeLabel =
+        detectedMode === 'clip'
+          ? 'clip 0s'
+          : detectedMode === 'fit'
+          ? 'fit-to-clip'
+          : 'video timeline';
       setSubtitleUploadStatus(
-        `Loaded ${parsed.length} beats (${detectedMode === 'clip' ? 'clip 0s' : 'video timeline'} sync) from "${file.name}".`
+        `Loaded ${parsed.length} cues (${modeLabel} sync) from "${file.name}".`
       );
     } catch (err) {
       setSubtitleUploadError(
@@ -2164,10 +2299,10 @@ export function StudioWorkspace({
                     onSelectClip(clip.id);
                   }
                 }}
-                className={`p-3.5 transition-colors cursor-pointer flex gap-3 border-l-2 ${
+                className={`p-3.5 transition-colors cursor-pointer flex gap-3 ring-1 ring-inset ${
                   isActive
-                    ? 'bg-zinc-100 border-l-zinc-950'
-                    : 'border-l-transparent hover:bg-zinc-50'
+                    ? 'bg-zinc-100 ring-zinc-950/20'
+                    : 'ring-transparent hover:bg-zinc-50'
                 }`}
               >
                 <div className="w-16 h-20 rounded-md overflow-hidden bg-black border border-zinc-200 shrink-0 relative">
@@ -2216,7 +2351,13 @@ export function StudioWorkspace({
           })}
         </div>
 
-        <div className="p-3 border-t border-zinc-200 shrink-0 bg-zinc-50 space-y-2">
+        <div
+          id="tool-ai-usage"
+          data-tool-anchor="tool-ai-usage"
+          className={`p-3 border-t border-zinc-200 shrink-0 bg-zinc-50 space-y-2 transition-all duration-150 ${
+            highlightedToolAnchor === 'tool-ai-usage' ? 'ring-2 ring-inset ring-zinc-950' : ''
+          }`}
+        >
           {onAiModeChange && (
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px] font-medium text-zinc-500">
@@ -2345,7 +2486,7 @@ export function StudioWorkspace({
       </aside>
 
       {/* CENTER STAGE: Player + Trim Timeline */}
-      <main className="flex-1 min-w-0 bg-zinc-100/70 p-3.5 sm:p-5 lg:overflow-y-auto flex flex-col justify-between gap-3 sm:gap-4">
+      <main className="flex-1 min-w-0 bg-[#ECEFF3] p-3.5 sm:p-5 lg:overflow-y-auto flex flex-col justify-between gap-3 sm:gap-4">
         <div className="flex items-center justify-between gap-2 sm:gap-4 border-b border-zinc-200 pb-2.5 sm:pb-3 shrink-0">
           <input
             type="text"
@@ -2439,7 +2580,7 @@ export function StudioWorkspace({
           </div>
         )}
 
-        <div className="flex-1 min-h-0">
+        <div className="flex-1 min-h-0 rounded-xl border border-zinc-200 bg-white p-2.5 sm:p-3.5 shadow-2xs">
           <ClipPlayer
             project={project}
             allProjects={allProjects}
@@ -2451,6 +2592,27 @@ export function StudioWorkspace({
             isRegeneratingAi={isRegeneratingAll || isRunningAutoEdit}
           />
         </div>
+
+        {activeClip.captions.length > 0 && (
+          <SubtitleTimeline
+            clip={activeClip}
+            currentTime={currentTime}
+            onSeekTo={(time) => onSeekTo(time)}
+            onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+            uploadedRawCues={uploadedSrtCache[activeClip.id]?.rawCues}
+            uploadTimingMode={
+              uploadedSrtCache[activeClip.id]?.mode ?? subtitleUploadTiming
+            }
+            uploadedFileName={uploadedSrtCache[activeClip.id]?.fileName}
+            onReapplyUploadedMode={(mode) => {
+              setSubtitleUploadTiming(mode);
+              const cached = uploadedSrtCache[activeClip.id];
+              if (cached) {
+                reapplyUploadedSubtitles(activeClip, cached.rawCues, cached.fileName, mode);
+              }
+            }}
+          />
+        )}
 
         {(activeClip.aiEditDecisions && activeClip.aiEditDecisions.length > 0) ||
         activeClip.aiVideoUnderstanding ? (
@@ -2496,12 +2658,19 @@ export function StudioWorkspace({
 
       {/* RIGHT INSPECTOR: AI Tools, Framing, Captions, Text, Score & Export */}
       <aside className="border-t lg:border-t-0 lg:border-l border-zinc-200 bg-white flex flex-col lg:min-h-0">
-        {/* Compact Sticky Mode Switcher + Inspector Tabs */}
+        {/* Compact Sticky Tool Search + Mode Switcher + Inspector Tabs */}
         <div className="p-2.5 sm:p-3 border-b border-zinc-200 shrink-0 space-y-2 bg-white">
+          <StudioToolSearchAndBrowser
+            studio="normal"
+            activeTabId={inspectorTab}
+            onSelectTool={handleSelectCatalogTool}
+          />
+
           {/* Project Mode Switcher (Voiceover / Reels vs Streamer / Reaction vs Gaming Hook) */}
           <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
             <button
               type="button"
+              title="Voiceover & Reels editing workspace"
               onClick={() => onSwitchVideoMode?.('standard')}
               className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
                 videoMode === 'standard'
@@ -2514,6 +2683,7 @@ export function StudioWorkspace({
             </button>
             <button
               type="button"
+              title="Split-screen facecam + gameplay streamer mode"
               onClick={() => onSwitchVideoMode?.('streamer')}
               className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
                 videoMode === 'streamer'
@@ -2526,6 +2696,7 @@ export function StudioWorkspace({
             </button>
             <button
               type="button"
+              title="Gaming Hook clean top-banner mode"
               onClick={() => onSwitchVideoMode?.('gaming-hook')}
               className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
                 videoMode === 'gaming-hook'
@@ -2540,9 +2711,13 @@ export function StudioWorkspace({
 
           <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
             {(videoMode === 'streamer' || activeClip.cropMode === 'split'
-              ? (['streamer', 'sfx', 'ai', 'framing', 'captions', 'onscreen', 'score'] as const)
+              ? activeClip.gamingHookBanner?.enabled
+                ? (['streamer', 'hook', 'sfx', 'ai', 'framing', 'captions', 'onscreen', 'score'] as const)
+                : (['streamer', 'sfx', 'ai', 'framing', 'captions', 'onscreen', 'score'] as const)
               : videoMode === 'gaming-hook'
               ? (['hook', 'framing', 'captions', 'onscreen', 'sfx', 'ai', 'score'] as const)
+              : activeClip.gamingHookBanner?.enabled
+              ? (['hook', 'sfx', 'ai', 'framing', 'captions', 'onscreen', 'score'] as const)
               : (['sfx', 'ai', 'framing', 'captions', 'onscreen', 'score'] as const)
             ).map((tab) => {
               const active = inspectorTab === tab;
@@ -2562,10 +2737,27 @@ export function StudioWorkspace({
                   : tab === 'onscreen'
                   ? 'Text'
                   : 'Score';
+              const tabTooltip =
+                tab === 'hook'
+                  ? 'Animated top gaming hook banner controls'
+                  : tab === 'streamer'
+                  ? 'Facecam split-screen, crops, templates & streamer FX'
+                  : tab === 'sfx'
+                  ? 'Background music & AI voiceover sound effects'
+                  : tab === 'ai'
+                  ? 'AI Auto Edit Studio & headline rewriter'
+                  : tab === 'framing'
+                  ? 'Aspect ratio, reframe, color grading, motion FX & watermark'
+                  : tab === 'captions'
+                  ? 'Kinetic captions, glow styles, SRT upload & sync offset'
+                  : tab === 'onscreen'
+                  ? 'Timed on-screen hook & callout text'
+                  : 'Virality score breakdown & AI copy generator';
               return (
                 <button
                   key={tab}
                   type="button"
+                  title={tabTooltip}
                   onClick={() => setInspectorTab(tab)}
                   className={`flex-1 min-w-[29%] py-2 sm:py-1.5 px-1.5 min-h-[36px] sm:min-h-0 rounded-md text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-1 ${
                     active ? 'bg-zinc-950 text-white font-semibold' : 'text-zinc-600 hover:text-zinc-950'
@@ -2591,7 +2783,15 @@ export function StudioWorkspace({
             const sfxOn = Boolean(activeClip.sfxEnabled);
             const anyAiOn = subsOn || hookOn || sfxOn;
             return (
-              <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-2 space-y-1.5">
+              <div
+                id="tool-ai-auto-kit"
+                data-tool-anchor="tool-ai-auto-kit"
+                className={`rounded-lg border bg-zinc-50 px-2.5 py-2 space-y-1.5 transition-all duration-150 ${
+                  highlightedToolAnchor === 'tool-ai-auto-kit'
+                    ? 'border-zinc-950 ring-2 ring-zinc-950/20'
+                    : 'border-zinc-200'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
@@ -2662,10 +2862,19 @@ export function StudioWorkspace({
           })()}
 
           {/* Saved Setup Presets (Facecam, Text, Captions, Color, Watermark, SFX) */}
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 overflow-hidden">
+          <div
+            id="tool-normal-presets"
+            data-tool-anchor="tool-normal-presets"
+            className={`rounded-lg border bg-zinc-50 overflow-hidden transition-all duration-150 ${
+              highlightedToolAnchor === 'tool-normal-presets'
+                ? 'border-zinc-950 ring-2 ring-zinc-950/20'
+                : 'border-zinc-200'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
               <button
                 type="button"
+                title="Save, upload, or apply portable .klipcut-preset.json setups"
                 onClick={() => setPresetsOpen((v) => !v)}
                 className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-900 hover:text-zinc-950 cursor-pointer min-w-0"
               >
@@ -3020,7 +3229,15 @@ export function StudioWorkspace({
 
           {inspectorTab === 'hook' && (
             <div className="space-y-4">
-              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-2.5">
+              <div
+                id="tool-normal-hook"
+                data-tool-anchor="tool-normal-hook"
+                className={`rounded-xl border bg-zinc-50 p-3 space-y-2.5 transition-all duration-150 ${
+                  highlightedToolAnchor === 'tool-normal-hook'
+                    ? 'border-zinc-950 ring-2 ring-zinc-950/20'
+                    : 'border-zinc-200'
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
@@ -3352,7 +3569,15 @@ export function StudioWorkspace({
           {inspectorTab === 'streamer' && (
             <div className="space-y-5">
               {/* Facecam & Main Area Visual Crop Picker */}
-              <div className="space-y-3">
+              <div
+                id="tool-normal-streamer"
+                data-tool-anchor="tool-normal-streamer"
+                className={`space-y-3 rounded-xl transition-all duration-150 ${
+                  highlightedToolAnchor === 'tool-normal-streamer'
+                    ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                    : ''
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
@@ -4180,19 +4405,20 @@ export function StudioWorkspace({
                   hitClipSec
                 );
                 return (
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/80 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
-                          <Music className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
-                          <span>Phonk Music Sync</span>
-                        </h3>
-                        <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
-                          {activeClip.endingEffect === 'skull'
-                            ? 'joyful — chess (super slowed) · detected 1:50–1:53 drop locked to skull'
-                            : 'joyful — chess (super slowed) · ends right at 1:53 drop'}
-                        </p>
-                      </div>
+                  <CollapsibleToolGroup
+                    title="Phonk Music Sync"
+                    summary={musicOn ? 'ON' : 'OFF'}
+                    subtitle={
+                      activeClip.endingEffect === 'skull'
+                        ? 'joyful — chess (super slowed) · detected 1:50–1:53 drop locked to skull'
+                        : 'joyful — chess (super slowed) · ends right at 1:53 drop'
+                    }
+                    icon={Music}
+                    defaultOpen={true}
+                    forceOpen={highlightedToolAnchor === 'tool-normal-bgm'}
+                    toolAnchorId="tool-normal-bgm"
+                    isHighlighted={highlightedToolAnchor === 'tool-normal-bgm'}
+                    headerRight={
                       <button
                         type="button"
                         onClick={() =>
@@ -4213,7 +4439,13 @@ export function StudioWorkspace({
                       >
                         {musicOn ? 'Music: ON' : 'Music: OFF'}
                       </button>
-                    </div>
+                    }
+                  >
+                    <p className="text-[11px] text-zinc-500 leading-snug">
+                      {activeClip.endingEffect === 'skull'
+                        ? 'joyful — chess (super slowed) · detected 1:50–1:53 drop locked to skull'
+                        : 'joyful — chess (super slowed) · ends right at 1:53 drop'}
+                    </p>
 
                     {musicOn && plan && (
                       <div className="space-y-2 pt-1 border-t border-zinc-200">
@@ -4252,12 +4484,20 @@ export function StudioWorkspace({
                         </div>
                       </div>
                     )}
-                  </div>
+                  </CollapsibleToolGroup>
                 );
               })()}
 
               {/* Voiceover Audio AI Analyzer & Auto SFX */}
-              <div className="space-y-3">
+              <div
+                id="tool-normal-sfx"
+                data-tool-anchor="tool-normal-sfx"
+                className={`space-y-3 rounded-xl transition-all duration-150 ${
+                  highlightedToolAnchor === 'tool-normal-sfx'
+                    ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                    : ''
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
@@ -4691,7 +4931,15 @@ export function StudioWorkspace({
               )}
               {/* AI Auto Edit Studio */}
               {onAutoEditClip && (
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 space-y-3">
+                <div
+                  id="tool-ai-auto-edit"
+                  data-tool-anchor="tool-ai-auto-edit"
+                  className={`rounded-xl border bg-zinc-50/70 p-3 space-y-3 transition-all duration-150 ${
+                    highlightedToolAnchor === 'tool-ai-auto-edit'
+                      ? 'border-zinc-950 ring-2 ring-zinc-950/20'
+                      : 'border-zinc-200'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
@@ -5167,7 +5415,15 @@ export function StudioWorkspace({
           {inspectorTab === 'framing' && (
             <div className="space-y-3.5">
               {/* Card: Aspect Ratio & Reframe Mode */}
-              <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3">
+              <div
+                id="tool-normal-framing"
+                data-tool-anchor="tool-normal-framing"
+                className={`rounded-xl border bg-white p-3 space-y-3 transition-all duration-150 ${
+                  highlightedToolAnchor === 'tool-normal-framing'
+                    ? 'border-zinc-950 ring-2 ring-zinc-950/20'
+                    : 'border-zinc-200'
+                }`}
+              >
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-zinc-900">Aspect Ratio</label>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -5888,11 +6144,11 @@ export function StudioWorkspace({
                       }`}
                     >
                       <span className="inline-flex items-center -space-x-1 shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFD700]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#00E5FF]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#39FF14]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF3333]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF8C00]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
                       </span>
                       <span>New 5-Color Glow Subtitles</span>
                     </button>
@@ -5996,13 +6252,13 @@ export function StudioWorkspace({
                       }`}
                     >
                       <span className="inline-flex items-center -space-x-1 shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFD700]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#00E5FF]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#39FF14]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF3333]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF8C00]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
                       </span>
-                      <span>New 5-Color Glow (Yellow/Cyan/Green/Red/Orange)</span>
+                      <span>New 5-Color Glow (Gold/Cyan/Mint/Crimson/Amber)</span>
                     </button>
                     <button
                       type="button"
@@ -6065,7 +6321,15 @@ export function StudioWorkspace({
               </div>
 
               {/* Card: Viral Color Grade, Motion FX, Pinned Tag & Ending Stamp */}
-              <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3.5">
+              <div
+                id="tool-normal-color"
+                data-tool-anchor="tool-normal-color"
+                className={`rounded-xl border bg-white p-3 space-y-3.5 transition-all duration-150 ${
+                  highlightedToolAnchor === 'tool-normal-color'
+                    ? 'border-zinc-950 ring-2 ring-zinc-950/20'
+                    : 'border-zinc-200'
+                }`}
+              >
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-950">
                   <Zap className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
                   <span>Viral Color &amp; FX</span>
@@ -6288,7 +6552,15 @@ export function StudioWorkspace({
                 </div>
 
                 {/* Motion Impact FX */}
-                <div className="space-y-1.5">
+                <div
+                  id="tool-normal-fx"
+                  data-tool-anchor="tool-normal-fx"
+                  className={`space-y-1.5 rounded-lg transition-all duration-150 ${
+                    highlightedToolAnchor === 'tool-normal-fx'
+                      ? 'ring-2 ring-zinc-950/20 p-1.5 -m-1.5 bg-zinc-50'
+                      : ''
+                  }`}
+                >
                   <label className="block text-xs font-medium text-zinc-700">
                     Motion Beat Effects
                   </label>
@@ -6871,7 +7143,15 @@ export function StudioWorkspace({
           {inspectorTab === 'captions' && (
             <div className="space-y-4">
               {/* AI Auto Subtitles Card */}
-              <div className="space-y-2.5">
+              <div
+                id="tool-normal-captions"
+                data-tool-anchor="tool-normal-captions"
+                className={`space-y-2.5 rounded-xl transition-all duration-150 ${
+                  highlightedToolAnchor === 'tool-normal-captions'
+                    ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                    : ''
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-zinc-950 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
@@ -6998,11 +7278,11 @@ export function StudioWorkspace({
                     }`}
                   >
                     <span className="inline-flex items-center -space-x-1 shrink-0">
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFD700]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#00E5FF]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#39FF14]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF3333]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF8C00]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
                     </span>
                     <span>New 5-Color Glow Subtitles</span>
                   </button>
@@ -7081,13 +7361,13 @@ export function StudioWorkspace({
                         }`}
                       >
                         <span className="inline-flex items-center -space-x-1 shrink-0">
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFD700]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#00E5FF]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#39FF14]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF3333]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF8C00]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
                         </span>
-                        <span>New 5-Color Glow (Yellow/Cyan/Green/Red/Orange)</span>
+                        <span>New 5-Color Glow (Gold/Cyan/Mint/Crimson/Amber)</span>
                       </button>
                       <button
                         type="button"
@@ -7124,28 +7404,41 @@ export function StudioWorkspace({
               )}
 
               {/* Upload Subtitle File */}
-              <div className="pt-4 border-t border-zinc-200 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-950 flex items-center gap-1.5">
-                    <Upload className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
-                    <span>Upload Subtitle File</span>
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-500">.srt .vtt .ass .txt</span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1">
+              <CollapsibleToolGroup
+                title="Upload Subtitle File & Timing Sync"
+                summary=".srt .vtt .ass"
+                subtitle="Import external subtitles matched from 0s or clip timestamps"
+                icon={Upload}
+                defaultOpen={true}
+                forceOpen={highlightedToolAnchor === 'tool-normal-captions-sync'}
+                toolAnchorId="tool-normal-captions-sync"
+                isHighlighted={highlightedToolAnchor === 'tool-normal-captions-sync'}
+              >
+                <div className="grid grid-cols-4 gap-1">
                   {(
                     [
-                      { id: 'auto', label: 'Auto Match' },
-                      { id: 'clip', label: 'Clip (0s)' },
-                      { id: 'video', label: 'Full Video' },
+                      { id: 'clip', label: 'Start (0s)' },
+                      { id: 'auto', label: 'Auto' },
+                      { id: 'video', label: 'Video' },
+                      { id: 'fit', label: 'Fit Clip' },
                     ] as Array<{ id: SubtitleUploadTimingMode; label: string }>
                   ).map((mode) => (
                     <button
                       key={mode.id}
                       type="button"
-                      onClick={() => setSubtitleUploadTiming(mode.id)}
-                      className={`py-1 px-1.5 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border ${
+                      onClick={() => {
+                        setSubtitleUploadTiming(mode.id);
+                        const cached = uploadedSrtCache[activeClip.id];
+                        if (cached) {
+                          reapplyUploadedSubtitles(
+                            activeClip,
+                            cached.rawCues,
+                            cached.fileName,
+                            mode.id
+                          );
+                        }
+                      }}
+                      className={`py-1 px-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border ${
                         subtitleUploadTiming === mode.id
                           ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
                           : 'bg-white border-zinc-200 text-zinc-600 hover:border-zinc-400'
@@ -7171,7 +7464,7 @@ export function StudioWorkspace({
                 {subtitleUploadError && (
                   <p className="text-[11px] text-red-600 font-medium">{subtitleUploadError}</p>
                 )}
-              </div>
+              </CollapsibleToolGroup>
 
               {project.transcript.length > 0 && (
                 <button
@@ -7244,8 +7537,8 @@ export function StudioWorkspace({
                   <CompactNumberInput
                     ariaLabel="Audio sync offset in seconds"
                     value={activeClip.captionOffset || 0}
-                    min={-2}
-                    max={2}
+                    min={-15}
+                    max={15}
                     step={0.05}
                     decimals={2}
                     suffix="s"
@@ -7255,28 +7548,41 @@ export function StudioWorkspace({
                 <input
                   type="range"
                   aria-label="Audio sync offset in seconds"
-                  min={-2}
-                  max={2}
+                  min={-10}
+                  max={10}
                   step={0.05}
-                  value={activeClip.captionOffset || 0}
+                  value={Math.max(-10, Math.min(10, activeClip.captionOffset || 0))}
                   onChange={(e) =>
                     onUpdateClip(activeClip.id, { captionOffset: Number(e.target.value) })
                   }
                   className="w-full accent-zinc-950 cursor-pointer"
                 />
-                <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-1 text-[11px]">
                   <button
                     type="button"
                     onClick={() =>
                       onUpdateClip(activeClip.id, {
                         captionOffset: Number(
-                          Math.max(-2, (activeClip.captionOffset || 0) - 0.05).toFixed(2)
+                          Math.max(-15, (activeClip.captionOffset || 0) - 0.5).toFixed(2)
                         ),
                       })
                     }
-                    className="px-2 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
+                    className="px-1.5 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
                   >
-                    -0.05s Earlier
+                    -0.5s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateClip(activeClip.id, {
+                        captionOffset: Number(
+                          Math.max(-15, (activeClip.captionOffset || 0) - 0.05).toFixed(2)
+                        ),
+                      })
+                    }
+                    className="px-1.5 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
+                  >
+                    -0.05s
                   </button>
                   <button
                     type="button"
@@ -7290,13 +7596,26 @@ export function StudioWorkspace({
                     onClick={() =>
                       onUpdateClip(activeClip.id, {
                         captionOffset: Number(
-                          Math.min(2, (activeClip.captionOffset || 0) + 0.05).toFixed(2)
+                          Math.min(15, (activeClip.captionOffset || 0) + 0.05).toFixed(2)
                         ),
                       })
                     }
-                    className="px-2 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
+                    className="px-1.5 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
                   >
-                    +0.05s Later
+                    +0.05s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateClip(activeClip.id, {
+                        captionOffset: Number(
+                          Math.min(15, (activeClip.captionOffset || 0) + 0.5).toFixed(2)
+                        ),
+                      })
+                    }
+                    className="px-1.5 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
+                  >
+                    +0.5s
                   </button>
                 </div>
               </div>
@@ -7548,7 +7867,15 @@ export function StudioWorkspace({
           )}
 
           {inspectorTab === 'onscreen' && (
-            <div className="space-y-4">
+            <div
+              id="tool-normal-onscreen"
+              data-tool-anchor="tool-normal-onscreen"
+              className={`space-y-4 rounded-xl transition-all duration-150 ${
+                highlightedToolAnchor === 'tool-normal-onscreen'
+                  ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                  : ''
+              }`}
+            >
               {/* Toggle Switch */}
               <div className="flex items-center justify-between pb-3 border-b border-zinc-200">
                 <div>
@@ -8236,7 +8563,15 @@ export function StudioWorkspace({
           )}
 
           {inspectorTab === 'score' && (
-            <div className="space-y-5">
+            <div
+              id="tool-ai-score"
+              data-tool-anchor="tool-ai-score"
+              className={`space-y-5 rounded-xl transition-all duration-150 ${
+                highlightedToolAnchor === 'tool-ai-score'
+                  ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                  : ''
+              }`}
+            >
               <div className="flex items-baseline justify-between border-b border-zinc-200 pb-4">
                 <div>
                   <p className="text-xs text-zinc-500">Virality Potential</p>
@@ -8276,10 +8611,11 @@ export function StudioWorkspace({
 
               {activeClip.hook && (
                 <div className="space-y-2 pt-3 border-t border-zinc-200">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <p className="text-xs font-semibold text-zinc-800">Opening Hook Line</p>
                     {(() => {
                       const hookStr = activeClip.hook.trim();
+                      const formattedHook = formatHookLinesFromText(hookStr);
                       const isActiveOnScreen =
                         Boolean(activeClip.onScreenTextEnabled) &&
                         Boolean(
@@ -8287,41 +8623,126 @@ export function StudioWorkspace({
                             (t) => t.text.trim() === hookStr
                           )
                         );
+                      const isInHookBar =
+                        Boolean(activeClip.gamingHookBanner?.enabled) &&
+                        (activeClip.gamingHookBanner?.text?.trim() === formattedHook.trim() ||
+                          activeClip.gamingHookBanner?.text?.trim() === hookStr);
                       return (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onUpdateClip(activeClip.id, {
-                              onScreenTextEnabled: true,
-                              onScreenTexts: [
-                                {
-                                  id: `ost_hook_${Date.now().toString(36)}`,
-                                  text: hookStr,
-                                  start: activeClip.startTime,
-                                  end: activeClip.endTime,
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateClip(activeClip.id, {
+                                onScreenTextEnabled: true,
+                                onScreenTexts: [
+                                  {
+                                    id: `ost_hook_${Date.now().toString(36)}`,
+                                    text: hookStr,
+                                    start: activeClip.startTime,
+                                    end: activeClip.endTime,
+                                  },
+                                ],
+                              });
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              isActiveOnScreen
+                                ? 'bg-zinc-950 text-white border-zinc-950'
+                                : 'bg-white text-zinc-900 border-zinc-200 hover:border-zinc-400'
+                            }`}
+                          >
+                            <Type className="w-3 h-3" aria-hidden="true" />
+                            <span>
+                              {isActiveOnScreen ? 'In On-Screen' : 'Use as On-Screen Text'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const baseBanner = resolveGamingHookBannerConfig(
+                                activeClip.gamingHookBanner
+                              );
+                              onUpdateClip(activeClip.id, {
+                                gamingHookBanner: {
+                                  ...baseBanner,
+                                  enabled: true,
+                                  text: formattedHook,
                                 },
-                              ],
-                            });
-                          }}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                            isActiveOnScreen
-                              ? 'bg-zinc-950 text-white border-zinc-950'
-                              : 'bg-white text-zinc-900 border-zinc-200 hover:border-zinc-400'
-                          }`}
-                        >
-                          <Type className="w-3 h-3" aria-hidden="true" />
-                          <span>
-                            {isActiveOnScreen
-                              ? 'Active as On-Screen Text'
-                              : 'Use as On-Screen Text'}
-                          </span>
-                        </button>
+                              });
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              isInHookBar
+                                ? 'bg-zinc-950 text-white border-zinc-950'
+                                : 'bg-white text-zinc-900 border-zinc-200 hover:border-zinc-400'
+                            }`}
+                          >
+                            <Gamepad2 className="w-3 h-3" aria-hidden="true" />
+                            <span>{isInHookBar ? 'In Hook Bar' : 'Put in Hook Bar'}</span>
+                          </button>
+                        </div>
                       );
                     })()}
                   </div>
                   <p className="text-xs text-zinc-800 leading-relaxed bg-zinc-50 border border-zinc-200 rounded-lg p-3">
                     “{activeClip.hook}”
                   </p>
+                </div>
+              )}
+
+              {activeClip.onScreenTexts?.some((t) => t.text.trim()) && (
+                <div className="space-y-2 pt-3 border-t border-zinc-200">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-zinc-800">
+                      On-Screen Text → Hook Bar
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setInspectorTab('hook')}
+                      className="text-[11px] font-medium text-zinc-600 hover:text-zinc-950 underline cursor-pointer"
+                    >
+                      Open Hook Bar
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeClip.onScreenTexts
+                      .filter((t) => t.text.trim())
+                      .map((item) => {
+                        const formatted = formatHookLinesFromText(item.text);
+                        const isActiveInHookBar =
+                          Boolean(activeClip.gamingHookBanner?.enabled) &&
+                          activeClip.gamingHookBanner?.text?.trim() === formatted.trim();
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-2"
+                          >
+                            <span className="text-xs text-zinc-800 truncate">{item.text}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const baseBanner = resolveGamingHookBannerConfig(
+                                  activeClip.gamingHookBanner
+                                );
+                                onUpdateClip(activeClip.id, {
+                                  gamingHookBanner: {
+                                    ...baseBanner,
+                                    enabled: true,
+                                    text: formatted,
+                                  },
+                                });
+                              }}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                                isActiveInHookBar
+                                  ? 'bg-zinc-950 text-white border-zinc-950'
+                                  : 'bg-white text-zinc-900 border-zinc-200 hover:border-zinc-400'
+                              }`}
+                            >
+                              <Gamepad2 className="w-3 h-3" aria-hidden="true" />
+                              <span>{isActiveInHookBar ? 'In Hook Bar' : 'Put in Hook Bar'}</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                  </div>
                 </div>
               )}
 
@@ -8336,13 +8757,22 @@ export function StudioWorkspace({
                 clip={activeClip}
                 onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
                 onGenerateTitleAndCaption={onAiRewriteClip}
+                onOpenHookBar={() => setInspectorTab('hook')}
               />
             </div>
           )}
         </div>
 
         {/* Pinned Export Footer */}
-        <div className="p-3.5 sm:p-4 border-t border-zinc-200 bg-zinc-50 space-y-3 shrink-0">
+        <div
+          id="tool-normal-export"
+          data-tool-anchor="tool-normal-export"
+          className={`p-3.5 sm:p-4 border-t border-zinc-200 bg-zinc-50 space-y-3 shrink-0 transition-all duration-150 ${
+            highlightedToolAnchor === 'tool-normal-export'
+              ? 'ring-2 ring-inset ring-zinc-950'
+              : ''
+          }`}
+        >
           <div className="flex items-center justify-between text-xs">
             <span className="text-zinc-600 font-medium">Render Quality</span>
             <div className="flex items-center gap-1 rounded-md bg-white p-0.5 border border-zinc-200">
@@ -8394,19 +8824,49 @@ export function StudioWorkspace({
             </button>
           </div>
 
-          {latestExportForActive && !isExporting && (
-            <button
-              type="button"
-              disabled={isDownloadingExport}
-              onClick={() => handleDownloadRecord(latestExportForActive)}
-              className="w-full flex items-center justify-between rounded-lg border border-zinc-950 bg-zinc-100 px-3 py-2.5 sm:py-2 text-xs text-zinc-950 hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-60 text-left"
-            >
-              <span className="truncate font-medium">Ready: {latestExportForActive.filename}</span>
-              <span className="font-semibold underline shrink-0 ml-2">
-                {isDownloadingExport ? 'Saving...' : 'Download MP4'}
-              </span>
-            </button>
-          )}
+          {latestExportForActive && !isExporting && (() => {
+            const rec = latestExportForActive.record;
+            const directHref =
+              (exportDownloadBlobUrl?.exportId === rec.id ? exportDownloadBlobUrl.url : null) ||
+              (rec.sizeBytes > 0 && rec.sizeBytes <= DIRECT_DOWNLOAD_MAX_BYTES
+                ? mediaUrl(rec.downloadUrl)
+                : null);
+
+            if (directHref) {
+              return (
+                <a
+                  href={directHref}
+                  download={rec.filename}
+                  className="w-full flex items-center justify-between rounded-lg border border-zinc-950 bg-zinc-100 px-3 py-2.5 sm:py-2 text-xs text-zinc-950 hover:bg-zinc-200 transition-colors cursor-pointer text-left"
+                >
+                  <span className="truncate font-medium">
+                    {latestExportForActive.isOutdated ? 'Previous: ' : 'Ready: '}
+                    {rec.filename}
+                  </span>
+                  <span className="font-semibold underline shrink-0 ml-2">Download MP4</span>
+                </a>
+              );
+            }
+
+            return (
+              <button
+                type="button"
+                disabled={isDownloadingExport}
+                onClick={() => handleDownloadRecord(rec)}
+                className="w-full flex items-center justify-between rounded-lg border border-zinc-950 bg-zinc-100 px-3 py-2.5 sm:py-2 text-xs text-zinc-950 hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-60 text-left"
+              >
+                <span className="truncate font-medium">
+                  {latestExportForActive.isOutdated ? 'Previous: ' : 'Ready: '}
+                  {rec.filename}
+                </span>
+                <span className="font-semibold underline shrink-0 ml-2">
+                  {isDownloadingExport
+                    ? `Saving${downloadProgressPct !== null ? ` (${downloadProgressPct}%)` : ''}...`
+                    : 'Download MP4'}
+                </span>
+              </button>
+            );
+          })()}
         </div>
       </aside>
 

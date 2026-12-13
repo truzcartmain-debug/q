@@ -1,8 +1,10 @@
 import type {
   CaptionWord,
+  PodcastAutoStyleId,
   PodcastBrollItem,
   PodcastDialogueTurn,
   PodcastFxTrackConfig,
+  PodcastShortProject,
   PodcastShotSegment,
   PodcastSpeaker,
   PodcastSpeakerCutoutConfig,
@@ -172,6 +174,55 @@ export function createDefaultPodcastWatermark(
   };
 }
 
+export interface PodcastAutoStylePreset {
+  id: PodcastAutoStyleId;
+  label: string;
+  tagline: string;
+  removeSilenceDefault: boolean;
+  autoBrollDefault: boolean;
+  autoSfxDefault: boolean;
+  bgmDefault: boolean;
+}
+
+export const PODCAST_AUTO_EDIT_STYLES: PodcastAutoStylePreset[] = [
+  {
+    id: 'viral-interview',
+    label: 'Viral Interview',
+    tagline: 'Punchy word glow, face zoom, voice clarity & auto B-roll',
+    removeSilenceDefault: true,
+    autoBrollDefault: true,
+    autoSfxDefault: true,
+    bgmDefault: false,
+  },
+  {
+    id: 'dynamic-debate',
+    label: 'Dynamic Debate',
+    tagline: 'Fast speaker switches, emphasis punch-ins, ducked beat & SFX',
+    removeSilenceDefault: true,
+    autoBrollDefault: true,
+    autoSfxDefault: true,
+    bgmDefault: true,
+  },
+  {
+    id: 'cinematic-glow',
+    label: 'Cinematic Glow',
+    tagline: '3-style neon glow captions, dark studio grade & soft ambient BGM',
+    removeSilenceDefault: false,
+    autoBrollDefault: true,
+    autoSfxDefault: false,
+    bgmDefault: true,
+  },
+  {
+    id: 'clean-doc',
+    label: 'Clean Documentary',
+    tagline: 'Broadcast voice polish, clean karaoke & smooth crossfades',
+    removeSilenceDefault: true,
+    autoBrollDefault: true,
+    autoSfxDefault: false,
+    bgmDefault: false,
+  },
+];
+
 export function createDefaultPodcastFx(
   overrides: Partial<PodcastFxTrackConfig> = {}
 ): PodcastFxTrackConfig {
@@ -181,8 +232,203 @@ export function createDefaultPodcastFx(
     cameraAutoEdit: true,
     audioGain: 1.0,
     audioMuted: false,
+    noiseReduction: 0.45,
+    voiceEnhance: true,
+    autoLevel: true,
+    removeSilence: false,
+    silenceThresholdDb: -32,
+    minSilenceSec: 0.55,
+    backgroundMusicEnabled: false,
+    backgroundMusicTrack: 'none',
+    backgroundMusicVolume: 0.22,
+    bgmDucking: 0.72,
+    sfxEnabled: false,
+    sfxVolume: 0.85,
+    sfxCues: [],
+    colorGrade: 'none',
+    sharpness: 15,
+    ccBrightness: 0,
+    ccContrast: 0,
+    ccSaturation: 0,
+    faceTrackingZoom: true,
+    autoZoomIntensity: 0.12,
     ...overrides,
   };
+}
+
+export function applyAutoPodcastStyleToShort(
+  short: PodcastShortProject,
+  styleId: PodcastAutoStyleId
+): PodcastShortProject {
+  const baseFx = createDefaultPodcastFx(short.fx);
+  const baseSubs = createDefaultPodcastSubtitles(short.subtitles);
+
+  if (styleId === 'viral-interview') {
+    return {
+      ...short,
+      autoStyleId: styleId,
+      shots: short.shots.map((s, idx) => ({
+        ...s,
+        transition: idx === 0 ? 'cut' : idx % 3 === 0 ? 'zoom-in' : 'cut',
+      })),
+      subtitles: {
+        ...baseSubs,
+        newColorGlowMix: true,
+        cinematicGlowMix: false,
+        highlightAnimation: 'karaoke-pop',
+        glowEnabled: true,
+        glowIntensity: 0.9,
+      },
+      fx: {
+        ...baseFx,
+        studioVignette: 0.38,
+        noiseReduction: 0.55,
+        voiceEnhance: true,
+        autoLevel: true,
+        faceTrackingZoom: true,
+        autoZoomIntensity: 0.15,
+        colorGrade: 'studio-hd',
+        sharpness: 28,
+        sfxEnabled: (baseFx.sfxCues?.length ?? 0) > 0 || baseFx.sfxEnabled,
+      },
+    };
+  }
+
+  if (styleId === 'dynamic-debate') {
+    return {
+      ...short,
+      autoStyleId: styleId,
+      shots: short.shots.map((s, idx) => ({
+        ...s,
+        transition: idx % 2 === 1 ? 'zoom-in' : 'cut',
+        transitionDuration: 0.18,
+      })),
+      subtitles: {
+        ...baseSubs,
+        newColorGlowMix: false,
+        cinematicGlowMix: false,
+        dynamicWordColors: true,
+        highlightAnimation: 'karaoke-pop',
+        fontFamily: 'Bebas Neue',
+        fontSize: 62,
+      },
+      fx: {
+        ...baseFx,
+        studioVignette: 0.42,
+        noiseReduction: 0.5,
+        voiceEnhance: true,
+        autoLevel: true,
+        faceTrackingZoom: true,
+        autoZoomIntensity: 0.2,
+        colorGrade: 'high-contrast',
+        sharpness: 35,
+        backgroundMusicEnabled: true,
+        backgroundMusicTrack: 'joyful-chess',
+        backgroundMusicVolume: 0.2,
+        bgmDucking: 0.82,
+        sfxEnabled: true,
+      },
+    };
+  }
+
+  if (styleId === 'cinematic-glow') {
+    return {
+      ...short,
+      autoStyleId: styleId,
+      shots: short.shots.map((s, idx) => ({
+        ...s,
+        transition: idx === 0 ? 'cut' : 'crossfade',
+        transitionDuration: 0.24,
+      })),
+      subtitles: {
+        ...baseSubs,
+        cinematicGlowMix: true,
+        newColorGlowMix: false,
+        glowEnabled: true,
+        glowIntensity: 1.05,
+        highlightAnimation: 'karaoke-glow',
+      },
+      fx: {
+        ...baseFx,
+        studioVignette: 0.55,
+        noiseReduction: 0.5,
+        voiceEnhance: true,
+        autoLevel: true,
+        faceTrackingZoom: true,
+        autoZoomIntensity: 0.12,
+        colorGrade: 'cinematic',
+        sharpness: 20,
+        backgroundMusicEnabled: true,
+        backgroundMusicTrack: 'joyful-chess',
+        backgroundMusicVolume: 0.22,
+        bgmDucking: 0.78,
+        sfxEnabled: false,
+      },
+    };
+  }
+
+  // 'clean-doc'
+  return {
+    ...short,
+    autoStyleId: styleId,
+    shots: short.shots.map((s, idx) => ({
+      ...s,
+      transition: idx === 0 ? 'cut' : 'crossfade',
+      transitionDuration: 0.22,
+    })),
+    subtitles: {
+      ...baseSubs,
+      cinematicGlowMix: false,
+      newColorGlowMix: false,
+      dynamicWordColors: false,
+      highlightAnimation: 'karaoke-color',
+      fontFamily: 'Noto Sans',
+      fontSize: 54,
+      glowEnabled: false,
+    },
+    fx: {
+      ...baseFx,
+      studioVignette: 0.22,
+      noiseReduction: 0.6,
+      voiceEnhance: true,
+      autoLevel: true,
+      faceTrackingZoom: true,
+      autoZoomIntensity: 0.08,
+      colorGrade: 'none',
+      sharpness: 18,
+      backgroundMusicEnabled: false,
+      backgroundMusicTrack: 'none',
+      sfxEnabled: false,
+    },
+  };
+}
+
+export function computeFaceTrackingZoomMultiplier(params: {
+  timeSec: number;
+  shotStart: number;
+  shotEnd: number;
+  transition?: PodcastShotSegment['transition'];
+  transitionDuration?: number;
+  faceTrackingZoom?: boolean;
+  autoZoomIntensity?: number;
+}): number {
+  const intensity = clampNum(params.autoZoomIntensity ?? 0.12, 0, 0.28);
+  const shotDur = Math.max(0.2, params.shotEnd - params.shotStart);
+  const elapsed = Math.max(0, params.timeSec - params.shotStart);
+  const tNorm = clampNum(elapsed / shotDur, 0, 1);
+
+  let zoom = 1.0;
+  if (params.transition === 'zoom-in') {
+    const trDur = Math.min(shotDur * 0.6, clampNum(params.transitionDuration ?? 0.22, 0.08, 0.7));
+    const entryP = clampNum(elapsed / trDur, 0, 1);
+    const eased = 1 - Math.pow(1 - entryP, 3);
+    zoom = 1.0 + eased * Math.max(0.06, intensity * 0.9);
+  }
+  if (params.faceTrackingZoom) {
+    // Smooth documentary push-in across speaking turn
+    zoom = Math.max(zoom, 1.0 + tNorm * intensity * 0.72);
+  }
+  return Number(clampNum(zoom, 1.0, 1.32).toFixed(4));
 }
 
 export function clampNum(v: number, min: number, max: number): number {
@@ -588,7 +834,7 @@ export function evaluatePodcastKaraokeAtTime(params: {
   if (!cfg.enabled || dialogue.length === 0) return null;
 
   const evalTime = timeSec - cfg.timingOffsetSec;
-  const activeTurn = dialogue.find((t) => evalTime >= t.start - 0.04 && evalTime <= t.end + 0.08);
+  const activeTurn = dialogue.find((t) => evalTime >= t.start && evalTime <= t.end + 0.08);
   if (!activeTurn) return null;
 
   const allWords = resolveTurnWordTimings(activeTurn);
@@ -618,7 +864,7 @@ export function evaluatePodcastKaraokeAtTime(params: {
     const p = phrases[i];
     const pStart = p[0].start;
     const nextStart = phrases[i + 1]?.[0]?.start ?? p[p.length - 1].end + 0.12;
-    if (evalTime >= pStart - 0.04 && evalTime < nextStart) {
+    if (evalTime >= pStart && evalTime < nextStart) {
       activePhrase = p;
       activePhraseIdx = i;
       break;
@@ -647,7 +893,7 @@ export function evaluatePodcastKaraokeAtTime(params: {
     const w = activePhrase[i];
     const dur = Math.max(0.05, w.end - w.start);
     const effEnd = w.start + dur / speed;
-    if (evalTime >= w.start - 0.025 && evalTime <= effEnd + 0.04) {
+    if (evalTime >= w.start && evalTime <= effEnd + 0.04) {
       activeWordFlatIdx = i;
       break;
     }
@@ -689,11 +935,11 @@ export function evaluatePodcastKaraokeAtTime(params: {
     : undefined;
 
   const dynamicCyclePalette = [
-    '#FFD700',
-    '#00E5FF',
-    '#39FF14',
-    '#FF3333',
-    '#FF8C00',
+    '#FDE047',
+    '#22D3EE',
+    '#86EFAC',
+    '#FF6B6B',
+    '#FFA94D',
   ];
   const dynamicMainPalette = [
     '#FFFFFF',
@@ -734,11 +980,7 @@ export function evaluatePodcastKaraokeAtTime(params: {
           : cgBeatCfg.line2Color
         : effMainColor;
       const highlightHex = cgBeatCfg
-        ? isAct
-          ? lineIdx === 0
-            ? cgBeatCfg.line2Color
-            : '#FFFFFF'
-          : lineBaseHex
+        ? lineBaseHex
         : isAct
         ? effActiveColor
         : isEmphasis && cfg.karaokeEnabled && isSpoken

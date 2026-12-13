@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Hash, Sparkles, Type } from 'lucide-react';
+import { Check, Copy, Gamepad2, Hash, Sparkles, Type } from 'lucide-react';
 import {
   AiRewriteOption,
   AiRewritePlatform,
@@ -7,6 +7,10 @@ import {
   ClipCandidate,
 } from '../types';
 import { formatSocialCaptionWithHashtags } from '../lib/captionPhrase';
+import {
+  formatHookLinesFromText,
+  resolveGamingHookBannerConfig,
+} from '../lib/gamingHookBanner';
 
 interface ScoreTitleCaptionGeneratorProps {
   clip: ClipCandidate;
@@ -20,6 +24,7 @@ interface ScoreTitleCaptionGeneratorProps {
       customFocus?: string;
     }
   ) => Promise<AiRewriteOption[]>;
+  onOpenHookBar?: () => void;
 }
 
 async function copyTextSafely(value: string): Promise<boolean> {
@@ -53,6 +58,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
   clip,
   onUpdateClip,
   onGenerateTitleAndCaption,
+  onOpenHookBar,
 }) => {
   const [tone, setTone] = useState<AiRewriteTone>('viral');
   const [platform, setPlatform] = useState<AiRewritePlatform>('all');
@@ -64,6 +70,25 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
   const [appliedNote, setAppliedNote] = useState<string | null>(null);
 
   const generatedOptions = optionsByClip[clip.id] || [];
+
+  const sendTextToHookBar = (
+    rawText: string,
+    extraPatch?: Partial<ClipCandidate>,
+    note?: string
+  ) => {
+    const cleaned = String(rawText || '').trim();
+    if (!cleaned) return;
+    const currentBanner = resolveGamingHookBannerConfig(clip.gamingHookBanner);
+    onUpdateClip({
+      ...(extraPatch || {}),
+      gamingHookBanner: {
+        ...currentBanner,
+        enabled: true,
+        text: formatHookLinesFromText(cleaned),
+      },
+    });
+    if (note) setAppliedNote(note);
+  };
 
   const markCopied = async (key: string, text: string) => {
     const ok = await copyTextSafely(text);
@@ -137,6 +162,19 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
               <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
                 {clip.title.length} chars
               </span>
+              {clip.title.trim() && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendTextToHookBar(clip.title, undefined, 'Clip title put into Hook Bar.')
+                  }
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                  title="Put clip title into Top Hook Bar"
+                >
+                  <Gamepad2 className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Hook Bar</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => markCopied('active-title', clip.title)}
@@ -277,7 +315,18 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
         </button>
 
         {appliedNote && (
-          <p className="text-[11px] text-emerald-700 font-medium">{appliedNote}</p>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 font-medium">
+            <span>{appliedNote}</span>
+            {onOpenHookBar && (
+              <button
+                type="button"
+                onClick={onOpenHookBar}
+                className="underline font-semibold text-zinc-900 hover:text-zinc-950 shrink-0 cursor-pointer"
+              >
+                Open Hook Bar
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -352,7 +401,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                <div className="space-y-1.5 pt-0.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -363,34 +412,54 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                       });
                       setAppliedNote(`Applied Option ${idx + 1} title & caption.`);
                     }}
-                    className="py-1.5 px-2 rounded bg-zinc-950 hover:bg-zinc-800 text-[11px] font-semibold text-white cursor-pointer"
+                    className="w-full py-1.5 px-2 rounded bg-zinc-950 hover:bg-zinc-800 text-[11px] font-semibold text-white cursor-pointer"
                   >
                     Apply Title &amp; Caption
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUpdateClip({
-                        title: opt.title,
-                        hook: opt.hook || clip.hook,
-                        socialCaption: fullCaption,
-                        onScreenTextEnabled: true,
-                        onScreenTexts: [
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateClip({
+                          title: opt.title,
+                          hook: opt.hook || clip.hook,
+                          socialCaption: fullCaption,
+                          onScreenTextEnabled: true,
+                          onScreenTexts: [
+                            {
+                              id: `ost_rw_${Date.now().toString(36)}`,
+                              text: opt.onScreenBanner,
+                              start: clip.startTime,
+                              end: Number(Math.min(clip.endTime, clip.startTime + 4.5).toFixed(2)),
+                            },
+                          ],
+                        });
+                        setAppliedNote(`Applied Option ${idx + 1} to On-Screen Text.`);
+                      }}
+                      className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded bg-white border border-zinc-200 hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer"
+                    >
+                      <Type className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>+ On-Screen</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendTextToHookBar(
+                          opt.onScreenBanner || opt.hook || opt.title,
                           {
-                            id: `ost_rw_${Date.now().toString(36)}`,
-                            text: opt.onScreenBanner,
-                            start: clip.startTime,
-                            end: Number(Math.min(clip.endTime, clip.startTime + 4.5).toFixed(2)),
+                            title: opt.title,
+                            hook: opt.hook || clip.hook,
+                            socialCaption: fullCaption,
                           },
-                        ],
-                      });
-                      setAppliedNote(`Applied Option ${idx + 1} with on-screen banner.`);
-                    }}
-                    className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded bg-white border border-zinc-200 hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer"
-                  >
-                    <Type className="w-3 h-3" aria-hidden="true" />
-                    <span>+ Banner</span>
-                  </button>
+                          `Applied Option ${idx + 1} into Hook Bar.`
+                        )
+                      }
+                      className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded bg-white border border-zinc-200 hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer"
+                    >
+                      <Gamepad2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>+ Hook Bar</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );

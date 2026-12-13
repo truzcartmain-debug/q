@@ -6,20 +6,28 @@ import {
   ImagePlus,
   Layers,
   Loader2,
+  Music,
+  Palette,
+  Play,
   Plus,
   RefreshCw,
+  Scissors,
   Search,
+  Sliders,
   Sparkles,
   Subtitles,
   Tag,
   Trash2,
   Upload,
   UserCheck,
+  Volume2,
   Wand2,
 } from 'lucide-react';
 import { CompactNumberInput } from './CompactNumberInput';
 import type {
   AiExecutionMode,
+  ColorGrade,
+  PodcastAudioSfxCue,
   PodcastBrandingPreset,
   PodcastBrollItem,
   PodcastCameraShotType,
@@ -35,20 +43,29 @@ import {
   PODCAST_SPEAKER_COLORS,
   PODCAST_SUBTITLE_FONTS,
   buildAutoCameraShots,
+  createDefaultPodcastFx,
   createDefaultSpeakerCutout,
   resolveTurnWordTimings,
 } from '../lib/podcastStudio';
+import { COLOR_GRADE_PRESETS } from '../lib/colorCorrection';
+import { SFX_BY_ID, SFX_CATALOG } from '../data/sfxLibrary';
 import { nextCinematicGlowColorSeed } from '../lib/cinematicGlow';
 import {
   buildBrandingPresetExportBundle,
   downloadPresetJsonFile,
   makePresetExportFilename,
 } from '../lib/presets';
-import { apiFetch } from '../lib/api';
+import { apiFetch, mediaUrl } from '../lib/api';
+import {
+  CollapsibleToolGroup,
+  StudioToolSearchAndBrowser,
+} from './StudioToolSystem';
+import type { StudioToolItem } from '../lib/toolCatalog';
 
 export type PodcastInspectorTab =
   | 'speakers'
   | 'camera'
+  | 'audio'
   | 'broll'
   | 'subtitles'
   | 'branding';
@@ -59,6 +76,8 @@ interface PodcastInspectorPanelsProps {
   aiMode: AiExecutionMode;
   activeTab: PodcastInspectorTab;
   onTabChange: (t: PodcastInspectorTab) => void;
+  highlightedToolAnchor?: string | null;
+  onSelectCatalogTool?: (tool: StudioToolItem) => void;
   speakers: PodcastSpeaker[];
   selectedSpeakerId: string;
   onSelectSpeaker: (id: string) => void;
@@ -66,6 +85,7 @@ interface PodcastInspectorPanelsProps {
   onDetectFaces: () => void;
   detectingFaces: boolean;
   short: PodcastShortProject;
+  currentTime?: number;
   onUpdateShort: (patch: Partial<PodcastShortProject>) => void;
   selectedShotId: string | null;
   onSelectShot: (id: string) => void;
@@ -84,6 +104,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
   aiMode,
   activeTab,
   onTabChange,
+  highlightedToolAnchor,
+  onSelectCatalogTool,
   speakers,
   selectedSpeakerId,
   onSelectSpeaker,
@@ -91,6 +113,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
   onDetectFaces,
   detectingFaces,
   short,
+  currentTime,
   onUpdateShort,
   selectedShotId,
   onSelectShot,
@@ -119,6 +142,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
   const [aiImagePrompt, setAiImagePrompt] = useState('');
   const [generatingAiBroll, setGeneratingAiBroll] = useState(false);
   const [uploadingBroll, setUploadingBroll] = useState(false);
+  const [generatingCopy, setGeneratingCopy] = useState(false);
   const [brandPresetName, setBrandPresetName] = useState('');
   const [editingWordsTurnId, setEditingWordsTurnId] = useState<string | null>(null);
 
@@ -147,8 +171,60 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
     onUpdateShort({ subtitles: { ...short.subtitles, ...patch } });
   };
 
+  const updateFx = (patch: Partial<PodcastShortProject['fx']>) => {
+    onUpdateShort({ fx: createDefaultPodcastFx({ ...short.fx, ...patch }) });
+  };
+
   const updateWm = (patch: Partial<PodcastWatermarkConfig>) => {
     onUpdateShort({ watermark: { ...short.watermark, ...patch } });
+  };
+
+  const handleGenerateHookAndCopy = async () => {
+    if (generatingCopy) return;
+    const transcriptText = short.dialogue
+      .map((d) => d.text.trim())
+      .filter(Boolean)
+      .join(' ');
+    if (!transcriptText) {
+      onNotifyError('Add or analyze spoken dialogue before generating an AI hook & title.');
+      return;
+    }
+    setGeneratingCopy(true);
+    try {
+      const res = await apiFetch(`/api/podcast/projects/${projectId}/generate-metadata`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aiMode,
+          title: short.title,
+          transcript: transcriptText,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to generate AI hook and metadata.');
+      onUpdateShort({
+        title: data.title || short.title,
+        hook: data.hook || short.hook,
+        socialCaption: data.socialCaption || short.socialCaption,
+        hashtags: Array.isArray(data.hashtags) ? data.hashtags : short.hashtags,
+      });
+    } catch (err) {
+      onNotifyError(err instanceof Error ? err.message : 'Failed to generate hook & description.');
+    } finally {
+      setGeneratingCopy(false);
+    }
+  };
+
+  const handlePreviewSfx = (sfxId: string) => {
+    const item = SFX_BY_ID[sfxId as keyof typeof SFX_BY_ID];
+    if (!item?.url) return;
+    try {
+      const a = new Audio(mediaUrl(item.url));
+      a.volume = Math.min(1, Math.max(0.1, short.fx.sfxVolume ?? 0.85));
+      a.play().catch(() => undefined);
+    } catch {
+      // ignore
+    }
   };
 
   const updateSelectedShot = (patch: Partial<PodcastShotSegment>) => {
@@ -314,18 +390,63 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
     }
   };
 
-  const tabs: Array<{ id: PodcastInspectorTab; label: string; icon: typeof UserCheck }> = [
-    { id: 'speakers', label: 'Speakers & Cutout', icon: UserCheck },
-    { id: 'camera', label: 'Camera', icon: Camera },
-    { id: 'broll', label: 'B-Roll', icon: Layers },
-    { id: 'subtitles', label: 'Subtitles', icon: Subtitles },
-    { id: 'branding', label: 'Branding', icon: Tag },
+  const tabs: Array<{
+    id: PodcastInspectorTab;
+    label: string;
+    tooltip: string;
+    icon: typeof UserCheck;
+  }> = [
+    {
+      id: 'speakers',
+      label: 'Speakers',
+      tooltip: 'Detect speakers, tune close-up anchors & background cutouts',
+      icon: UserCheck,
+    },
+    {
+      id: 'camera',
+      label: 'Camera',
+      tooltip: 'Auto camera switching, two-speaker split & dynamic push zoom',
+      icon: Camera,
+    },
+    {
+      id: 'audio',
+      label: 'Audio & FX',
+      tooltip: 'Voice polish, silence removal, ducked BGM, SFX & color grading',
+      icon: Sliders,
+    },
+    {
+      id: 'broll',
+      label: 'B-Roll',
+      tooltip: 'Search Pexels/Pixabay/Wikimedia stock media or upload B-roll',
+      icon: Layers,
+    },
+    {
+      id: 'subtitles',
+      label: 'Subtitles',
+      tooltip: 'Karaoke word highlights, neon glow & turn-by-turn sync',
+      icon: Subtitles,
+    },
+    {
+      id: 'branding',
+      label: 'Branding',
+      tooltip: 'AI title/hook copywriter, show watermark, logo & presets',
+      icon: Tag,
+    },
   ];
 
   return (
     <div className="rounded-xl border border-zinc-200 bg-white flex flex-col overflow-hidden h-full">
+      {/* Tool Search & Quick Access */}
+      <div className="p-2.5 sm:p-3 border-b border-zinc-200 bg-white">
+        <StudioToolSearchAndBrowser
+          studio="podcast"
+          activeTabId={activeTab}
+          onSelectTool={(tool) => onSelectCatalogTool?.(tool)}
+        />
+      </div>
+
       {/* Inspector Tab Bar */}
-      <div className="grid grid-cols-5 border-b border-zinc-200 bg-zinc-50">
+      <div className="grid grid-cols-3 sm:grid-cols-6 border-b border-zinc-200 bg-zinc-50">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -333,14 +454,15 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             <button
               key={t.id}
               type="button"
+              title={t.tooltip}
               onClick={() => onTabChange(t.id)}
-              className={`py-2.5 px-1.5 flex flex-col sm:flex-row items-center justify-center gap-1.5 text-[11px] font-semibold border-b-2 transition-colors cursor-pointer ${
+              className={`py-2.5 px-1.5 flex items-center justify-center gap-1.5 text-[11px] font-semibold border-b-2 transition-colors cursor-pointer ${
                 active
                   ? 'border-zinc-950 text-zinc-950 bg-white'
                   : 'border-transparent text-zinc-500 hover:text-zinc-900'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">{t.label}</span>
             </button>
           );
@@ -348,10 +470,18 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
       </div>
 
       {/* Panel Body */}
-      <div className="p-4 space-y-4 overflow-y-auto max-h-[620px]">
+      <div className="p-4 space-y-4 overflow-y-auto max-h-[680px] bg-zinc-50/35">
         {/* ================= SPEAKERS & CUTOUT ================= */}
         {activeTab === 'speakers' && (
-          <div className="space-y-4">
+          <div
+            id="tool-podcast-speakers"
+            data-tool-anchor="tool-podcast-speakers"
+            className={`space-y-4 rounded-xl transition-all duration-150 ${
+              highlightedToolAnchor === 'tool-podcast-speakers'
+                ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-semibold text-zinc-950">
@@ -477,12 +607,14 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 </div>
 
                 {/* Face & Close-up Source Framing */}
-                <div className="rounded-lg border border-zinc-200 p-3 space-y-2.5 bg-zinc-50/50">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-zinc-900">
-                      Close-Up Framing Anchor
-                    </span>
-                    {speakers.length > 1 && (
+                <CollapsibleToolGroup
+                  title="Close-Up Framing Anchor"
+                  summary={`${Math.round(selectedSpeaker.regionX * 100)}% X · ${selectedSpeaker.regionZoom.toFixed(1)}x`}
+                  subtitle="Fine-tune face center X/Y and zoom crop for speaker close-ups"
+                  icon={UserCheck}
+                  defaultOpen={true}
+                  headerRight={
+                    speakers.length > 1 ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -494,8 +626,9 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       >
                         Remove Speaker
                       </button>
-                    )}
-                  </div>
+                    ) : undefined
+                  }
+                >
                   <div className="grid grid-cols-3 gap-3">
                     <RangeControl
                       label="Anchor X"
@@ -525,20 +658,17 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       onChange={(v) => updateSelectedSpeaker({ regionZoom: v })}
                     />
                   </div>
-                </div>
+                </CollapsibleToolGroup>
 
                 {/* Neural Background Removal & Cutout Studio Controls */}
-                <div className="rounded-lg border border-zinc-200 p-3 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-semibold text-zinc-950">
-                        Cinematic Background Removal Cutout
-                      </p>
-                      <p className="text-[11px] text-zinc-500">
-                        Isolates speaker over pure black with crisp hair/shoulder edges.
-                      </p>
-                    </div>
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 cursor-pointer">
+                <CollapsibleToolGroup
+                  title="Cinematic Background Removal Cutout"
+                  summary={selectedSpeaker.cutout.backgroundRemoval ? 'Active' : 'OFF'}
+                  subtitle="Isolates speaker over pure black with crisp hair/shoulder edges."
+                  icon={Sparkles}
+                  defaultOpen={true}
+                  headerRight={
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={selectedSpeaker.cutout.backgroundRemoval}
@@ -549,7 +679,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       />
                       Active
                     </label>
-                  </div>
+                  }
+                >
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <label className="space-y-1 text-[11px] font-medium text-zinc-700">
@@ -773,7 +904,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       )}
                     </div>
                   </div>
-                </div>
+                </CollapsibleToolGroup>
               </div>
             )}
           </div>
@@ -781,90 +912,102 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
 
         {/* ================= CAMERA EDITING ================= */}
         {activeTab === 'camera' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-xs font-semibold text-zinc-950">
-                  Podcast Camera Direction
-                </h3>
-                <p className="text-[11px] text-zinc-500">
-                  Switch automatically on speaker turns or pick single, alternating, or two-person frames.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const rebuilt = buildAutoCameraShots({
-                    clipStart: short.startTime,
-                    clipEnd: short.endTime,
-                    dialogue: short.dialogue,
-                    speakers,
-                    autoEdit: true,
-                  });
-                  onUpdateShort({
-                    shots: rebuilt,
-                    fx: { ...short.fx, cameraAutoEdit: true },
-                  });
-                  if (rebuilt[0]) onSelectShot(rebuilt[0].id);
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-950 text-white text-[11px] font-semibold hover:bg-zinc-800 cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3" />
-                Auto-Edit Camera Cuts
-              </button>
-            </div>
-
-            {/* Quick Whole-Short Mode Presets */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(
-                [
-                  { id: 'single-closeup', label: 'Single Close-Up' },
-                  { id: 'two-speaker', label: 'Two-Speaker Split' },
-                  { id: 'alternating', label: 'Alternating Turns' },
-                  { id: 'full-frame', label: 'Full Frame' },
-                ] as Array<{ id: PodcastCameraShotType; label: string }>
-              ).map((preset) => (
+          <div className="space-y-3">
+            <CollapsibleToolGroup
+              title="Podcast Camera Direction"
+              summary={`${short.shots.length} shots`}
+              subtitle="Switch automatically on speaker turns or pick single, alternating, or two-person frames."
+              icon={Camera}
+              defaultOpen={true}
+              forceOpen={
+                highlightedToolAnchor === 'tool-podcast-camera' ||
+                highlightedToolAnchor === 'tool-podcast-shot-edit'
+              }
+              toolAnchorId="tool-podcast-camera"
+              isHighlighted={highlightedToolAnchor === 'tool-podcast-camera'}
+              headerRight={
                 <button
-                  key={preset.id}
                   type="button"
                   onClick={() => {
-                    if (preset.id === 'alternating') {
-                      const rebuilt = buildAutoCameraShots({
-                        clipStart: short.startTime,
-                        clipEnd: short.endTime,
-                        dialogue: short.dialogue,
-                        speakers,
-                        autoEdit: true,
-                      });
-                      onUpdateShort({ shots: rebuilt, fx: { ...short.fx, cameraAutoEdit: true } });
-                      if (rebuilt[0]) onSelectShot(rebuilt[0].id);
-                      return;
-                    }
-                    const single: PodcastShotSegment = {
-                      id: `shot_all_${Date.now().toString(36)}`,
-                      start: short.startTime,
-                      end: short.endTime,
-                      shotType: preset.id,
-                      primarySpeakerId: selectedSpeaker?.id || speakers[0]?.id || 'spk_1',
-                      secondarySpeakerId:
-                        speakers.find((s) => s.id !== selectedSpeaker?.id)?.id || speakers[1]?.id,
-                      transition: 'cut',
-                      transitionDuration: 0.16,
-                      twoPersonLayout: 'stacked',
-                    };
-                    onUpdateShort({ shots: [single], fx: { ...short.fx, cameraAutoEdit: false } });
-                    onSelectShot(single.id);
+                    const rebuilt = buildAutoCameraShots({
+                      clipStart: short.startTime,
+                      clipEnd: short.endTime,
+                      dialogue: short.dialogue,
+                      speakers,
+                      autoEdit: true,
+                    });
+                    onUpdateShort({
+                      shots: rebuilt,
+                      fx: { ...short.fx, cameraAutoEdit: true },
+                    });
+                    if (rebuilt[0]) onSelectShot(rebuilt[0].id);
                   }}
-                  className="px-2.5 py-2 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 text-center cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-950 text-white text-[11px] font-semibold hover:bg-zinc-800 cursor-pointer"
                 >
-                  {preset.label}
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  Auto-Edit Cuts
                 </button>
-              ))}
-            </div>
+              }
+            >
+              {/* Quick Whole-Short Mode Presets */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    { id: 'single-closeup', label: 'Single Close-Up' },
+                    { id: 'two-speaker', label: 'Two-Speaker Split' },
+                    { id: 'alternating', label: 'Alternating Turns' },
+                    { id: 'full-frame', label: 'Full Frame' },
+                  ] as Array<{ id: PodcastCameraShotType; label: string }>
+                ).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      if (preset.id === 'alternating') {
+                        const rebuilt = buildAutoCameraShots({
+                          clipStart: short.startTime,
+                          clipEnd: short.endTime,
+                          dialogue: short.dialogue,
+                          speakers,
+                          autoEdit: true,
+                        });
+                        onUpdateShort({ shots: rebuilt, fx: { ...short.fx, cameraAutoEdit: true } });
+                        if (rebuilt[0]) onSelectShot(rebuilt[0].id);
+                        return;
+                      }
+                      const single: PodcastShotSegment = {
+                        id: `shot_all_${Date.now().toString(36)}`,
+                        start: short.startTime,
+                        end: short.endTime,
+                        shotType: preset.id,
+                        primarySpeakerId: selectedSpeaker?.id || speakers[0]?.id || 'spk_1',
+                        secondarySpeakerId:
+                          speakers.find((s) => s.id !== selectedSpeaker?.id)?.id || speakers[1]?.id,
+                        transition: 'cut',
+                        transitionDuration: 0.16,
+                        twoPersonLayout: 'stacked',
+                      };
+                      onUpdateShort({ shots: [single], fx: { ...short.fx, cameraAutoEdit: false } });
+                      onSelectShot(single.id);
+                    }}
+                    className="px-2.5 py-2 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 text-center cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
 
-            {/* Selected Shot Inspector */}
-            {selectedShot && (
-              <div className="rounded-lg border border-zinc-200 p-3 space-y-3 bg-zinc-50/40">
+              {/* Selected Shot Inspector */}
+              {selectedShot && (
+                <div
+                  id="tool-podcast-shot-edit"
+                  data-tool-anchor="tool-podcast-shot-edit"
+                  className={`rounded-lg border p-3 space-y-3 bg-zinc-50/40 transition-all duration-150 ${
+                    highlightedToolAnchor === 'tool-podcast-shot-edit'
+                      ? 'border-zinc-950 ring-2 ring-zinc-950/20'
+                      : 'border-zinc-200'
+                  }`}
+                >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-zinc-950">
                     Selected Shot ({selectedShot.start.toFixed(1)}s – {selectedShot.end.toFixed(1)}s)
@@ -959,7 +1102,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   <label className="space-y-1 text-[11px] font-medium text-zinc-700">
                     <span>Shot Transition</span>
                     <select
-                      value={selectedShot.transition === 'zoom-in' ? 'cut' : selectedShot.transition}
+                      value={selectedShot.transition || 'cut'}
                       onChange={(e) =>
                         updateSelectedShot({
                           transition: e.target.value as PodcastShotSegment['transition'],
@@ -969,6 +1112,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     >
                       <option value="cut">Clean Hard Cut</option>
                       <option value="crossfade">Smooth Crossfade</option>
+                      <option value="zoom-in">Dynamic Zoom-In</option>
                     </select>
                   </label>
 
@@ -982,14 +1126,420 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     onChange={(v) => updateSelectedShot({ transitionDuration: v })}
                   />
                 </div>
+                </div>
+              )}
+            </CollapsibleToolGroup>
+
+            {/* Face Tracking & Auto Dynamic Zoom */}
+            <CollapsibleToolGroup
+              title="Face-Tracking Dynamic Push Zoom"
+              summary={short.fx.faceTrackingZoom ? 'Active' : 'OFF'}
+              subtitle="Gradually reframes active speaker close-ups with smooth motion in preview and FFmpeg export."
+              icon={Wand2}
+              defaultOpen={true}
+              headerRight={
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(short.fx.faceTrackingZoom)}
+                    onChange={(e) => updateFx({ faceTrackingZoom: e.target.checked })}
+                    className="accent-zinc-950 w-4 h-4 cursor-pointer"
+                  />
+                  Active
+                </label>
+              }
+            >
+              <RangeControl
+                label="Auto-Zoom Motion Depth"
+                value={short.fx.autoZoomIntensity ?? 0.12}
+                min={0}
+                max={0.28}
+                step={0.02}
+                format={(v) => `+${Math.round(v * 100)}%`}
+                onChange={(v) => updateFx({ autoZoomIntensity: v })}
+              />
+            </CollapsibleToolGroup>
+          </div>
+        )}
+
+        {/* ================= AUDIO POLISH, SILENCE, BGM, SFX & COLOR ================= */}
+        {activeTab === 'audio' && (
+          <div className="space-y-3">
+            {/* 1. Speech Cleanup & Silence Removal */}
+            <CollapsibleToolGroup
+              title="Voice Polish & Silence Removal"
+              summary={short.fx.removeSilence ? 'Silence Cut ON' : 'Broadcast Voice'}
+              subtitle="FFmpeg broadcast cleanup (afftdn, voice EQ, loudness normalization) + optional silence trim."
+              icon={Scissors}
+              defaultOpen={true}
+              forceOpen={highlightedToolAnchor === 'tool-podcast-voice-polish'}
+              toolAnchorId="tool-podcast-voice-polish"
+              isHighlighted={highlightedToolAnchor === 'tool-podcast-voice-polish'}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <RangeControl
+                  label="Noise Reduction"
+                  value={short.fx.noiseReduction ?? 0.45}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  format={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => updateFx({ noiseReduction: v })}
+                />
+                <div className="flex flex-wrap items-center gap-4 pt-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={short.fx.voiceEnhance !== false}
+                      onChange={(e) => updateFx({ voiceEnhance: e.target.checked })}
+                      className="accent-zinc-950 cursor-pointer"
+                    />
+                    Voice Presence EQ
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={short.fx.autoLevel !== false}
+                      onChange={(e) => updateFx({ autoLevel: e.target.checked })}
+                      className="accent-zinc-950 cursor-pointer"
+                    />
+                    Auto Audio Leveling
+                  </label>
+                </div>
               </div>
-            )}
+
+              <div className="pt-2 border-t border-zinc-100 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(short.fx.removeSilence)}
+                      onChange={(e) => updateFx({ removeSilence: e.target.checked })}
+                      className="accent-zinc-950 w-4 h-4 cursor-pointer"
+                    />
+                    Remove Long Pauses on Export
+                  </label>
+                  <span className="text-[10px] text-zinc-500">
+                    Re-times captions, cuts &amp; SFX cleanly
+                  </span>
+                </div>
+                {short.fx.removeSilence && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <RangeControl
+                      label="Silence Threshold (dB)"
+                      value={short.fx.silenceThresholdDb ?? -32}
+                      min={-44}
+                      max={-18}
+                      step={1}
+                      format={(v) => `${v}`}
+                      onChange={(v) => updateFx({ silenceThresholdDb: v })}
+                    />
+                    <RangeControl
+                      label="Min Silence Span"
+                      value={short.fx.minSilenceSec ?? 0.55}
+                      min={0.35}
+                      max={1.5}
+                      step={0.05}
+                      format={(v) => `${v.toFixed(2)}s`}
+                      onChange={(v) => updateFx({ minSilenceSec: v })}
+                    />
+                  </div>
+                )}
+              </div>
+            </CollapsibleToolGroup>
+
+            {/* 2. Background Music & Auto Ducking */}
+            <CollapsibleToolGroup
+              title="Background Music & Auto Ducking"
+              summary={short.fx.backgroundMusicEnabled ? 'ON' : 'OFF'}
+              subtitle="Looping background score with automatic sidechain voice ducking"
+              icon={Music}
+              defaultOpen={Boolean(short.fx.backgroundMusicEnabled)}
+              forceOpen={highlightedToolAnchor === 'tool-podcast-bgm'}
+              toolAnchorId="tool-podcast-bgm"
+              isHighlighted={highlightedToolAnchor === 'tool-podcast-bgm'}
+              headerRight={
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(short.fx.backgroundMusicEnabled)}
+                    onChange={(e) =>
+                      updateFx({
+                        backgroundMusicEnabled: e.target.checked,
+                        backgroundMusicTrack: e.target.checked
+                          ? short.fx.backgroundMusicTrack && short.fx.backgroundMusicTrack !== 'none'
+                            ? short.fx.backgroundMusicTrack
+                            : 'joyful-chess'
+                          : 'none',
+                      })
+                    }
+                    className="accent-zinc-950 w-4 h-4 cursor-pointer"
+                  />
+                  Enable BGM
+                </label>
+              }
+            >
+              {short.fx.backgroundMusicEnabled ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="space-y-1 text-[11px] font-medium text-zinc-700">
+                    <span>Music Track</span>
+                    <select
+                      value={short.fx.backgroundMusicTrack || 'joyful-chess'}
+                      onChange={(e) =>
+                        updateFx({
+                          backgroundMusicTrack: e.target.value as 'none' | 'joyful-chess',
+                          backgroundMusicEnabled: e.target.value !== 'none',
+                        })
+                      }
+                      className="w-full px-2 py-1.5 rounded-md border border-zinc-200 text-xs bg-white"
+                    >
+                      <option value="joyful-chess">Chess (Super Slowed)</option>
+                      <option value="none">None</option>
+                    </select>
+                  </label>
+                  <RangeControl
+                    label="BGM Level"
+                    value={short.fx.backgroundMusicVolume ?? 0.22}
+                    min={0.04}
+                    max={0.65}
+                    step={0.02}
+                    format={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(v) => updateFx({ backgroundMusicVolume: v })}
+                  />
+                  <RangeControl
+                    label="Voice Auto-Duck"
+                    value={short.fx.bgmDucking ?? 0.72}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    format={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(v) => updateFx({ bgmDucking: v })}
+                  />
+                </div>
+              ) : (
+                <p className="text-[11px] text-zinc-500">
+                  Toggle Enable BGM above to mix background music with automatic speaker ducking.
+                </p>
+              )}
+            </CollapsibleToolGroup>
+
+            {/* 3. Sound Effects (SFX Cues) */}
+            <CollapsibleToolGroup
+              title={`Podcast Sound Effects (${short.fx.sfxCues?.length ?? 0})`}
+              summary={short.fx.sfxEnabled ? 'Active' : 'OFF'}
+              subtitle="Add, audition, and timestamp subtle transition and punchline SFX cues"
+              icon={Volume2}
+              defaultOpen={true}
+              forceOpen={highlightedToolAnchor === 'tool-podcast-sfx'}
+              toolAnchorId="tool-podcast-sfx"
+              isHighlighted={highlightedToolAnchor === 'tool-podcast-sfx'}
+              headerRight={
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(short.fx.sfxEnabled)}
+                      onChange={(e) => updateFx({ sfxEnabled: e.target.checked })}
+                      className="accent-zinc-950 cursor-pointer"
+                    />
+                    Active
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const def = SFX_CATALOG[0];
+                      const cues = short.fx.sfxCues || [];
+                      const atSec =
+                        typeof currentTime === 'number' &&
+                        currentTime >= short.startTime &&
+                        currentTime <= short.endTime
+                          ? currentTime
+                          : Math.min(short.endTime - 0.5, short.startTime + 1.5);
+                      const nextCue: PodcastAudioSfxCue = {
+                        id: `psfx_${Date.now().toString(36)}`,
+                        sfxId: def.id,
+                        name: def.label,
+                        start: Number(atSec.toFixed(2)),
+                        volume: 0.85,
+                        reason: 'Manual emphasis cue',
+                      };
+                      updateFx({ sfxEnabled: true, sfxCues: [...cues, nextCue] });
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-zinc-950 text-white text-[11px] font-semibold hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" aria-hidden="true" />
+                    Add Cue
+                  </button>
+                </div>
+              }
+            >
+              {short.fx.sfxEnabled && (
+                <RangeControl
+                  label="SFX Master Gain"
+                  value={short.fx.sfxVolume ?? 0.85}
+                  min={0.1}
+                  max={1.4}
+                  step={0.05}
+                  format={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => updateFx({ sfxVolume: v })}
+                />
+              )}
+
+              {(short.fx.sfxCues || []).length > 0 && (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                  {(short.fx.sfxCues || []).map((cue) => (
+                    <div
+                      key={cue.id}
+                      className="flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px]"
+                    >
+                      <select
+                        value={cue.sfxId}
+                        onChange={(e) => {
+                          const picked = SFX_BY_ID[e.target.value as keyof typeof SFX_BY_ID];
+                          updateFx({
+                            sfxCues: (short.fx.sfxCues || []).map((x) =>
+                              x.id === cue.id
+                                ? { ...x, sfxId: e.target.value, name: picked?.label || e.target.value }
+                                : x
+                            ),
+                          });
+                        }}
+                        className="flex-1 min-w-0 px-1.5 py-1 rounded border border-zinc-200 bg-white font-medium"
+                      >
+                        {SFX_CATALOG.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        step={0.1}
+                        value={cue.start}
+                        onChange={(e) => {
+                          const val = Math.max(
+                            short.startTime,
+                            Math.min(short.endTime, Number(e.target.value) || short.startTime)
+                          );
+                          updateFx({
+                            sfxCues: (short.fx.sfxCues || []).map((x) =>
+                              x.id === cue.id ? { ...x, start: Number(val.toFixed(2)) } : x
+                            ),
+                          });
+                        }}
+                        className="w-16 px-1.5 py-1 rounded border border-zinc-200 bg-white font-mono text-[11px]"
+                        title="Cue timestamp (seconds)"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handlePreviewSfx(cue.sfxId)}
+                        className="p-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+                        title="Preview SFX sound"
+                      >
+                        <Play className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateFx({
+                            sfxCues: (short.fx.sfxCues || []).filter((x) => x.id !== cue.id),
+                          })
+                        }
+                        className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer"
+                        title="Remove SFX cue"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CollapsibleToolGroup>
+
+            {/* 4. Color Correction & Sharpness */}
+            <CollapsibleToolGroup
+              title="Color Grading & Clarity"
+              summary={short.fx.colorGrade || 'none'}
+              subtitle="Shared color engine across Normal Studio & Podcast Studio."
+              icon={Palette}
+              defaultOpen={true}
+              forceOpen={highlightedToolAnchor === 'tool-podcast-color'}
+              toolAnchorId="tool-podcast-color"
+              isHighlighted={highlightedToolAnchor === 'tool-podcast-color'}
+            >
+              <div className="flex flex-wrap gap-1.5">
+                {COLOR_GRADE_PRESETS.map((preset) => {
+                  const active = (short.fx.colorGrade || 'none') === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => updateFx({ colorGrade: preset.id as ColorGrade })}
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                        active
+                          ? 'border-zinc-950 bg-zinc-950 text-white'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-800 hover:bg-zinc-100'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <RangeControl
+                  label="Sharpness"
+                  value={short.fx.sharpness ?? 15}
+                  min={0}
+                  max={100}
+                  step={5}
+                  format={(v) => `${Math.round(v)}`}
+                  onChange={(v) => updateFx({ sharpness: v })}
+                />
+                <RangeControl
+                  label="Brightness"
+                  value={short.fx.ccBrightness ?? 0}
+                  min={-40}
+                  max={40}
+                  step={2}
+                  format={(v) => `${Math.round(v)}`}
+                  onChange={(v) => updateFx({ ccBrightness: v })}
+                />
+                <RangeControl
+                  label="Contrast"
+                  value={short.fx.ccContrast ?? 0}
+                  min={-40}
+                  max={40}
+                  step={2}
+                  format={(v) => `${Math.round(v)}`}
+                  onChange={(v) => updateFx({ ccContrast: v })}
+                />
+                <RangeControl
+                  label="Saturation"
+                  value={short.fx.ccSaturation ?? 0}
+                  min={-60}
+                  max={60}
+                  step={2}
+                  format={(v) => `${Math.round(v)}`}
+                  onChange={(v) => updateFx({ ccSaturation: v })}
+                />
+              </div>
+            </CollapsibleToolGroup>
           </div>
         )}
 
         {/* ================= B-ROLL INSERTION ================= */}
         {activeTab === 'broll' && (
-          <div className="space-y-4">
+          <div
+            id="tool-podcast-broll"
+            data-tool-anchor="tool-podcast-broll"
+            className={`space-y-4 rounded-xl transition-all duration-150 ${
+              highlightedToolAnchor === 'tool-podcast-broll'
+                ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-semibold text-zinc-950">
@@ -1249,7 +1799,15 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
 
         {/* ================= SUBTITLES & WORD-LEVEL KARAOKE ================= */}
         {activeTab === 'subtitles' && (
-          <div className="space-y-4">
+          <div
+            id="tool-podcast-subtitles"
+            data-tool-anchor="tool-podcast-subtitles"
+            className={`space-y-4 rounded-xl transition-all duration-150 ${
+              highlightedToolAnchor === 'tool-podcast-subtitles'
+                ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-semibold text-zinc-950">
@@ -1282,6 +1840,9 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                         newColorGlowMix: true,
                         cinematicGlowMix: false,
                         dynamicWordColors: true,
+                        strokeEnabled: false,
+                        glowEnabled: true,
+                        shadowEnabled: true,
                         colorSeed: nextCinematicGlowColorSeed(short.subtitles.colorSeed),
                       })
                     }
@@ -1292,11 +1853,11 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     }`}
                   >
                     <span className="inline-flex items-center -space-x-1 shrink-0">
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFD700]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#00E5FF]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#39FF14]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF3333]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF8C00]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
                     </span>
                     <span>New 5-Color Glow Subtitles</span>
                   </button>
@@ -1324,6 +1885,9 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       newColorGlowMix: false,
                       cinematicGlowMix: true,
                       dynamicWordColors: true,
+                      strokeEnabled: false,
+                      glowEnabled: true,
+                      shadowEnabled: true,
                       colorSeed: nextCinematicGlowColorSeed(short.subtitles.colorSeed),
                     })
                   }
@@ -1404,7 +1968,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       className="w-2.5 h-2.5 rounded-full border border-black/20"
                       style={{
                         background:
-                          'linear-gradient(135deg, #FFD700 0%, #00E5FF 35%, #39FF14 68%, #FF3333 100%)',
+                          'linear-gradient(135deg, #FDE047 0%, #22D3EE 35%, #86EFAC 68%, #FF6B6B 100%)',
                       }}
                     />
                     Mix Cycle
@@ -1588,11 +2152,12 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             </div>
 
             {/* Dialogue Turn & Word-Level Transcript Editor */}
-            <div className="pt-2 border-t border-zinc-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-zinc-950">
-                  Dialogue &amp; Word Sync Editor ({short.dialogue.length})
-                </span>
+            <CollapsibleToolGroup
+              title={`Dialogue & Word Sync Editor (${short.dialogue.length})`}
+              subtitle="Edit speaker assignments, turn timestamps, emphasis words, and per-word splits"
+              icon={Subtitles}
+              defaultOpen={true}
+              headerRight={
                 <button
                   type="button"
                   onClick={() => {
@@ -1613,10 +2178,11 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   }}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[11px] font-semibold cursor-pointer"
                 >
-                  <Plus className="w-3 h-3" />
+                  <Plus className="w-3 h-3" aria-hidden="true" />
                   Add Line
                 </button>
-              </div>
+              }
+            >
 
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {short.dialogue.map((turn) => {
@@ -1802,32 +2368,111 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </CollapsibleToolGroup>
           </div>
         )}
 
-        {/* ================= PODCAST BRANDING & WATERMARK ================= */}
+        {/* ================= PODCAST BRANDING, AI HOOK & WATERMARK ================= */}
         {activeTab === 'branding' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xs font-semibold text-zinc-950">
-                  Podcast Watermark &amp; Branding
-                </h3>
-                <p className="text-[11px] text-zinc-500">
-                  Overlayed non-destructively at export; never baked into original source footage.
-                </p>
+          <div className="space-y-3">
+            {/* AI Hook, Title & Social Description Card */}
+            <CollapsibleToolGroup
+              title="AI Title, Hook & Social Copy"
+              subtitle="Generate a scroll-stopping hook, headline, and description from this short's dialogue."
+              icon={Sparkles}
+              defaultOpen={true}
+              forceOpen={highlightedToolAnchor === 'tool-podcast-ai-copy'}
+              toolAnchorId="tool-podcast-ai-copy"
+              isHighlighted={highlightedToolAnchor === 'tool-podcast-ai-copy'}
+              headerRight={
+                <button
+                  type="button"
+                  disabled={generatingCopy}
+                  onClick={handleGenerateHookAndCopy}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {generatingCopy ? (
+                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="w-3 h-3" aria-hidden="true" />
+                  )}
+                  {generatingCopy ? 'Writing...' : 'Generate Copy'}
+                </button>
+              }
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="space-y-1 text-[11px] font-medium text-zinc-700">
+                  <span>Short Title</span>
+                  <input
+                    type="text"
+                    value={short.title}
+                    onChange={(e) => onUpdateShort({ title: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-xs text-zinc-950"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] font-medium text-zinc-700">
+                  <span>Opening Hook</span>
+                  <input
+                    type="text"
+                    value={short.hook || ''}
+                    onChange={(e) => onUpdateShort({ hook: e.target.value })}
+                    placeholder="Contrarian or curiosity hook line..."
+                    className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-xs text-zinc-950"
+                  />
+                </label>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-950 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={short.watermark.enabled}
-                  onChange={(e) => updateWm({ enabled: e.target.checked })}
-                  className="accent-zinc-950 w-4 h-4 cursor-pointer"
+
+              <label className="block space-y-1 text-[11px] font-medium text-zinc-700">
+                <span>Social Description</span>
+                <textarea
+                  rows={2}
+                  value={short.socialCaption || ''}
+                  onChange={(e) => onUpdateShort({ socialCaption: e.target.value })}
+                  placeholder="Short-form post caption for Reels, Shorts & TikTok..."
+                  className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-xs text-zinc-950 resize-none"
                 />
-                Show Watermark
               </label>
-            </div>
+
+              <label className="block space-y-1 text-[11px] font-medium text-zinc-700">
+                <span>Hashtags (comma separated)</span>
+                <input
+                  type="text"
+                  value={(short.hashtags || []).join(', ')}
+                  onChange={(e) =>
+                    onUpdateShort({
+                      hashtags: e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="#podcast, #clips, #mindset"
+                  className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-xs text-zinc-950"
+                />
+              </label>
+            </CollapsibleToolGroup>
+
+            <CollapsibleToolGroup
+              title="Podcast Watermark, Logo & Branding Presets"
+              summary={short.watermark.enabled ? 'ON' : 'OFF'}
+              subtitle="Overlayed non-destructively at export; never baked into original source footage."
+              icon={Tag}
+              defaultOpen={true}
+              forceOpen={highlightedToolAnchor === 'tool-podcast-watermark'}
+              toolAnchorId="tool-podcast-watermark"
+              isHighlighted={highlightedToolAnchor === 'tool-podcast-watermark'}
+              headerRight={
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={short.watermark.enabled}
+                    onChange={(e) => updateWm({ enabled: e.target.checked })}
+                    className="accent-zinc-950 w-4 h-4 cursor-pointer"
+                  />
+                  Show Watermark
+                </label>
+              }
+            >
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <label className="space-y-1 text-[11px] font-medium text-zinc-700">
@@ -2073,6 +2718,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 </div>
               )}
             </div>
+            </CollapsibleToolGroup>
           </div>
         )}
       </div>

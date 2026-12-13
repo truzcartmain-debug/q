@@ -1,7 +1,8 @@
-import { apiUrl, getAuthHeaders } from './api';
+import { getAuthHeaders, mediaUrl } from './api';
 
 const DOWNLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY = 3;
+export const DIRECT_DOWNLOAD_MAX_BYTES = 24 * 1024 * 1024;
 
 function assertNotHtmlResponse(res: Response): void {
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -23,20 +24,55 @@ async function readErrorMessage(res: Response): Promise<string> {
   return msg;
 }
 
+async function fetchChunkWithRetry(
+  targetUrl: string,
+  headers: Record<string, string>,
+  maxAttempts = 3
+): Promise<Response> {
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(targetUrl, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        headers,
+      });
+      if (res.status >= 500 && res.status < 600 && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600 * attempt));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600 * attempt));
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Network error while downloading MP4.');
+}
+
+export function triggerAnchorDownload(href: string, filename: string): void {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = filename;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
 export async function fetchBinaryInChunks(
   url: string,
   fallbackMime = 'video/mp4',
   onProgress?: (percent: number) => void
 ): Promise<Blob> {
-  const targetUrl = apiUrl(url);
-  const firstRes = await fetch(targetUrl, {
-    method: 'GET',
-    credentials: 'include',
-    cache: 'no-store',
-    headers: {
-      ...getAuthHeaders(),
-      Range: `bytes=0-${DOWNLOAD_CHUNK_BYTES - 1}`,
-    },
+  const targetUrl = mediaUrl(url);
+  const firstRes = await fetchChunkWithRetry(targetUrl, {
+    ...getAuthHeaders(),
+    Range: `bytes=0-${DOWNLOAD_CHUNK_BYTES - 1}`,
   });
 
   if (!firstRes.ok && firstRes.status !== 206) {
@@ -99,14 +135,9 @@ export async function fetchBinaryInChunks(
   const worker = async () => {
     while (nextTask < ranges.length) {
       const task = ranges[nextTask++];
-      const res = await fetch(targetUrl, {
-        method: 'GET',
-        credentials: 'include',
-        cache: 'no-store',
-        headers: {
-          ...getAuthHeaders(),
-          Range: `bytes=${task.start}-${task.end}`,
-        },
+      const res = await fetchChunkWithRetry(targetUrl, {
+        ...getAuthHeaders(),
+        Range: `bytes=${task.start}-${task.end}`,
       });
       if (!res.ok && res.status !== 206) {
         throw new Error(await readErrorMessage(res));
@@ -131,23 +162,24 @@ export async function fetchBinaryInChunks(
   return blob;
 }
 
-export async function downloadExportFile(url: string, filename: string): Promise<void> {
-  // Prefer clean preview URL without ?download=1 when fetching byte ranges cleanly
+export async function createExportBlobUrl(
+  url: string,
+  onProgress?: (percent: number) => void
+): Promise<string> {
   const cleanUrl = url.replace(/([?&])download=1(&?)/, (_m, sep, trailing) =>
     sep === '?' && trailing ? '?' : trailing ? sep : ''
   );
-  const typedBlob = await fetchBinaryInChunks(cleanUrl, 'video/mp4');
+  const typedBlob = await fetchBinaryInChunks(cleanUrl, 'video/mp4', onProgress);
+  return URL.createObjectURL(typedBlob);
+}
 
-  const blobUrl = URL.createObjectURL(typedBlob);
-  try {
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = filename;
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  } finally {
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-  }
+export async function downloadExportFile(
+  url: string,
+  filename: string,
+  onProgress?: (percent: number) => void
+): Promise<string> {
+  const blobUrl = await createExportBlobUrl(url, onProgress);
+  triggerAnchorDownload(blobUrl, filename);
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5 * 60 * 1000);
+  return blobUrl;
 }

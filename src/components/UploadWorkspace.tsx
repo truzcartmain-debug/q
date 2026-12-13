@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Film,
   FolderOpen,
@@ -18,6 +18,10 @@ import {
   ShieldCheck,
   Gamepad2,
   Download,
+  Activity,
+  Search,
+  X,
+  Layers,
 } from 'lucide-react';
 import {
   AiExecutionMode,
@@ -47,6 +51,7 @@ import {
   type CachedLocalVideoMeta,
   isProjectCachedInVault,
 } from '../lib/videoReuse';
+import { CollapsibleToolGroup } from './StudioToolSystem';
 
 interface UploadWorkspaceProps {
   projects: VideoProject[];
@@ -96,6 +101,7 @@ interface UploadWorkspaceProps {
   onProbeModels?: () => void;
   probingModels?: boolean;
   aiProviderStatus?: AiProviderStatus;
+  onOpenAiUsageDashboard?: () => void;
 }
 
 export function UploadWorkspace({
@@ -136,6 +142,7 @@ export function UploadWorkspace({
   onProbeModels,
   probingModels = false,
   aiProviderStatus,
+  onOpenAiUsageDashboard,
 }: UploadWorkspaceProps) {
   const [isDragging, setIsDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -144,6 +151,19 @@ export function UploadWorkspace({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [libraryQuery, setLibraryQuery] = useState('');
+  const [libraryModeFilter, setLibraryModeFilter] = useState<'all' | VideoMode>('all');
+
+  const filteredProjects = useMemo(() => {
+    const q = libraryQuery.trim().toLowerCase();
+    return projects.filter((proj) => {
+      if (libraryModeFilter !== 'all' && (proj.videoMode || 'standard') !== libraryModeFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return proj.originalName.toLowerCase().includes(q);
+    });
+  }, [projects, libraryQuery, libraryModeFilter]);
 
   const handlePresetFileUpload = async (file: File) => {
     if (!onImportPresets) return;
@@ -277,8 +297,8 @@ export function UploadWorkspace({
       )}
 
       {/* Hero Split: Dropzone + Clean Clipping Preferences */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch">
-        <div className="lg:col-span-7 flex flex-col justify-between space-y-5 sm:space-y-6">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
+        <div className="lg:col-span-7 flex flex-col space-y-5 sm:space-y-6">
           <div className="space-y-2.5 sm:space-y-3">
             <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-zinc-950 leading-[1.12] [text-wrap:balance] max-w-xl">
               Turn long videos into ready-to-post viral clips.
@@ -734,10 +754,10 @@ export function UploadWorkspace({
           </div>
         </div>
 
-        {/* Right Column: Clean Hairline Clipping Preferences */}
-        <div className="lg:col-span-5 rounded-xl border border-zinc-200 bg-white p-5 sm:p-6 flex flex-col justify-between space-y-5">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-zinc-200 pb-3.5">
+        {/* Right Column: Clean Hairline Clipping Preferences organized into Collapsible Tool Groups */}
+        <div className="lg:col-span-5 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-zinc-900" aria-hidden="true" />
                 <h2 className="text-sm font-semibold text-zinc-950">Clipping Preferences</h2>
@@ -745,277 +765,301 @@ export function UploadWorkspace({
               <span className="text-xs text-zinc-500">Applied on upload</span>
             </div>
 
-            {/* Target Clip Length */}
-            <div className="space-y-2">
-              <label className="block text-xs font-medium text-zinc-700">
-                Target Clip Length
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {durationOptions.map((opt) => {
-                  const active = settings.targetDuration === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        if (opt.id === '7-17s') {
-                          onSettingsChange({
-                            ...settings,
-                            targetDuration: '7-17s',
-                            minDuration: 7,
-                            maxDuration: 17,
-                          });
-                        } else if (
-                          settings.targetDuration === '7-17s' &&
-                          settings.minDuration === 7 &&
-                          settings.maxDuration === 17
-                        ) {
-                          onSettingsChange({
-                            ...settings,
-                            targetDuration: opt.id,
-                            minDuration: 0,
-                            maxDuration: 0,
-                          });
-                        } else {
-                          onSettingsChange({ ...settings, targetDuration: opt.id });
-                        }
-                      }}
-                      className={`px-3 py-2 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer whitespace-nowrap border ${
-                        active
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 hover:text-zinc-950'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+            <CollapsibleToolGroup
+              title="Clip Timing & Format"
+              summary={`${settings.aspectRatio} · ${settings.minClips}–${settings.maxClips} clips`}
+              subtitle="Length bounds, aspect ratio, clip count, and focus keywords"
+              tooltip="Configure target duration, min/max clip length, default aspect ratio, and focus keywords"
+              icon={Clock}
+              defaultOpen={true}
+            >
+              {/* Target Clip Length */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-zinc-700">
+                  Target Clip Length
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {durationOptions.map((opt) => {
+                    const active = settings.targetDuration === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          if (opt.id === '7-17s') {
+                            onSettingsChange({
+                              ...settings,
+                              targetDuration: '7-17s',
+                              minDuration: 7,
+                              maxDuration: 17,
+                            });
+                          } else if (
+                            settings.targetDuration === '7-17s' &&
+                            settings.minDuration === 7 &&
+                            settings.maxDuration === 17
+                          ) {
+                            onSettingsChange({
+                              ...settings,
+                              targetDuration: opt.id,
+                              minDuration: 0,
+                              maxDuration: 0,
+                            });
+                          } else {
+                            onSettingsChange({ ...settings, targetDuration: opt.id });
+                          }
+                        }}
+                        className={`px-3 py-2 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer whitespace-nowrap border ${
+                          active
+                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 hover:text-zinc-950'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
 
-            {/* Minimum Clip Length */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <label className="font-medium text-zinc-700">Minimum Clip Length</label>
-                <span className="font-mono text-zinc-950 font-semibold tabular-nums">
-                  {settings.minDuration === 0 ? 'Auto' : `${settings.minDuration}s min`}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
-                {[
-                  { value: 0, label: 'Auto' },
-                  { value: 5, label: '5s' },
-                  { value: 7, label: '7s' },
-                  { value: 10, label: '10s' },
-                  { value: 15, label: '15s' },
-                  { value: 20, label: '20s' },
-                  { value: 30, label: '30s' },
-                ].map((opt) => {
-                  const active = settings.minDuration === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => {
-                        const curMax = settings.maxDuration || 0;
-                        const nextMax = curMax > 0 && opt.value > curMax ? opt.value : curMax;
-                        onSettingsChange({
-                          ...settings,
-                          minDuration: opt.value,
-                          maxDuration: nextMax,
-                        });
-                      }}
-                      className={`px-2 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-lg text-xs font-mono text-center transition-colors cursor-pointer whitespace-nowrap tabular-nums border ${
-                        active
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Maximum Clip Length */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <label className="font-medium text-zinc-700">Maximum Clip Length</label>
-                <span className="font-mono text-zinc-950 font-semibold tabular-nums">
-                  {(settings.maxDuration || 0) === 0 ? 'Auto' : `${settings.maxDuration}s max`}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
-                {[
-                  { value: 0, label: 'Auto' },
-                  { value: 17, label: '17s' },
-                  { value: 25, label: '25s' },
-                  { value: 30, label: '30s' },
-                  { value: 45, label: '45s' },
-                  { value: 60, label: '60s' },
-                  { value: 90, label: '90s' },
-                ].map((opt) => {
-                  const active = (settings.maxDuration || 0) === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => {
-                        const nextMin =
-                          opt.value > 0 && settings.minDuration > opt.value
-                            ? opt.value
-                            : settings.minDuration;
-                        onSettingsChange({
-                          ...settings,
-                          minDuration: nextMin,
-                          maxDuration: opt.value,
-                        });
-                      }}
-                      className={`px-2 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-lg text-xs font-mono text-center transition-colors cursor-pointer whitespace-nowrap tabular-nums border ${
-                        active
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Default Aspect Ratio */}
-            <div className="space-y-2">
-              <label className="block text-xs font-medium text-zinc-700">
-                Default Aspect Ratio
-              </label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {aspectOptions.map((opt) => {
-                  const active = settings.aspectRatio === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => onSettingsChange({ ...settings, aspectRatio: opt.id })}
-                      className={`px-2 sm:px-3 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-[11px] sm:text-xs font-medium text-center transition-colors cursor-pointer whitespace-nowrap truncate border ${
-                        active
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Min / Max Viral Clips */}
-            <div className="grid grid-cols-2 gap-4 pt-1">
-              <div className="space-y-1.5">
+              {/* Minimum Clip Length */}
+              <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <label htmlFor="min-clips-range" className="font-medium text-zinc-700">
-                    Min Clips
-                  </label>
-                  <CompactNumberInput
-                    ariaLabel="Minimum clips count"
-                    value={settings.minClips}
+                  <label className="font-medium text-zinc-700">Minimum Clip Length</label>
+                  <span className="font-mono text-zinc-950 font-semibold tabular-nums">
+                    {settings.minDuration === 0 ? 'Auto' : `${settings.minDuration}s min`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                  {[
+                    { value: 0, label: 'Auto' },
+                    { value: 5, label: '5s' },
+                    { value: 7, label: '7s' },
+                    { value: 10, label: '10s' },
+                    { value: 15, label: '15s' },
+                    { value: 20, label: '20s' },
+                    { value: 30, label: '30s' },
+                  ].map((opt) => {
+                    const active = settings.minDuration === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          const curMax = settings.maxDuration || 0;
+                          const nextMax = curMax > 0 && opt.value > curMax ? opt.value : curMax;
+                          onSettingsChange({
+                            ...settings,
+                            minDuration: opt.value,
+                            maxDuration: nextMax,
+                          });
+                        }}
+                        className={`px-2 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-lg text-xs font-mono text-center transition-colors cursor-pointer whitespace-nowrap tabular-nums border ${
+                          active
+                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Maximum Clip Length */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <label className="font-medium text-zinc-700">Maximum Clip Length</label>
+                  <span className="font-mono text-zinc-950 font-semibold tabular-nums">
+                    {(settings.maxDuration || 0) === 0 ? 'Auto' : `${settings.maxDuration}s max`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                  {[
+                    { value: 0, label: 'Auto' },
+                    { value: 17, label: '17s' },
+                    { value: 25, label: '25s' },
+                    { value: 30, label: '30s' },
+                    { value: 45, label: '45s' },
+                    { value: 60, label: '60s' },
+                    { value: 90, label: '90s' },
+                  ].map((opt) => {
+                    const active = (settings.maxDuration || 0) === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          const nextMin =
+                            opt.value > 0 && settings.minDuration > opt.value
+                              ? opt.value
+                              : settings.minDuration;
+                          onSettingsChange({
+                            ...settings,
+                            minDuration: nextMin,
+                            maxDuration: opt.value,
+                          });
+                        }}
+                        className={`px-2 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-lg text-xs font-mono text-center transition-colors cursor-pointer whitespace-nowrap tabular-nums border ${
+                          active
+                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Default Aspect Ratio */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-zinc-700">
+                  Default Aspect Ratio
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {aspectOptions.map((opt) => {
+                    const active = settings.aspectRatio === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onSettingsChange({ ...settings, aspectRatio: opt.id })}
+                        className={`px-2 sm:px-3 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-[11px] sm:text-xs font-medium text-center transition-colors cursor-pointer whitespace-nowrap truncate border ${
+                          active
+                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
+                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Min / Max Viral Clips */}
+              <div className="grid grid-cols-2 gap-4 pt-1">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="min-clips-range" className="font-medium text-zinc-700">
+                      Min Clips
+                    </label>
+                    <CompactNumberInput
+                      ariaLabel="Minimum clips count"
+                      value={settings.minClips}
+                      min={1}
+                      max={8}
+                      step={1}
+                      decimals={0}
+                      onChange={(v) => {
+                        const nextMin = Math.round(v);
+                        onSettingsChange({
+                          ...settings,
+                          minClips: nextMin,
+                          maxClips: Math.max(settings.maxClips, nextMin),
+                        });
+                      }}
+                    />
+                  </div>
+                  <input
+                    id="min-clips-range"
+                    type="range"
                     min={1}
                     max={8}
                     step={1}
-                    decimals={0}
-                    onChange={(v) => {
-                      const nextMin = Math.round(v);
+                    value={settings.minClips}
+                    onChange={(e) => {
+                      const nextMin = Number(e.target.value);
                       onSettingsChange({
                         ...settings,
                         minClips: nextMin,
                         maxClips: Math.max(settings.maxClips, nextMin),
                       });
                     }}
+                    className="w-full accent-zinc-950 cursor-pointer"
                   />
                 </div>
-                <input
-                  id="min-clips-range"
-                  type="range"
-                  min={1}
-                  max={8}
-                  step={1}
-                  value={settings.minClips}
-                  onChange={(e) => {
-                    const nextMin = Number(e.target.value);
-                    onSettingsChange({
-                      ...settings,
-                      minClips: nextMin,
-                      maxClips: Math.max(settings.maxClips, nextMin),
-                    });
-                  }}
-                  className="w-full accent-zinc-950 cursor-pointer"
-                />
-              </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <label htmlFor="max-clips-range" className="font-medium text-zinc-700">
-                    Max Clips
-                  </label>
-                  <CompactNumberInput
-                    ariaLabel="Maximum clips count"
-                    value={settings.maxClips}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="max-clips-range" className="font-medium text-zinc-700">
+                      Max Clips
+                    </label>
+                    <CompactNumberInput
+                      ariaLabel="Maximum clips count"
+                      value={settings.maxClips}
+                      min={1}
+                      max={10}
+                      step={1}
+                      decimals={0}
+                      onChange={(v) => {
+                        const nextMax = Math.round(v);
+                        onSettingsChange({
+                          ...settings,
+                          maxClips: nextMax,
+                          minClips: Math.min(settings.minClips, nextMax),
+                        });
+                      }}
+                    />
+                  </div>
+                  <input
+                    id="max-clips-range"
+                    type="range"
                     min={1}
                     max={10}
                     step={1}
-                    decimals={0}
-                    onChange={(v) => {
-                      const nextMax = Math.round(v);
+                    value={settings.maxClips}
+                    onChange={(e) => {
+                      const nextMax = Number(e.target.value);
                       onSettingsChange({
                         ...settings,
                         maxClips: nextMax,
                         minClips: Math.min(settings.minClips, nextMax),
                       });
                     }}
+                    className="w-full accent-zinc-950 cursor-pointer"
                   />
                 </div>
+              </div>
+
+              {/* Topic Focus */}
+              <div className="space-y-1.5">
+                <label htmlFor="focus-topic" className="block text-xs font-medium text-zinc-700">
+                  Focus Keywords (optional)
+                </label>
                 <input
-                  id="max-clips-range"
-                  type="range"
-                  min={1}
-                  max={10}
-                  step={1}
-                  value={settings.maxClips}
-                  onChange={(e) => {
-                    const nextMax = Number(e.target.value);
-                    onSettingsChange({
-                      ...settings,
-                      maxClips: nextMax,
-                      minClips: Math.min(settings.minClips, nextMax),
-                    });
-                  }}
-                  className="w-full accent-zinc-950 cursor-pointer"
+                  id="focus-topic"
+                  type="text"
+                  value={settings.focusTopic}
+                  onChange={(e) => onSettingsChange({ ...settings, focusTopic: e.target.value })}
+                  placeholder="e.g. pricing mistakes, product demo, funny stories"
+                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
                 />
               </div>
-            </div>
-
-            {/* Topic Focus */}
-            <div className="space-y-1.5">
-              <label htmlFor="focus-topic" className="block text-xs font-medium text-zinc-700">
-                Focus Keywords (optional)
-              </label>
-              <input
-                id="focus-topic"
-                type="text"
-                value={settings.focusTopic}
-                onChange={(e) => onSettingsChange({ ...settings, focusTopic: e.target.value })}
-                placeholder="e.g. pricing mistakes, product demo, funny stories"
-                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
-              />
-            </div>
+            </CollapsibleToolGroup>
 
             {/* AI Execution Mode & Model Selection */}
             {(onAiModeChange || onAiModelChange) && (
-              <div className="space-y-2.5 pt-1">
+              <CollapsibleToolGroup
+                title="AI Mode & Model Routing"
+                summary={
+                  aiMode === 'offline'
+                    ? 'Offline'
+                    : aiMode === 'pro'
+                      ? 'Pro'
+                      : aiMode === 'resilient'
+                        ? 'Smart Hybrid'
+                        : 'Normal'
+                }
+                subtitle="Intelligent hybrid routing across Gemini, Groq & OpenAI"
+                tooltip="Configure AI execution mode, model selection, quota probing, and usage dashboard"
+                icon={Cpu}
+                defaultOpen={false}
+              >
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-zinc-700">AI &amp; Editing Mode</span>
+                  <span className="font-medium text-zinc-700">Execution Mode</span>
                   {aiMode === 'offline' ? (
                     <span className="text-[11px] font-mono text-zinc-600">
                       Offline · Zero AI Calls
@@ -1145,37 +1189,49 @@ export function UploadWorkspace({
                               : 'Auto-selecting healthy model'}
                         </span>
                       </div>
-                      {onProbeModels && (
-                        <button
-                          type="button"
-                          disabled={probingModels}
-                          onClick={onProbeModels}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-800 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                          <RefreshCw
-                            className={`w-3 h-3 ${probingModels ? 'animate-spin' : ''}`}
-                            aria-hidden="true"
-                          />
-                          <span>{probingModels ? 'Checking...' : 'Check Limits'}</span>
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onOpenAiUsageDashboard && (
+                          <button
+                            type="button"
+                            onClick={onOpenAiUsageDashboard}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-800 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Activity className="w-3 h-3" aria-hidden="true" />
+                            <span>Usage</span>
+                          </button>
+                        )}
+                        {onProbeModels && (
+                          <button
+                            type="button"
+                            disabled={probingModels}
+                            onClick={onProbeModels}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-800 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3 h-3 ${probingModels ? 'animate-spin' : ''}`}
+                              aria-hidden="true"
+                            />
+                            <span>{probingModels ? 'Checking...' : 'Check Limits'}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {aiModels.filter((m) => m.id !== 'auto').length > 0 && (
-                      <div className="flex flex-wrap gap-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] font-mono">
                         {aiModels
                           .filter((m) => m.id !== 'auto')
                           .slice(0, 6)
                           .map((m) => {
                             const status = m.status || 'untested';
-                            const statusBadgeClass =
+                            const statusTextColor =
                               status === 'available'
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                ? 'text-emerald-700'
                                 : status === 'limit_hit'
-                                  ? 'border-red-200 bg-red-50 text-red-700'
+                                  ? 'text-red-700'
                                   : status === 'overloaded'
-                                    ? 'border-amber-200 bg-amber-50 text-amber-800'
-                                    : 'border-zinc-200 bg-white text-zinc-600';
+                                    ? 'text-amber-700'
+                                    : 'text-zinc-500';
                             const statusText =
                               status === 'available'
                                 ? 'OK'
@@ -1185,14 +1241,16 @@ export function UploadWorkspace({
                                     ? `Busy${m.cooldownRemainingSec ? ` ${m.cooldownRemainingSec}s` : ''}`
                                     : 'Ready';
                             return (
-                              <span
+                              <div
                                 key={m.id}
                                 title={m.description}
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono ${statusBadgeClass}`}
+                                className="flex items-center justify-between gap-2 px-2 py-1 rounded border border-zinc-200 bg-zinc-50/80"
                               >
-                                <span className="truncate max-w-[110px]">{m.label}</span>
-                                <span className="font-semibold">· {statusText}</span>
-                              </span>
+                                <span className="truncate text-zinc-800">{m.label}</span>
+                                <span className={`font-semibold shrink-0 ${statusTextColor}`}>
+                                  {statusText}
+                                </span>
+                              </div>
                             );
                           })}
                       </div>
@@ -1247,9 +1305,23 @@ export function UploadWorkspace({
                     )}
                   </div>
                 )}
-              </div>
+              </CollapsibleToolGroup>
             )}
 
+            <CollapsibleToolGroup
+              title="Studio Preset & Auto-Layers"
+              summary={
+                selectedPresetId && savedPresets.some((p) => p.id === selectedPresetId)
+                  ? savedPresets.find((p) => p.id === selectedPresetId)?.name
+                  : autoAnalyze
+                    ? 'Auto-Analyze ON'
+                    : 'Manual Clip'
+              }
+              subtitle="Reusable JSON presets, auto-subtitles, hook text & AI SFX toggles"
+              tooltip="Apply a portable Studio preset and configure automatic clip detection, captions, and SFX"
+              icon={Layers}
+              defaultOpen={false}
+            >
             <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
@@ -1417,6 +1489,7 @@ export function UploadWorkspace({
                 />
               </label>
             </div>
+            </CollapsibleToolGroup>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 border-t border-zinc-200 pt-3">
@@ -1444,16 +1517,71 @@ export function UploadWorkspace({
 
       {/* Uploaded Video Library */}
       <section id="uploaded-library" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3">
+        <div className="rounded-xl border border-zinc-200 bg-white p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-zinc-950">Your Uploaded Videos</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-zinc-950">Your Uploaded Videos</h2>
+              <span className="text-xs font-mono text-zinc-500 tabular-nums">
+                · {projects.length} {projects.length === 1 ? 'video' : 'videos'}
+              </span>
+            </div>
             <p className="text-xs text-zinc-500">
               Upload once and reuse anytime across Studio, New Clips, and Podcast Studio without re-uploading.
             </p>
           </div>
-          <span className="text-xs font-mono text-zinc-500 tabular-nums">
-            {projects.length} {projects.length === 1 ? 'video' : 'videos'}
-          </span>
+
+          {projects.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="relative flex-1 sm:w-52 sm:flex-initial">
+                <Search
+                  className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={libraryQuery}
+                  onChange={(e) => setLibraryQuery(e.target.value)}
+                  placeholder="Search videos..."
+                  aria-label="Search uploaded videos"
+                  className="w-full h-8 rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-7 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white transition-colors"
+                />
+                {libraryQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setLibraryQuery('')}
+                    aria-label="Clear video search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-800 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'standard', label: 'Voiceover' },
+                    { id: 'streamer', label: 'Streamer' },
+                    { id: 'gaming-hook', label: 'Hook' },
+                  ] as Array<{ id: 'all' | VideoMode; label: string }>
+                ).map((modeOpt) => (
+                  <button
+                    key={modeOpt.id}
+                    type="button"
+                    onClick={() => setLibraryModeFilter(modeOpt.id)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      libraryModeFilter === modeOpt.id
+                        ? 'bg-zinc-950 text-white'
+                        : 'text-zinc-600 hover:text-zinc-950'
+                    }`}
+                  >
+                    {modeOpt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {projects.length === 0 && restorableVaultEntries.length === 0 ? (
@@ -1466,9 +1594,17 @@ export function UploadWorkspace({
           </div>
         ) : (
           <div className="space-y-4">
-            {projects.length > 0 && (
+            {projects.length > 0 && filteredProjects.length === 0 ? (
+              <div className="rounded-xl border border-zinc-200 bg-white px-6 py-8 text-center space-y-1.5">
+                <p className="text-sm font-medium text-zinc-900">No matching videos found</p>
+                <p className="text-xs text-zinc-500">
+                  Clear your search query or workflow filter to view all {projects.length} videos.
+                </p>
+              </div>
+            ) : (
+              projects.length > 0 && (
               <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white overflow-hidden">
-                {projects.map((proj) => {
+                {filteredProjects.map((proj) => {
                   const isSelected = proj.id === activeProjectId;
                   const cachedLocally = isProjectCachedInVault(proj, localVaultEntries);
                   return (
@@ -1573,6 +1709,7 @@ export function UploadWorkspace({
                   );
                 })}
               </div>
+              )
             )}
 
             {restorableVaultEntries.length > 0 && (

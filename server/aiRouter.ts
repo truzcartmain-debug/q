@@ -1,4 +1,25 @@
+import crypto from "crypto";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import {
+  checkQuotaPreFlight,
+  clearQuotaCooldowns,
+  extractHeaderRateLimitSnapshot,
+  getModelQuotaSnapshot,
+  getPersistedHealth,
+  getProviderCredentialIdentity,
+  getProviderHardDisableUntil,
+  getQuotaStatsSummary,
+  ingestProviderResponseHeaders,
+  initQuotaStore,
+  parseRateLimitDurationMs,
+  recordActualTokenUsage,
+  recordRequestDispatch,
+  runWithDedupAndCache,
+  schedulePersist,
+  setProviderHardDisableUntil,
+  _resetQuotaStoreForTests,
+  type PersistedModelHealth,
+} from "./aiQuota";
 
 export type AiProvider = "gemini" | "openai" | "groq";
 
@@ -281,12 +302,12 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
  */
 export const TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
   audio_transcription: [
-    "gemini-3.5-transcribe",
     "whisper-large-v3-turbo",
+    "whisper-large-v3",
+    "gemini-3.5-transcribe",
     "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
     "gpt-4o-mini-transcribe",
-    "whisper-large-v3",
     "whisper-1",
   ],
   video_analysis: [
@@ -300,25 +321,25 @@ export const TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
   caption_generation: [
     "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
-    "gpt-4o-mini",
-    "gpt-4o",
     "llama-3.3-70b-versatile",
+    "gpt-4o-mini",
     "openai/gpt-oss-120b",
+    "gpt-4o",
   ],
   editing_decisions: [
     "gemini-4-hydrogen",
-    "gemini-3.5-flash-lite",
-    "gpt-4o",
     "llama-3.3-70b-versatile",
     "openai/gpt-oss-120b",
+    "gemini-3.5-flash-lite",
+    "gpt-4o",
     "gpt-4o-mini",
   ],
   text_generation: [
     "gemini-4-hydrogen",
-    "gemini-3.5-flash-lite",
-    "gpt-4o-mini",
     "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
     "openai/gpt-oss-120b",
+    "gpt-4o-mini",
     "gpt-4o",
     "llama-3.1-8b-instant",
   ],
@@ -331,10 +352,10 @@ export const TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
 
 export const PRO_TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
   audio_transcription: [
-    "gemini-3.5-transcribe",
     "whisper-large-v3",
-    "gemini-4-hydrogen",
     "whisper-large-v3-turbo",
+    "gemini-3.5-transcribe",
+    "gemini-4-hydrogen",
     "gpt-4o-mini-transcribe",
     "gemini-3.5-flash-lite",
     "whisper-1",
@@ -357,16 +378,16 @@ export const PRO_TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
   ],
   editing_decisions: [
     "gemini-4-hydrogen",
-    "gpt-4o",
     "openai/gpt-oss-120b",
+    "gpt-4o",
     "llama-3.3-70b-versatile",
     "gpt-4o-mini",
     "gemini-3.5-flash-lite",
   ],
   text_generation: [
     "gemini-4-hydrogen",
-    "gpt-4o",
     "openai/gpt-oss-120b",
+    "gpt-4o",
     "llama-3.3-70b-versatile",
     "gpt-4o-mini",
     "gemini-3.5-flash-lite",
@@ -384,9 +405,9 @@ export const RESILIENT_TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
     "whisper-large-v3-turbo",
     "gemini-3.5-transcribe",
     "gemini-3.5-flash-lite",
+    "whisper-large-v3",
     "gemini-4-hydrogen",
     "gpt-4o-mini-transcribe",
-    "whisper-large-v3",
     "whisper-1",
   ],
   video_analysis: [
@@ -399,26 +420,26 @@ export const RESILIENT_TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
   ],
   caption_generation: [
     "gemini-3.5-flash-lite",
+    "llama-3.3-70b-versatile",
     "gemini-4-hydrogen",
     "gpt-4o-mini",
-    "llama-3.3-70b-versatile",
-    "gpt-4o",
     "openai/gpt-oss-120b",
+    "gpt-4o",
   ],
   editing_decisions: [
+    "llama-3.3-70b-versatile",
     "gemini-3.5-flash-lite",
+    "openai/gpt-oss-120b",
     "gemini-4-hydrogen",
     "gpt-4o-mini",
-    "llama-3.3-70b-versatile",
     "gpt-4o",
-    "openai/gpt-oss-120b",
   ],
   text_generation: [
-    "gemini-3.5-flash-lite",
-    "gpt-4o-mini",
     "llama-3.3-70b-versatile",
-    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
     "llama-3.1-8b-instant",
+    "gpt-4o-mini",
+    "gemini-4-hydrogen",
     "openai/gpt-oss-120b",
     "gpt-4o",
   ],
@@ -429,22 +450,17 @@ export const RESILIENT_TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
   ],
 };
 
-interface ModelHealthState {
-  consecutiveFailures: number;
-  cooldownUntil: number;
-  limitHitUntil: number;
-  hardDisabledUntil: number;
-  lastErrorKind?: "auth" | "billing" | "rate_limit" | "not_found" | "transient" | "bad_request";
-  lastError?: string;
-  lastStatus?: number;
-  lastFailureAt?: number;
-  lastSuccessAt?: number;
-  lastCheckedAt?: number;
+type ModelHealthState = PersistedModelHealth;
+
+let lastProbeRunAt = 0;
+
+export function initAiRouterStore(workRoot: string): void {
+  initQuotaStore(workRoot);
 }
 
-const modelHealth = new Map<string, ModelHealthState>();
-const providerHardDisableUntil = new Map<AiProvider, number>();
-let lastProbeRunAt = 0;
+export function resetAiCooldowns(opts?: { modelId?: string; provider?: AiProvider }): void {
+  clearQuotaCooldowns(opts);
+}
 
 // Lightweight per-provider concurrency gate + dispatch spacing to prevent thundering-herd 503 spikes
 const PROVIDER_MAX_CONCURRENT: Record<AiProvider, number> = {
@@ -492,12 +508,7 @@ async function withProviderConcurrency<T>(provider: AiProvider, fn: () => Promis
 }
 
 function getHealth(modelId: string): ModelHealthState {
-  let state = modelHealth.get(modelId);
-  if (!state) {
-    state = { consecutiveFailures: 0, cooldownUntil: 0, limitHitUntil: 0, hardDisabledUntil: 0 };
-    modelHealth.set(modelId, state);
-  }
-  return state;
+  return getPersistedHealth(modelId);
 }
 
 export function getProviderKeys() {
@@ -530,14 +541,39 @@ function classifyError(err: unknown): {
   retryAfterMs?: number;
   message: string;
 } {
+  const errObj = err as { status?: number; retryAfterMs?: number; headers?: Record<string, string> };
   const msg = err instanceof Error ? err.message : String(err || "Unknown AI error");
   const lower = msg.toLowerCase();
   const statusMatch = msg.match(/\b(400|401|402|403|404|429|500|502|503|504)\b/);
-  const explicitStatus = (err as { status?: number })?.status;
+  const explicitStatus = errObj?.status;
   const status = typeof explicitStatus === "number" ? explicitStatus : statusMatch ? Number(statusMatch[1]) : undefined;
 
-  const retryMatch = msg.match(/retry[- ]after[:\s]+(\d+)/i);
-  const retryAfterMs = retryMatch ? Math.min(120_000, Math.max(15_000, Number(retryMatch[1]) * 1000)) : undefined;
+  let retryAfterMs: number | undefined = typeof errObj?.retryAfterMs === "number" ? errObj.retryAfterMs : undefined;
+  if (retryAfterMs === undefined && errObj?.headers) {
+    const snap = extractHeaderRateLimitSnapshot(errObj.headers);
+    const until = snap?.retryAfterUntil || snap?.resetRequestsAt || snap?.resetTokensAt;
+    if (until && until > Date.now()) {
+      retryAfterMs = Math.min(3600_000, Math.max(2_000, until - Date.now()));
+    }
+  }
+  if (retryAfterMs === undefined) {
+    const headerRetryMatch = msg.match(/retry[- ]after[:\s]+([^\s,;]+)/i);
+    const pleaseRetryMatch = msg.match(/retry in\s+(\d+(?:\.\d+)?)\s*(ms|s|m|h|seconds?|minutes?)/i);
+    if (headerRetryMatch) {
+      const parsed = parseRateLimitDurationMs(headerRetryMatch[1]);
+      if (parsed !== undefined) retryAfterMs = Math.min(3600_000, Math.max(5_000, parsed));
+    } else if (pleaseRetryMatch) {
+      const unitShort = pleaseRetryMatch[2].toLowerCase().startsWith("mi")
+        ? "m"
+        : pleaseRetryMatch[2].toLowerCase().startsWith("h")
+        ? "h"
+        : pleaseRetryMatch[2].toLowerCase().startsWith("ms")
+        ? "ms"
+        : "s";
+      const parsed = parseRateLimitDurationMs(`${pleaseRetryMatch[1]}${unitShort}`);
+      if (parsed !== undefined) retryAfterMs = Math.min(3600_000, Math.max(5_000, parsed));
+    }
+  }
 
   if (
     status === 401 ||
@@ -555,7 +591,7 @@ function classifyError(err: unknown): {
     lower.includes("exceeded your current quota") ||
     lower.includes("billing")
   ) {
-    return { status: status || 402, kind: "billing", message: msg };
+    return { status: status || 402, kind: "billing", retryAfterMs, message: msg };
   }
   if (
     status === 429 ||
@@ -585,12 +621,12 @@ function classifyError(err: unknown): {
     msg.includes("ECONNRESET") ||
     lower.includes("fetch failed")
   ) {
-    return { status: status || 503, kind: "transient", message: msg };
+    return { status: status || 503, kind: "transient", retryAfterMs, message: msg };
   }
   if (status === 400 || lower.includes("invalid_request") || lower.includes("bad request")) {
     return { status: 400, kind: "bad_request", message: msg };
   }
-  return { status, kind: "transient", message: msg };
+  return { status, kind: "transient", retryAfterMs, message: msg };
 }
 
 function recordModelSuccess(modelId: string, now = Date.now()): void {
@@ -606,8 +642,9 @@ function recordModelSuccess(modelId: string, now = Date.now()): void {
   s.lastCheckedAt = now;
   const spec = MODEL_REGISTRY[modelId];
   if (spec) {
-    providerHardDisableUntil.delete(spec.provider);
+    setProviderHardDisableUntil(spec.provider, 0);
   }
+  schedulePersist();
 }
 
 function recordModelFailure(modelId: string, err: unknown, now = Date.now()): void {
@@ -625,26 +662,34 @@ function recordModelFailure(modelId: string, err: unknown, now = Date.now()): vo
   if (info.kind === "auth") {
     s.cooldownUntil = now + 30 * 60_000;
     s.hardDisabledUntil = now + 30 * 60_000;
-    if (spec) providerHardDisableUntil.set(spec.provider, now + 30 * 60_000);
+    if (spec) setProviderHardDisableUntil(spec.provider, now + 30 * 60_000);
   } else if (info.kind === "not_found") {
     s.cooldownUntil = now + 60 * 60_000;
     s.hardDisabledUntil = now + 60 * 60_000;
   } else if (info.kind === "billing") {
-    s.limitHitUntil = now + 30 * 60_000;
-    s.cooldownUntil = now + 30 * 60_000;
-    s.hardDisabledUntil = now + 30 * 60_000;
-    if (spec) providerHardDisableUntil.set(spec.provider, now + 30 * 60_000);
+    const billingWaitMs = info.retryAfterMs ?? 6 * 60 * 60_000;
+    s.limitHitUntil = now + billingWaitMs;
+    s.cooldownUntil = now + billingWaitMs;
+    s.hardDisabledUntil = now + billingWaitMs;
+    if (spec) setProviderHardDisableUntil(spec.provider, now + billingWaitMs);
   } else if (info.kind === "rate_limit") {
-    const limitWaitMs = info.retryAfterMs ?? Math.min(180_000, 60_000 * Math.min(3, s.consecutiveFailures));
-    s.limitHitUntil = now + limitWaitMs;
-    s.cooldownUntil = now + limitWaitMs;
+    const isDaily =
+      info.message.toLowerCase().includes("per day") ||
+      info.message.toLowerCase().includes("rpd") ||
+      info.message.toLowerCase().includes("daily");
+    const defaultWait = isDaily
+      ? Math.min(60 * 60_000, 15 * 60_000 * Math.min(4, s.consecutiveFailures))
+      : Math.min(300_000, 60_000 * Math.min(5, s.consecutiveFailures));
+    const limitWaitMs = info.retryAfterMs ?? defaultWait;
+    s.limitHitUntil = Math.max(s.limitHitUntil, now + limitWaitMs);
+    s.cooldownUntil = Math.max(s.cooldownUntil, now + limitWaitMs);
   } else if (info.kind === "transient") {
-    const backoff = Math.min(90_000, 20_000 * Math.pow(2, Math.min(2, s.consecutiveFailures - 1)));
+    const backoff = info.retryAfterMs ?? Math.min(90_000, 20_000 * Math.pow(2, Math.min(2, s.consecutiveFailures - 1)));
     s.cooldownUntil = now + backoff;
   } else {
-    // bad_request: avoid looping on same model immediately for this payload type
     s.cooldownUntil = now + 5_000;
   }
+  schedulePersist();
 }
 
 export function getModelLiveStatus(modelId: string, now = Date.now()): {
@@ -659,7 +704,7 @@ export function getModelLiveStatus(modelId: string, now = Date.now()): {
     return { status: "unavailable", cooldownRemainingSec: 0, limitHit: false, lastError: "API key not configured" };
   }
   const h = getHealth(modelId);
-  const providerDisabledUntil = providerHardDisableUntil.get(spec.provider) || 0;
+  const providerDisabledUntil = getProviderHardDisableUntil(spec.provider);
   const effectiveHard = Math.max(h.hardDisabledUntil, providerDisabledUntil);
 
   if (now < h.limitHitUntil) {
@@ -736,6 +781,7 @@ export function selectCandidateModels(opts: {
   preferredModel?: string;
   requirements?: TaskCompatibilityRequirements;
   now?: number;
+  estimatedTokens?: number;
   providerCheck?: (provider: AiProvider) => boolean;
 }): {
   primaryEligible: ModelSpec[];
@@ -748,6 +794,7 @@ export function selectCandidateModels(opts: {
     preferredModel,
     requirements = {},
     now = Date.now(),
+    estimatedTokens = 0,
     providerCheck = isProviderConfigured,
   } = opts;
 
@@ -784,7 +831,7 @@ export function selectCandidateModels(opts: {
     if (!isModelCompatibleWithTask(spec, task, requirements)) continue;
     allCompatible.push(spec);
 
-    const providerDisabledUntil = providerHardDisableUntil.get(spec.provider) || 0;
+    const providerDisabledUntil = getProviderHardDisableUntil(spec.provider);
     const h = getHealth(id);
     const effectiveHardDisable = Math.max(h.hardDisabledUntil, providerDisabledUntil);
 
@@ -793,7 +840,12 @@ export function selectCandidateModels(opts: {
     }
 
     const effectiveCooldown = Math.max(h.cooldownUntil, h.limitHitUntil);
-    if (now >= effectiveCooldown) {
+    const quotaGate =
+      providerCheck === isProviderConfigured
+        ? checkQuotaPreFlight(spec.provider, id, estimatedTokens, now)
+        : { allowed: true };
+
+    if (now >= effectiveCooldown && quotaGate.allowed) {
       primaryEligible.push(spec);
     } else {
       cooledFallback.push(spec);
@@ -1024,11 +1076,26 @@ function downsampleImages<T>(images: T[], maxCount: number): T[] {
   return out;
 }
 
+function estimatePromptTokens(parts: UnifiedPart[]): number {
+  let chars = 0;
+  let imageCount = 0;
+  let audioBytes = 0;
+  for (const p of parts) {
+    if ("text" in p && typeof p.text === "string") {
+      chars += p.text.length;
+    } else if ("inlineData" in p && p.inlineData) {
+      if (p.inlineData.mimeType.startsWith("image/")) imageCount += 1;
+      else audioBytes += Math.floor((p.inlineData.data.length * 3) / 4);
+    }
+  }
+  return Math.max(64, Math.ceil(chars / 4) + imageCount * 350 + Math.ceil(audioBytes / 600));
+}
+
 async function callOpenAiCompatibleChat(
   spec: ModelSpec,
   parts: UnifiedPart[],
   config?: Record<string, unknown>
-): Promise<{ text: string }> {
+): Promise<{ text: string; totalTokens?: number }> {
   const keys = getProviderKeys();
   const apiKey = spec.provider === "openai" ? keys.openai : keys.groq;
   if (!apiKey) {
@@ -1110,6 +1177,7 @@ async function callOpenAiCompatibleChat(
         signal: controller.signal,
       });
       const rawBody = await res.text();
+      ingestProviderResponseHeaders(spec.provider, spec.id, res.headers, res.status);
       return { res, rawBody };
     } finally {
       clearTimeout(timer);
@@ -1118,23 +1186,35 @@ async function callOpenAiCompatibleChat(
 
   let { res, rawBody } = await doPost(wantsJson);
   if (!res.ok && res.status === 400 && wantsJson) {
-    // Some models/providers reject response_format json_object on certain prompts; retry once with schema prompt only
     ({ res, rawBody } = await doPost(false));
   }
   if (!res.ok) {
-    const err = new Error(`${spec.provider.toUpperCase()} HTTP ${res.status}: ${rawBody.slice(0, 400)}`) as Error & { status?: number };
+    const snap = extractHeaderRateLimitSnapshot(res.headers);
+    const err = new Error(`${spec.provider.toUpperCase()} HTTP ${res.status}: ${rawBody.slice(0, 400)}`) as Error & {
+      status?: number;
+      retryAfterMs?: number;
+    };
     err.status = res.status;
+    const until = snap?.retryAfterUntil || snap?.resetRequestsAt || snap?.resetTokensAt;
+    if (until && until > Date.now()) {
+      err.retryAfterMs = Math.max(2000, until - Date.now());
+    }
     throw err;
   }
   const parsed = JSON.parse(rawBody) as {
     choices?: Array<{ message?: { content?: string | null } }>;
+    usage?: { total_tokens?: number; prompt_tokens?: number; completion_tokens?: number };
   };
   const rawContent = parsed.choices?.[0]?.message?.content ?? "";
   const text = wantsJson ? extractCleanJsonText(rawContent, expectArray) : rawContent.trim();
   if (!text) {
     throw new Error(`${spec.provider.toUpperCase()} returned empty completion.`);
   }
-  return { text };
+  const totalTokens =
+    typeof parsed.usage?.total_tokens === "number"
+      ? parsed.usage.total_tokens
+      : (parsed.usage?.prompt_tokens || 0) + (parsed.usage?.completion_tokens || 0) || undefined;
+  return { text, totalTokens };
 }
 
 async function callMultipartWhisper(
@@ -1184,9 +1264,18 @@ async function callMultipartWhisper(
       signal: controller.signal,
     });
     const rawBody = await res.text();
+    ingestProviderResponseHeaders(spec.provider, spec.id, res.headers, res.status);
     if (!res.ok) {
-      const err = new Error(`${spec.provider.toUpperCase()} ASR HTTP ${res.status}: ${rawBody.slice(0, 400)}`) as Error & { status?: number };
+      const snap = extractHeaderRateLimitSnapshot(res.headers);
+      const err = new Error(`${spec.provider.toUpperCase()} ASR HTTP ${res.status}: ${rawBody.slice(0, 400)}`) as Error & {
+        status?: number;
+        retryAfterMs?: number;
+      };
       err.status = res.status;
+      const until = snap?.retryAfterUntil || snap?.resetRequestsAt || snap?.resetTokensAt;
+      if (until && until > Date.now()) {
+        err.retryAfterMs = Math.max(2000, until - Date.now());
+      }
       throw err;
     }
     const parsed = JSON.parse(rawBody) as { text?: string };
@@ -1194,6 +1283,169 @@ async function callMultipartWhisper(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export interface WhisperWordTimestamp {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface WhisperVerboseTranscription {
+  text: string;
+  words: WhisperWordTimestamp[];
+  modelUsed: string;
+  providerUsed: "groq" | "openai";
+}
+
+export async function transcribeAudioWithWordTimestamps(opts: {
+  audioPart: InlinePart;
+  promptHint?: string;
+  language?: string;
+  mode?: AiExecutionMode;
+}): Promise<WhisperVerboseTranscription | null> {
+  if (opts.mode === "offline") return null;
+  const keys = getProviderKeys();
+  const candidates: Array<{ provider: "groq" | "openai"; model: string; url: string; key: string }> = [];
+  if (keys.groq) {
+    candidates.push(
+      {
+        provider: "groq",
+        model: "whisper-large-v3-turbo",
+        url: "https://api.groq.com/openai/v1/audio/transcriptions",
+        key: keys.groq,
+      },
+      {
+        provider: "groq",
+        model: "whisper-large-v3",
+        url: "https://api.groq.com/openai/v1/audio/transcriptions",
+        key: keys.groq,
+      }
+    );
+  }
+  if (keys.openai) {
+    candidates.push({
+      provider: "openai",
+      model: "whisper-1",
+      url: "https://api.openai.com/v1/audio/transcriptions",
+      key: keys.openai,
+    });
+  }
+  if (candidates.length === 0) return null;
+
+  const buf = Buffer.from(opts.audioPart.inlineData.data, "base64");
+  if (buf.length === 0 || buf.length > 24 * 1024 * 1024) return null;
+
+  const ext =
+    opts.audioPart.inlineData.mimeType.includes("mp3") ||
+    opts.audioPart.inlineData.mimeType.includes("mpeg")
+      ? "mp3"
+      : "wav";
+
+  for (const cand of candidates) {
+    const now = Date.now();
+    const h = getHealth(cand.model);
+    const provDisabled = getProviderHardDisableUntil(cand.provider);
+    const gate = checkQuotaPreFlight(cand.provider, cand.model, 250, now);
+    if (now < h.limitHitUntil || now < h.hardDisabledUntil || now < provDisabled || !gate.allowed) {
+      continue;
+    }
+
+    try {
+      const result = await withProviderConcurrency(cand.provider, async () => {
+        recordRequestDispatch(cand.provider, cand.model, 250);
+        const form = new FormData();
+        form.append("file", new Blob([buf], { type: opts.audioPart.inlineData.mimeType }), `audio.${ext}`);
+        form.append("model", cand.model);
+        form.append("response_format", "verbose_json");
+        form.append("timestamp_granularities[]", "word");
+        form.append("timestamp_granularities[]", "segment");
+        if (opts.promptHint && opts.promptHint.trim()) {
+          form.append("prompt", opts.promptHint.trim().slice(0, 220));
+        }
+        if (opts.language && (opts.language === "en" || opts.language === "hi" || opts.language === "es")) {
+          form.append("language", opts.language);
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 90_000);
+        try {
+          const res = await fetch(cand.url, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${cand.key}` },
+            body: form,
+            signal: controller.signal,
+          });
+          const rawBody = await res.text();
+          ingestProviderResponseHeaders(cand.provider, cand.model, res.headers, res.status);
+          if (!res.ok) {
+            const snap = extractHeaderRateLimitSnapshot(res.headers);
+            const err = new Error(
+              `${cand.provider.toUpperCase()} ASR verbose HTTP ${res.status}: ${rawBody.slice(0, 300)}`
+            ) as Error & { status?: number; retryAfterMs?: number };
+            err.status = res.status;
+            const until = snap?.retryAfterUntil || snap?.resetRequestsAt || snap?.resetTokensAt;
+            if (until && until > Date.now()) {
+              err.retryAfterMs = Math.max(2000, until - Date.now());
+            }
+            throw err;
+          }
+          const parsed = JSON.parse(rawBody) as {
+            text?: string;
+            words?: Array<{ word?: string; start?: number; end?: number }>;
+            segments?: Array<{
+              text?: string;
+              start?: number;
+              end?: number;
+              words?: Array<{ word?: string; start?: number; end?: number }>;
+            }>;
+          };
+
+          const rawWords =
+            Array.isArray(parsed.words) && parsed.words.length > 0
+              ? parsed.words
+              : Array.isArray(parsed.segments)
+              ? parsed.segments.flatMap((seg) => (Array.isArray(seg.words) ? seg.words : []))
+              : [];
+
+          const words: WhisperWordTimestamp[] = rawWords
+            .map((w) => ({
+              word: String(w.word || "").trim(),
+              start: Number(w.start),
+              end: Number(w.end),
+            }))
+            .filter(
+              (w) =>
+                w.word.length > 0 &&
+                Number.isFinite(w.start) &&
+                Number.isFinite(w.end) &&
+                w.end >= w.start
+            );
+
+          const text = String(parsed.text || words.map((w) => w.word).join(" ")).trim();
+          if (!text && words.length === 0) {
+            return null;
+          }
+          return {
+            text,
+            words,
+            modelUsed: cand.model,
+            providerUsed: cand.provider,
+          } satisfies WhisperVerboseTranscription;
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+
+      if (result) {
+        recordModelSuccess(cand.model);
+        return result;
+      }
+    } catch (err) {
+      recordModelFailure(cand.model, err);
+    }
+  }
+  return null;
 }
 
 async function callOpenAiTts(spec: ModelSpec, text: string): Promise<{ audioBuffer: Buffer }> {
@@ -1218,10 +1470,19 @@ async function callOpenAiTts(spec: ModelSpec, text: string): Promise<{ audioBuff
       }),
       signal: controller.signal,
     });
+    ingestProviderResponseHeaders("openai", spec.id, res.headers, res.status);
     if (!res.ok) {
       const rawErr = await res.text().catch(() => "");
-      const err = new Error(`OpenAI TTS HTTP ${res.status}: ${rawErr.slice(0, 300)}`) as Error & { status?: number };
+      const snap = extractHeaderRateLimitSnapshot(res.headers);
+      const err = new Error(`OpenAI TTS HTTP ${res.status}: ${rawErr.slice(0, 300)}`) as Error & {
+        status?: number;
+        retryAfterMs?: number;
+      };
       err.status = res.status;
+      const until = snap?.retryAfterUntil || snap?.resetRequestsAt || snap?.resetTokensAt;
+      if (until && until > Date.now()) {
+        err.retryAfterMs = Math.max(2000, until - Date.now());
+      }
       throw err;
     }
     const ab = await res.arrayBuffer();
@@ -1241,6 +1502,9 @@ export interface RunTaskOptions {
   /** Optional hint & ISO-639-1 language for transcription fallback */
   asrHint?: string;
   asrLanguage?: string;
+  /** Optional deduplication / short-TTL response cache */
+  cacheKey?: string;
+  cacheTtlMs?: number;
   /** Optional override executor for testing */
   customExecutor?: (spec: ModelSpec, contents: unknown, config?: Record<string, unknown>) => Promise<{ text?: string }>;
 }
@@ -1250,6 +1514,9 @@ export interface TaskRunResult {
   modelUsed: string;
   providerUsed: AiProvider;
   attempts: Array<{ model: string; provider: AiProvider; ok: boolean; error?: string }>;
+  fallbackUsed?: boolean;
+  cached?: boolean;
+  deduped?: boolean;
 }
 
 export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRunResult> {
@@ -1259,247 +1526,326 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
   }
   const parts = normalizePartsInput(opts.contents);
   const { imageParts, audioInlineParts, audioFileParts, textParts } = inspectPartsModalities(parts);
+  const estimatedTokens = estimatePromptTokens(parts);
 
-  const preferredSpec =
-    opts.preferredModel && opts.preferredModel !== "auto"
-      ? MODEL_REGISTRY[opts.preferredModel]
-      : undefined;
-  const userChoseTextOnlyModel = Boolean(preferredSpec && !preferredSpec.supportsVision);
+  // Automatic deduplication & optional short-TTL cache for text/JSON generation (avoid duplicate paid/quota hits)
+  const canAutoCache =
+    (!opts.customExecutor || (opts.cacheTtlMs ?? 0) > 0) &&
+    imageParts.length === 0 &&
+    audioInlineParts.length === 0 &&
+    audioFileParts.length === 0 &&
+    (opts.task === "text_generation" || opts.task === "caption_generation" || opts.task === "editing_decisions");
 
-  const inferredReqs: TaskCompatibilityRequirements = {
-    requiresVision:
-      opts.requirements?.requiresVision ??
-      (imageParts.length > 0 && !userChoseTextOnlyModel),
-    requiresAudioInput:
-      opts.requirements?.requiresAudioInput ??
-      (audioInlineParts.length > 0 && opts.task !== "audio_transcription"),
-    requiresAudioTranscription:
-      opts.requirements?.requiresAudioTranscription ?? opts.task === "audio_transcription",
-    requiresJson:
-      opts.requirements?.requiresJson ??
-      (opts.config?.responseMimeType === "application/json" || Boolean(opts.config?.responseSchema)),
-    requiresTts: opts.requirements?.requiresTts ?? opts.task === "tts",
-    hasFileDataUri: opts.requirements?.hasFileDataUri ?? audioFileParts.length > 0,
-  };
+  const effectiveCacheKey =
+    opts.cacheKey ||
+    (canAutoCache && (opts.cacheTtlMs ?? 0) > 0
+      ? crypto
+          .createHash("sha256")
+          .update(
+            JSON.stringify({
+              task: opts.task,
+              mode,
+              preferredModel: opts.preferredModel || "auto",
+              text: textParts.map((t) => t.text).join("\n"),
+              schema: opts.config?.responseSchema || null,
+            })
+          )
+          .digest("hex")
+      : null);
+  const effectiveTtlMs = opts.cacheTtlMs ?? (effectiveCacheKey ? 45_000 : 0);
 
-  const attempts: TaskRunResult["attempts"] = [];
-  let lastErr: unknown = null;
+  const runCore = async (): Promise<TaskRunResult> => {
+    const preferredSpec =
+      opts.preferredModel && opts.preferredModel !== "auto"
+        ? MODEL_REGISTRY[opts.preferredModel]
+        : undefined;
+    const userChoseTextOnlyModel = Boolean(preferredSpec && !preferredSpec.supportsVision);
 
-  const executeQueue = async (
-    queue: ModelSpec[],
-    activeParts: UnifiedPart[],
-    activeContents: unknown
-  ): Promise<TaskRunResult | null> => {
-    const executeSingleSpec = async (spec: ModelSpec): Promise<string> => {
-      const runProviderCall = async (): Promise<string> => {
-        let text = "";
-        if (opts.customExecutor) {
-          const customRes = await opts.customExecutor(spec, activeContents, opts.config);
-          text = (customRes.text ?? "").trim();
-        } else if (spec.provider === "gemini") {
-          const cfg = { ...(opts.config || {}) };
-          if (!spec.supportsThinkingLevel || opts.task === "audio_transcription") {
-            delete cfg.thinkingConfig;
-          }
-          const invokeGemini = async (apiVersion?: "v1beta") => {
-            const client = getGeminiClient(apiVersion);
-            const resp = await client.models.generateContent({
-              model: spec.id,
-              contents: activeContents as never,
-              config: Object.keys(cfg).length > 0 ? (cfg as never) : undefined,
-            });
-            return (resp.text ?? "").trim();
-          };
-          try {
-            text = await invokeGemini(spec.requiresV1Beta ? "v1beta" : undefined);
-          } catch (gemErr) {
-            const info = classifyError(gemErr);
-            if (info.kind === "not_found" && !spec.requiresV1Beta) {
-              text = await invokeGemini("v1beta");
-            } else {
-              throw gemErr;
-            }
-          }
-        } else if (opts.task === "audio_transcription" && audioInlineParts.length > 0) {
-          const res = await callMultipartWhisper(spec, audioInlineParts[0], opts.asrHint, opts.asrLanguage);
-          text = res.text;
-        } else {
-          const res = await callOpenAiCompatibleChat(spec, activeParts, opts.config);
-          text = res.text;
-        }
-
-        if (!text) {
-          throw new Error(`${spec.id} returned an empty response.`);
-        }
-
-        if (inferredReqs.requiresJson) {
-          const expectArr =
-            normalizeSchemaType((opts.config?.responseSchema as Record<string, unknown> | undefined)?.type) === "array";
-          text = extractCleanJsonText(text, expectArr);
-          try {
-            JSON.parse(text);
-          } catch {
-            throw new Error(`${spec.id} returned invalid JSON output.`);
-          }
-        }
-        return text;
-      };
-
-      return opts.customExecutor
-        ? runProviderCall()
-        : withProviderConcurrency(spec.provider, runProviderCall);
+    const inferredReqs: TaskCompatibilityRequirements = {
+      requiresVision:
+        opts.requirements?.requiresVision ??
+        (imageParts.length > 0 && !userChoseTextOnlyModel),
+      requiresAudioInput:
+        opts.requirements?.requiresAudioInput ??
+        (audioInlineParts.length > 0 && opts.task !== "audio_transcription"),
+      requiresAudioTranscription:
+        opts.requirements?.requiresAudioTranscription ?? opts.task === "audio_transcription",
+      requiresJson:
+        opts.requirements?.requiresJson ??
+        (opts.config?.responseMimeType === "application/json" || Boolean(opts.config?.responseSchema)),
+      requiresTts: opts.requirements?.requiresTts ?? opts.task === "tts",
+      hasFileDataUri: opts.requirements?.hasFileDataUri ?? audioFileParts.length > 0,
     };
 
-    let currentPassQueue = queue;
-    const maxPasses = opts.customExecutor ? 1 : 3;
+    const attempts: TaskRunResult["attempts"] = [];
+    let lastErr: unknown = null;
 
-    for (let pass = 0; pass < maxPasses && currentPassQueue.length > 0; pass++) {
-      if (pass > 0) {
-        const baseDelay = pass === 1 ? 1400 : 2800;
-        const delayMs = baseDelay + Math.floor(Math.random() * 500);
-        await new Promise((r) => setTimeout(r, delayMs));
-      }
-      const nextRetryable: ModelSpec[] = [];
-      for (let i = 0; i < currentPassQueue.length; i++) {
-        const spec = currentPassQueue[i];
-        const providerDisabled = providerHardDisableUntil.get(spec.provider) || 0;
-        if (Date.now() < providerDisabled) {
-          continue;
+    const executeQueue = async (
+      queue: ModelSpec[],
+      activeParts: UnifiedPart[],
+      activeContents: unknown
+    ): Promise<TaskRunResult | null> => {
+      const executeSingleSpec = async (spec: ModelSpec): Promise<string> => {
+        const runProviderCall = async (): Promise<string> => {
+          let text = "";
+          const activeEstTokens = estimatePromptTokens(activeParts);
+          if (!opts.customExecutor) {
+            recordRequestDispatch(spec.provider, spec.id, activeEstTokens);
+          }
+
+          if (opts.customExecutor) {
+            const customRes = await opts.customExecutor(spec, activeContents, opts.config);
+            text = (customRes.text ?? "").trim();
+          } else if (spec.provider === "gemini") {
+            const cfg = { ...(opts.config || {}) };
+            if (!spec.supportsThinkingLevel || opts.task === "audio_transcription") {
+              delete cfg.thinkingConfig;
+            }
+            const invokeGemini = async (apiVersion?: "v1beta") => {
+              const client = getGeminiClient(apiVersion);
+              const controller = new AbortController();
+              const mergedCfg: Record<string, unknown> = {
+                ...cfg,
+                abortSignal: controller.signal,
+              };
+              let timer: ReturnType<typeof setTimeout> | null = null;
+              const resp = await Promise.race([
+                client.models.generateContent({
+                  model: spec.id,
+                  contents: activeContents as never,
+                  config: mergedCfg as never,
+                }),
+                new Promise<never>((_, reject) => {
+                  timer = setTimeout(() => {
+                    controller.abort();
+                    reject(new Error(`${spec.id} request timed out after 55s.`));
+                  }, 55_000);
+                }),
+              ]).finally(() => {
+                if (timer) clearTimeout(timer);
+              });
+              const totalTok = resp.usageMetadata?.totalTokenCount;
+              if (typeof totalTok === "number" && totalTok > 0) {
+                recordActualTokenUsage("gemini", spec.id, totalTok, activeEstTokens);
+              }
+              return (resp.text ?? "").trim();
+            };
+            try {
+              text = await invokeGemini(spec.requiresV1Beta ? "v1beta" : undefined);
+            } catch (gemErr) {
+              const info = classifyError(gemErr);
+              if (info.kind === "not_found" && !spec.requiresV1Beta) {
+                text = await invokeGemini("v1beta");
+              } else {
+                throw gemErr;
+              }
+            }
+          } else if (opts.task === "audio_transcription" && audioInlineParts.length > 0) {
+            const res = await callMultipartWhisper(spec, audioInlineParts[0], opts.asrHint, opts.asrLanguage);
+            text = res.text;
+          } else {
+            const res = await callOpenAiCompatibleChat(spec, activeParts, opts.config);
+            text = res.text;
+            if (typeof res.totalTokens === "number" && res.totalTokens > 0) {
+              recordActualTokenUsage(spec.provider, spec.id, res.totalTokens, activeEstTokens);
+            }
+          }
+
+          if (!text) {
+            throw new Error(`${spec.id} returned an empty response.`);
+          }
+
+          if (inferredReqs.requiresJson) {
+            const expectArr =
+              normalizeSchemaType((opts.config?.responseSchema as Record<string, unknown> | undefined)?.type) === "array";
+            text = extractCleanJsonText(text, expectArr);
+            try {
+              JSON.parse(text);
+            } catch {
+              throw new Error(`${spec.id} returned invalid JSON output.`);
+            }
+          }
+          return text;
+        };
+
+        return opts.customExecutor
+          ? runProviderCall()
+          : withProviderConcurrency(spec.provider, runProviderCall);
+      };
+
+      let currentPassQueue = queue;
+      const maxPasses = opts.customExecutor ? 1 : 3;
+
+      for (let pass = 0; pass < maxPasses && currentPassQueue.length > 0; pass++) {
+        if (pass > 0) {
+          const baseDelay = pass === 1 ? 1400 : 2800;
+          const delayMs = baseDelay + Math.floor(Math.random() * 500);
+          await new Promise((r) => setTimeout(r, delayMs));
         }
-        try {
-          const text = await executeSingleSpec(spec);
-          recordModelSuccess(spec.id);
-          attempts.push({ model: spec.id, provider: spec.provider, ok: true });
-          return { text, modelUsed: spec.id, providerUsed: spec.provider, attempts };
-        } catch (err) {
-          lastErr = err;
-          const info = classifyError(err);
-          recordModelFailure(spec.id, err);
-          attempts.push({
-            model: spec.id,
-            provider: spec.provider,
-            ok: false,
-            error: info.message.slice(0, 160),
-          });
-          if (info.kind === "transient" || info.kind === "rate_limit") {
-            nextRetryable.push(spec);
+        const nextRetryable: ModelSpec[] = [];
+        for (let i = 0; i < currentPassQueue.length; i++) {
+          const spec = currentPassQueue[i];
+          const providerDisabled = getProviderHardDisableUntil(spec.provider);
+          if (Date.now() < providerDisabled) {
+            continue;
           }
-          const nextSpec = i + 1 < currentPassQueue.length ? currentPassQueue[i + 1] : null;
-          // Pause briefly before trying another model on the same provider after a 503 demand spike
-          if (!opts.customExecutor && info.kind === "transient" && nextSpec && nextSpec.provider === spec.provider) {
-            await new Promise((r) => setTimeout(r, 420 + Math.floor(Math.random() * 220)));
-          }
-          if (process.env.DEBUG_AI_ROUTER === "1") {
-            const hasMoreInPass = Boolean(nextSpec);
-            const willRetry = !hasMoreInPass && pass + 1 < maxPasses && nextRetryable.length > 0;
-            console.debug(
-              `[AI Router] mode=${mode} task=${opts.task} model=${spec.id} (${spec.provider}) unavailable [${info.kind}]${
-                hasMoreInPass
-                  ? ` -> switching to ${nextSpec!.id}`
-                  : willRetry
-                  ? ` -> retrying ${nextRetryable.length} model(s) after backoff`
-                  : " -> exhausted pass"
-              }`
-            );
+          try {
+            const text = await executeSingleSpec(spec);
+            recordModelSuccess(spec.id);
+            const fallbackUsed = attempts.some((a) => !a.ok);
+            attempts.push({ model: spec.id, provider: spec.provider, ok: true });
+            return {
+              text,
+              modelUsed: spec.id,
+              providerUsed: spec.provider,
+              attempts,
+              fallbackUsed,
+            };
+          } catch (err) {
+            lastErr = err;
+            const info = classifyError(err);
+            recordModelFailure(spec.id, err);
+            attempts.push({
+              model: spec.id,
+              provider: spec.provider,
+              ok: false,
+              error: info.message.slice(0, 160),
+            });
+            // Never hammer rate-limited or billing/auth failed models again in the same request!
+            if (info.kind === "transient") {
+              nextRetryable.push(spec);
+            }
+            const nextSpec = i + 1 < currentPassQueue.length ? currentPassQueue[i + 1] : null;
+            if (!opts.customExecutor && info.kind === "transient" && nextSpec && nextSpec.provider === spec.provider) {
+              await new Promise((r) => setTimeout(r, 420 + Math.floor(Math.random() * 220)));
+            }
+            if (process.env.DEBUG_AI_ROUTER === "1") {
+              const hasMoreInPass = Boolean(nextSpec);
+              const willRetry = !hasMoreInPass && pass + 1 < maxPasses && nextRetryable.length > 0;
+              console.debug(
+                `[AI Router] mode=${mode} task=${opts.task} model=${spec.id} (${spec.provider}) unavailable [${info.kind}]${
+                  hasMoreInPass
+                    ? ` -> switching to ${nextSpec!.id}`
+                    : willRetry
+                    ? ` -> retrying ${nextRetryable.length} model(s) after backoff`
+                    : " -> exhausted pass"
+                }`
+              );
+            }
           }
         }
+        currentPassQueue = nextRetryable;
       }
-      currentPassQueue = nextRetryable;
+
+      return null;
+    };
+
+    const selectionOpts = opts.customExecutor
+      ? { providerCheck: () => true }
+      : {};
+
+    const { primaryEligible, cooledFallback, allCompatible } = selectCandidateModels({
+      task: opts.task,
+      mode,
+      preferredModel: opts.preferredModel,
+      requirements: inferredReqs,
+      estimatedTokens,
+      ...selectionOpts,
+    });
+
+    const queue = primaryEligible.length > 0 ? [...primaryEligible, ...cooledFallback] : cooledFallback;
+    if (queue.length > 0) {
+      const primaryParts = userChoseTextOnlyModel && textParts.length > 0 ? textParts : parts;
+      const primaryContents =
+        userChoseTextOnlyModel && textParts.length > 0 ? textParts : opts.contents;
+      const res = await executeQueue(queue, primaryParts, primaryContents);
+      if (res) return res;
     }
 
-    return null;
+    const canDegradeAudioInResilient =
+      mode === "resilient" &&
+      inferredReqs.requiresAudioInput &&
+      !inferredReqs.requiresAudioTranscription &&
+      !inferredReqs.requiresTts &&
+      imageParts.length > 0;
+
+    if (canDegradeAudioInResilient) {
+      const triedIds = new Set(queue.map((m) => m.id));
+      const visionParts: UnifiedPart[] = [...imageParts, ...textParts];
+      const visionSelection = selectCandidateModels({
+        task: opts.task,
+        mode,
+        preferredModel: opts.preferredModel,
+        requirements: {
+          ...inferredReqs,
+          requiresAudioInput: false,
+          hasFileDataUri: false,
+        },
+        ...selectionOpts,
+      });
+      const visionQueue = [...visionSelection.primaryEligible, ...visionSelection.cooledFallback].filter(
+        (m) => !triedIds.has(m.id)
+      );
+      if (visionQueue.length > 0) {
+        const res = await executeQueue(visionQueue, visionParts, visionParts);
+        if (res) return res;
+        for (const m of visionQueue) triedIds.add(m.id);
+      }
+    }
+
+    const canFallbackToTextOnly =
+      (inferredReqs.requiresVision ||
+        (mode === "resilient" &&
+          inferredReqs.requiresAudioInput &&
+          opts.requirements?.allowTextFallback === true)) &&
+      (mode === "resilient" || opts.requirements?.requiresVision !== true) &&
+      textParts.length > 0 &&
+      !inferredReqs.requiresAudioTranscription &&
+      !inferredReqs.requiresTts;
+
+    if (canFallbackToTextOnly) {
+      const triedIds = new Set(queue.map((m) => m.id));
+      const textSelection = selectCandidateModels({
+        task: opts.task,
+        mode,
+        preferredModel: opts.preferredModel,
+        requirements: {
+          ...inferredReqs,
+          requiresVision: false,
+          requiresAudioInput: false,
+          hasFileDataUri: false,
+        },
+        ...selectionOpts,
+      });
+      const textQueue = [...textSelection.primaryEligible, ...textSelection.cooledFallback].filter(
+        (m) => !triedIds.has(m.id)
+      );
+      if (textQueue.length > 0) {
+        const res = await executeQueue(textQueue, textParts, textParts);
+        if (res) return res;
+      }
+    }
+
+    if (queue.length === 0 && allCompatible.length === 0 && !lastErr) {
+      throw new Error(
+        `No compatible AI model is configured for task "${opts.task}" with current provider keys.`
+      );
+    }
+
+    throw lastErr instanceof Error
+      ? lastErr
+      : new Error(String(lastErr || `All compatible models failed for ${opts.task}.`));
   };
 
-  const { primaryEligible, cooledFallback, allCompatible } = selectCandidateModels({
-    task: opts.task,
-    mode,
-    preferredModel: opts.preferredModel,
-    requirements: inferredReqs,
-  });
-
-  const queue = primaryEligible.length > 0 ? [...primaryEligible, ...cooledFallback] : cooledFallback;
-  if (queue.length > 0) {
-    const primaryParts = userChoseTextOnlyModel && textParts.length > 0 ? textParts : parts;
-    const primaryContents =
-      userChoseTextOnlyModel && textParts.length > 0 ? textParts : opts.contents;
-    const res = await executeQueue(queue, primaryParts, primaryContents);
-    if (res) return res;
+  if (effectiveCacheKey) {
+    const out = await runWithDedupAndCache(effectiveCacheKey, effectiveTtlMs, runCore);
+    return {
+      ...out.value,
+      cached: out.cached,
+      deduped: out.deduped,
+    };
   }
-
-  // In Smart Hybrid ('resilient') mode: if audio-input models failed/spiked, retry vision+text without raw audio first
-  const canDegradeAudioInResilient =
-    mode === "resilient" &&
-    inferredReqs.requiresAudioInput &&
-    !inferredReqs.requiresAudioTranscription &&
-    !inferredReqs.requiresTts &&
-    imageParts.length > 0;
-
-  if (canDegradeAudioInResilient) {
-    const triedIds = new Set(queue.map((m) => m.id));
-    const visionParts: UnifiedPart[] = [...imageParts, ...textParts];
-    const visionSelection = selectCandidateModels({
-      task: opts.task,
-      mode,
-      preferredModel: opts.preferredModel,
-      requirements: {
-        ...inferredReqs,
-        requiresAudioInput: false,
-        hasFileDataUri: false,
-      },
-    });
-    const visionQueue = [...visionSelection.primaryEligible, ...visionSelection.cooledFallback].filter(
-      (m) => !triedIds.has(m.id)
-    );
-    if (visionQueue.length > 0) {
-      const res = await executeQueue(visionQueue, visionParts, visionParts);
-      if (res) return res;
-      for (const m of visionQueue) triedIds.add(m.id);
-    }
-  }
-
-  // Graceful degradation: if vision-capable models were unavailable or all failed,
-  // retry with text-only compatible models when prompt text exists and text fallback is meaningful
-  const canFallbackToTextOnly =
-    (inferredReqs.requiresVision ||
-      (mode === "resilient" &&
-        inferredReqs.requiresAudioInput &&
-        opts.requirements?.allowTextFallback === true)) &&
-    (mode === "resilient" || opts.requirements?.requiresVision !== true) &&
-    textParts.length > 0 &&
-    !inferredReqs.requiresAudioTranscription &&
-    !inferredReqs.requiresTts;
-
-  if (canFallbackToTextOnly) {
-    const triedIds = new Set(queue.map((m) => m.id));
-    const textSelection = selectCandidateModels({
-      task: opts.task,
-      mode,
-      preferredModel: opts.preferredModel,
-      requirements: {
-        ...inferredReqs,
-        requiresVision: false,
-        requiresAudioInput: false,
-        hasFileDataUri: false,
-      },
-    });
-    const textQueue = [...textSelection.primaryEligible, ...textSelection.cooledFallback].filter(
-      (m) => !triedIds.has(m.id)
-    );
-    if (textQueue.length > 0) {
-      const res = await executeQueue(textQueue, textParts, textParts);
-      if (res) return res;
-    }
-  }
-
-  if (queue.length === 0 && allCompatible.length === 0 && !lastErr) {
-    throw new Error(
-      `No compatible AI model is configured for task "${opts.task}" with current provider keys.`
-    );
-  }
-
-  throw lastErr instanceof Error
-    ? lastErr
-    : new Error(String(lastErr || `All compatible models failed for ${opts.task}.`));
+  return runCore();
 }
 
 export async function runTtsWithFallback(script: string): Promise<{
@@ -1520,6 +1866,7 @@ export async function runTtsWithFallback(script: string): Promise<{
   for (let i = 0; i < queue.length; i++) {
     const spec = queue[i];
     try {
+      recordRequestDispatch(spec.provider, spec.id, 120);
       if (spec.provider === "gemini") {
         const ttsClient = getGeminiClient("v1beta");
         const ttsResponse = await ttsClient.models.generateContent({
@@ -1590,12 +1937,13 @@ export async function probeModelsHealth(force = false): Promise<{
     await Promise.all(
       candidates.map(async (spec) => {
         const h = getHealth(spec.id);
-        const providerDisabled = providerHardDisableUntil.get(spec.provider) || 0;
+        const providerDisabled = getProviderHardDisableUntil(spec.provider);
         if (!force && (now < h.limitHitUntil || now < h.hardDisabledUntil || now < providerDisabled)) {
           return;
         }
         try {
           await withProviderConcurrency(spec.provider, async () => {
+            recordRequestDispatch(spec.provider, spec.id, 12);
             if (spec.provider === "gemini") {
               const client = getGeminiClient(spec.requiresV1Beta ? "v1beta" : undefined);
               await client.models.generateContent({
@@ -1733,6 +2081,91 @@ export function getPublicModelCatalog(mode: AiExecutionMode = "normal") {
   };
 }
 
+export function getDetailedAiUsageSnapshot(mode: AiExecutionMode = "normal", selectedModel = "auto") {
+  const now = Date.now();
+  const catalog = getPublicModelCatalog(mode);
+  const providers: Array<AiProvider> = ["gemini", "groq", "openai"];
+
+  const modelQuotaList = Object.values(MODEL_REGISTRY).map((spec) => {
+    const live = getModelLiveStatus(spec.id, now);
+    const quota = getModelQuotaSnapshot(spec.provider, spec.id, now);
+    return {
+      ...quota,
+      id: spec.id,
+      label: spec.label,
+      provider: spec.provider,
+      tier: spec.tier,
+      tasks: spec.tasks,
+      supportsVision: spec.supportsVision,
+      supportsAudioInput: spec.supportsAudioInput,
+      supportsAudioTranscription: spec.supportsAudioTranscription,
+      supportsTts: spec.supportsTts,
+      status: live.status,
+      limitHit: live.limitHit,
+    };
+  });
+
+  const providerSummaries = providers.map((prov) => {
+    const cred = getProviderCredentialIdentity(prov);
+    const provModels = modelQuotaList.filter((m) => m.provider === prov);
+    const rpmUsed = provModels.reduce((s, m) => s + m.rpmUsed, 0);
+    const rpdUsed = provModels.reduce((s, m) => s + m.rpdUsed, 0);
+    const tpmUsed = provModels.reduce((s, m) => s + m.tpmUsed, 0);
+    const totalTokensToday = provModels.reduce((s, m) => s + m.rpdTokens, 0);
+    const anyLimitHit = provModels.some((m) => m.limitHit || m.status === "limit_hit");
+    const allUnavailable = !cred.configured || provModels.every((m) => m.status === "unavailable");
+    const anyAvailable = provModels.some((m) => m.status === "available" || m.status === "untested");
+    const maxCooldown = Math.max(0, ...provModels.map((m) => m.cooldownRemainingSec));
+    const latestReset = provModels
+      .map((m) => m.estimatedResetAt)
+      .filter((x): x is string => Boolean(x))
+      .sort()
+      .reverse()[0] || null;
+    const latestError = provModels
+      .filter((m) => m.lastError && m.status !== "available" && m.status !== "unavailable")
+      .map((m) => m.lastError)[0] || null;
+
+    const healthState: "healthy" | "degraded" | "limit_hit" | "unavailable" = !cred.configured
+      ? "unavailable"
+      : anyLimitHit && !anyAvailable
+      ? "limit_hit"
+      : allUnavailable
+      ? "unavailable"
+      : anyLimitHit || maxCooldown > 0
+      ? "degraded"
+      : "healthy";
+
+    return {
+      provider: prov,
+      label: prov === "gemini" ? "Google Gemini" : prov === "groq" ? "Groq LPU" : "OpenAI",
+      configured: cred.configured,
+      keyFingerprint: cred.keyFingerprint,
+      accountScope: cred.accountScope,
+      health: healthState,
+      rpmUsed,
+      rpdUsed,
+      tpmUsed,
+      totalTokensToday,
+      cooldownRemainingSec: maxCooldown,
+      estimatedResetAt: latestReset,
+      lastError: latestError,
+      activeModels: provModels.filter((m) => m.status === "available" || m.status === "untested").length,
+      totalModels: provModels.length,
+    };
+  });
+
+  return {
+    generatedAt: new Date(now).toISOString(),
+    selectedMode: mode,
+    selectedModel,
+    activeBestModel: catalog.activeBestModel,
+    providers: providerSummaries,
+    taskRouting: catalog.taskRouting,
+    models: modelQuotaList,
+    stats: getQuotaStatsSummary(),
+  };
+}
+
 export function getRouterHealthSnapshot(now = Date.now()) {
   const out: Record<string, { healthy: boolean; limitHit: boolean; status: AiModelLiveStatus; cooldownRemainingMs: number; consecutiveFailures: number; lastError?: string }> = {};
   for (const id of Object.keys(MODEL_REGISTRY)) {
@@ -1758,7 +2191,6 @@ export function _setModelCooldownForTests(modelId: string, cooldownUntil: number
 }
 
 export function _resetRouterHealthForTests(): void {
-  modelHealth.clear();
-  providerHardDisableUntil.clear();
+  _resetQuotaStoreForTests();
   lastProbeRunAt = 0;
 }

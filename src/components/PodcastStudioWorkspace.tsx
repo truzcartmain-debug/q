@@ -10,11 +10,13 @@ import {
   Sparkles,
   Undo2,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import type {
   AiExecutionMode,
   ExportQuality,
   ExportRecord,
+  PodcastAutoStyleId,
   PodcastBrandingPreset,
   PodcastShortProject,
   PodcastSpeaker,
@@ -22,7 +24,9 @@ import type {
   VideoProject,
 } from '../types';
 import { apiFetch, mediaUrl } from '../lib/api';
+import { DIRECT_DOWNLOAD_MAX_BYTES, downloadExportFile } from '../lib/download';
 import {
+  PODCAST_AUTO_EDIT_STYLES,
   buildAutoCameraShots,
   createDefaultPodcastFx,
   createDefaultPodcastSubtitles,
@@ -39,6 +43,7 @@ import {
   PodcastInspectorPanels,
   type PodcastInspectorTab,
 } from './PodcastInspectorPanels';
+import type { StudioToolItem } from '../lib/toolCatalog';
 
 interface PodcastStudioWorkspaceProps {
   projects: VideoProject[];
@@ -47,6 +52,7 @@ interface PodcastStudioWorkspaceProps {
   onUploadPodcastMedia: (file: File) => Promise<VideoProject | null>;
   uploadProgress: { active: boolean; percent: number; fileName: string } | null;
   aiMode: AiExecutionMode;
+  onOpenAiUsageDashboard?: () => void;
   onExportComplete: (record: ExportRecord) => void;
 }
 
@@ -57,6 +63,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
   onUploadPodcastMedia,
   uploadProgress,
   aiMode,
+  onOpenAiUsageDashboard,
   onExportComplete,
 }) => {
   const [session, setSession] = useState<PodcastWorkspaceSession | null>(null);
@@ -68,6 +75,12 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
   const [targetDuration, setTargetDuration] = useState<'30s' | '45s' | '60s' | 'auto'>('45s');
   const [maxShorts, setMaxShorts] = useState(3);
   const [focusTopic, setFocusTopic] = useState('');
+  const [autoEditOpen, setAutoEditOpen] = useState(false);
+  const [autoStyleId, setAutoStyleId] = useState<PodcastAutoStyleId>('viral-interview');
+  const [autoRemoveSilence, setAutoRemoveSilence] = useState(true);
+  const [autoBroll, setAutoBroll] = useState(true);
+  const [autoSfx, setAutoSfx] = useState(true);
+  const [autoBgm, setAutoBgm] = useState(false);
 
   const [inspectorTab, setInspectorTab] = useState<PodcastInspectorTab>('speakers');
   const [selectedSpeakerId, setSelectedSpeakerId] = useState('spk_1');
@@ -78,6 +91,36 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null);
+  const [highlightedToolAnchor, setHighlightedToolAnchor] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const handleSelectCatalogTool = useCallback(
+    (tool: StudioToolItem) => {
+      if (tool.specialAction === 'auto-podcast-drawer') {
+        setAutoEditOpen(true);
+      }
+      if (tool.specialAction === 'ai-usage' && onOpenAiUsageDashboard) {
+        onOpenAiUsageDashboard();
+      }
+      if (tool.podcastTab) {
+        setInspectorTab(tool.podcastTab);
+      }
+      setHighlightedToolAnchor(tool.anchorId);
+      if (highlightTimerRef.current) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedToolAnchor(null);
+      }, 2200);
+      window.setTimeout(() => {
+        const el = document.getElementById(tool.anchorId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 80);
+    },
+    [onOpenAiUsageDashboard]
+  );
 
   const [brandingPresets, setBrandingPresets] = useState<PodcastBrandingPreset[]>([]);
   const [exportStatus, setExportStatus] = useState<{
@@ -407,6 +450,91 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
     }
   };
 
+  const handleSelectAutoStyle = (styleId: PodcastAutoStyleId) => {
+    setAutoStyleId(styleId);
+    const preset = PODCAST_AUTO_EDIT_STYLES.find((p) => p.id === styleId);
+    if (preset) {
+      setAutoRemoveSilence(preset.removeSilenceDefault);
+      setAutoBroll(preset.autoBrollDefault);
+      setAutoSfx(preset.autoSfxDefault);
+      setAutoBgm(preset.bgmDefault);
+    }
+  };
+
+  const handleRunAutoPodcastEditor = async () => {
+    if (!activeProject || analyzingStage) return;
+    setErrorBanner(null);
+    setAnalyzingStage('Running Auto Podcast Editor (faces & voice)...');
+    try {
+      let detectedSpeakers: Array<{
+        regionX: number;
+        regionY: number;
+        regionZoom: number;
+        avatarDataUrl?: string;
+      }> = [];
+      if (activeProject.hasVideo !== false) {
+        detectedSpeakers = await handleDetectFaces();
+      }
+
+      setAnalyzingStage('Starting Auto Podcast Editor pipeline...');
+      const startRes = await apiFetch(`/api/podcast/projects/${activeProject.id}/auto-edit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aiMode,
+          styleId: autoStyleId,
+          targetDuration,
+          maxShorts,
+          focusTopic,
+          detectedSpeakers,
+          removeSilence: autoRemoveSilence,
+          voiceEnhance: true,
+          autoLevel: true,
+          noiseReduction: 0.5,
+          autoBroll,
+          autoSfx,
+          backgroundMusicEnabled: autoBgm,
+        }),
+      });
+      const startData = await startRes.json();
+      if (!startRes.ok) {
+        throw new Error(startData.error || 'Could not start Auto Podcast Editor.');
+      }
+
+      const jobId = startData.jobId as string;
+      let doneSession: PodcastWorkspaceSession | null = null;
+      while (!doneSession) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const stRes = await apiFetch(`/api/podcast/analyze/${jobId}/status`);
+        const stData = await stRes.json();
+        if (!stRes.ok) throw new Error(stData.error || 'Failed checking Auto Editor status.');
+        if (stData.stage) setAnalyzingStage(stData.stage);
+        if (stData.status === 'error') {
+          throw new Error(stData.error || 'Auto Podcast Editor failed.');
+        }
+        if (stData.status === 'done' && stData.session) {
+          doneSession = stData.session;
+        }
+      }
+
+      setSession(doneSession);
+      const first = doneSession.shorts[0];
+      if (first) {
+        setCurrentTime(first.startTime);
+        setSeekRequest({ time: first.startTime, seq: Date.now() });
+        setSelectedShotId(first.shots[0]?.id || null);
+        setSelectedBrollId(first.broll[0]?.id || null);
+        setSelectedTurnId(first.dialogue[0]?.id || null);
+      }
+      if (doneSession.speakers[0]) setSelectedSpeakerId(doneSession.speakers[0].id);
+      setAutoEditOpen(false);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Auto Podcast Editor failed.');
+    } finally {
+      setAnalyzingStage(null);
+    }
+  };
+
   const handleExportPodcastShort = async () => {
     if (!activeProject || !activeShort || !session || exportStatus?.active) return;
     setErrorBanner(null);
@@ -481,9 +609,28 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
       }
 
       let finishedRecord: ExportRecord | null = null;
+      let transientPollErrors = 0;
       while (!finishedRecord) {
         await new Promise((r) => setTimeout(r, 1000));
-        const stRes = await apiFetch(`/api/podcast/export/${startData.jobId}/status`);
+        let stRes: Response;
+        try {
+          stRes = await apiFetch(`/api/podcast/export/${startData.jobId}/status`);
+        } catch (pollErr) {
+          transientPollErrors += 1;
+          if (transientPollErrors <= 5) {
+            await new Promise((r) => setTimeout(r, 600 * transientPollErrors));
+            continue;
+          }
+          throw pollErr instanceof Error
+            ? pollErr
+            : new Error('Lost connection while checking podcast export status.');
+        }
+        if (stRes.status >= 500 && stRes.status < 600 && transientPollErrors < 5) {
+          transientPollErrors += 1;
+          await new Promise((r) => setTimeout(r, 600 * transientPollErrors));
+          continue;
+        }
+        transientPollErrors = 0;
         const stData = await stRes.json();
         if (!stRes.ok) throw new Error(stData.error || 'Export check failed.');
         setExportStatus({
@@ -535,12 +682,29 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
       <div className="rounded-xl border border-zinc-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <span className="w-9 h-9 rounded-lg bg-zinc-950 text-white flex items-center justify-center shrink-0">
-            <Mic className="w-4 h-4" />
+            <Mic className="w-4 h-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h1 className="text-sm font-bold text-zinc-950 tracking-tight">
-              Podcast Studio
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-bold text-zinc-950 tracking-tight">
+                Podcast Studio
+              </h1>
+              <span className="text-[11px] font-mono text-zinc-400">·</span>
+              <button
+                id="tool-ai-usage"
+                data-tool-anchor="tool-ai-usage"
+                type="button"
+                title="Current AI routing mode — click to view AI Usage & Limits"
+                onClick={() => onOpenAiUsageDashboard?.()}
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border transition-colors cursor-pointer ${
+                  highlightedToolAnchor === 'tool-ai-usage'
+                    ? 'border-zinc-950 bg-zinc-950 text-white ring-2 ring-zinc-950/20'
+                    : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 hover:text-zinc-950'
+                }`}
+              >
+                AI: {aiMode === 'resilient' ? 'Smart Hybrid' : aiMode.charAt(0).toUpperCase() + aiMode.slice(1)}
+              </button>
+            </div>
             <p className="text-[11px] text-zinc-500 truncate">
               9:16 speaker cutouts, auto camera switching, B-roll cutaways &amp; karaoke word highlights
             </p>
@@ -550,6 +714,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {projects.length > 0 && (
             <select
+              aria-label="Select podcast project"
               value={activeProject?.id || ''}
               onChange={(e) => onSelectProject(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-xs font-semibold text-zinc-900 max-w-[240px]"
@@ -566,13 +731,14 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
           <button
             type="button"
             disabled={Boolean(uploadProgress?.active)}
+            title="Upload a multi-speaker podcast video or audio track"
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
             {uploadProgress?.active ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
             )}
             {uploadProgress?.active
               ? `Uploading ${uploadProgress.percent}%`
@@ -674,6 +840,20 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                     <button
                       type="button"
                       disabled={Boolean(analyzingStage)}
+                      onClick={() => setAutoEditOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-60 ${
+                        autoEditOpen
+                          ? 'border-zinc-950 bg-zinc-950 text-white'
+                          : 'border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-950'
+                      }`}
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      Auto Podcast Editor
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(analyzingStage)}
                       onClick={handleRunPodcastAiAnalysis}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
                     >
@@ -759,6 +939,128 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                   </div>
                 </div>
 
+                {/* Auto Podcast Editor Configuration Drawer */}
+                {autoEditOpen && (
+                  <div
+                    id="tool-podcast-auto-editor"
+                    data-tool-anchor="tool-podcast-auto-editor"
+                    className={`rounded-lg border bg-zinc-50 p-3 space-y-3 transition-all duration-150 ${
+                      highlightedToolAnchor === 'tool-podcast-auto-editor'
+                        ? 'border-zinc-950 ring-2 ring-zinc-950/20'
+                        : 'border-zinc-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-zinc-950">
+                          One-Click Auto Podcast Editor
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          Choose an editing style to automatically transcribe, diarize speakers, cut silences, add camera cuts, B-roll, SFX, hooks &amp; captions for preview before export.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(analyzingStage)}
+                        onClick={handleRunAutoPodcastEditor}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      >
+                        {analyzingStage ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Wand2 className="w-3.5 h-3.5" />
+                        )}
+                        {analyzingStage || 'Run Auto Podcast Edit'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                      {PODCAST_AUTO_EDIT_STYLES.map((preset) => {
+                        const selected = autoStyleId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleSelectAutoStyle(preset.id)}
+                            className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-zinc-950 bg-white ring-1 ring-zinc-950'
+                                : 'border-zinc-200 bg-white/80 hover:bg-white'
+                            }`}
+                          >
+                            <p className="text-xs font-semibold text-zinc-950">{preset.label}</p>
+                            <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+                              {preset.tagline}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-zinc-200 text-[11px] font-semibold text-zinc-800">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoRemoveSilence}
+                          onChange={(e) => setAutoRemoveSilence(e.target.checked)}
+                          className="accent-zinc-950 cursor-pointer"
+                        />
+                        Auto-Remove Silence
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoBroll}
+                          onChange={(e) => setAutoBroll(e.target.checked)}
+                          className="accent-zinc-950 cursor-pointer"
+                        />
+                        Auto B-Roll Search &amp; Insert
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoSfx}
+                          onChange={(e) => setAutoSfx(e.target.checked)}
+                          className="accent-zinc-950 cursor-pointer"
+                        />
+                        Auto Sound Effects
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoBgm}
+                          onChange={(e) => setAutoBgm(e.target.checked)}
+                          className="accent-zinc-950 cursor-pointer"
+                        />
+                        Ducked Background Music
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {/* AI Pipeline Routing / Fallback Notice */}
+                {session.aiRoutingSummary && (
+                  <div
+                    className={`rounded-lg border px-3 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                      session.aiRoutingSummary.usedLocalFallback
+                        ? 'border-amber-200 bg-amber-50 text-amber-900'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-700'
+                    }`}
+                  >
+                    <span className="font-medium">
+                      {session.aiRoutingSummary.usedLocalFallback
+                        ? 'Smart Hybrid Local Fallback used (cloud AI providers unavailable or quota-limited) — verify & adjust timings below.'
+                        : 'AI Pipeline Complete'}
+                    </span>
+                    <span className="font-mono text-[10px] text-zinc-600">
+                      {session.aiRoutingSummary.asrModel ? `ASR: ${session.aiRoutingSummary.asrModel} · ` : ''}
+                      {session.aiRoutingSummary.reasoningModel
+                        ? `Reasoning: ${session.aiRoutingSummary.reasoningModel}`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+
                 {/* Short Clips Strip */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                   {session.shorts.map((sh) => {
@@ -797,24 +1099,34 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
               {/* Center Stage: Left 9:16 Podcast Preview + Export | Right Multi-Tool Inspector */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                 <div className="lg:col-span-5 rounded-xl border border-zinc-200 bg-white p-3.5 space-y-3">
-                  <PodcastPreviewCanvas
-                    project={activeProject}
-                    short={activeShort}
-                    speakers={session.speakers}
-                    waveformPeaks={session.waveformPeaks}
-                    currentTime={currentTime}
-                    isPlaying={isPlaying}
-                    onTimeUpdate={setCurrentTime}
-                    onPlayPause={setIsPlaying}
-                    seekRequest={seekRequest}
-                    onUpdateFx={(fxPatch) =>
-                      updateActiveShort({ fx: { ...activeShort.fx, ...fxPatch } })
-                    }
-                    selectedSpeakerId={selectedSpeakerId}
-                  />
+                  <div className="rounded-xl bg-zinc-950 p-2 sm:p-2.5 border border-zinc-900">
+                    <PodcastPreviewCanvas
+                      project={activeProject}
+                      short={activeShort}
+                      speakers={session.speakers}
+                      waveformPeaks={session.waveformPeaks}
+                      currentTime={currentTime}
+                      isPlaying={isPlaying}
+                      onTimeUpdate={setCurrentTime}
+                      onPlayPause={setIsPlaying}
+                      seekRequest={seekRequest}
+                      onUpdateFx={(fxPatch) =>
+                        updateActiveShort({ fx: { ...activeShort.fx, ...fxPatch } })
+                      }
+                      selectedSpeakerId={selectedSpeakerId}
+                    />
+                  </div>
 
                   {/* Short Range & Export Controls */}
-                  <div className="pt-2 border-t border-zinc-200 space-y-2.5">
+                  <div
+                    id="tool-podcast-export"
+                    data-tool-anchor="tool-podcast-export"
+                    className={`pt-2 border-t border-zinc-200 space-y-2.5 rounded-lg transition-all duration-150 ${
+                      highlightedToolAnchor === 'tool-podcast-export'
+                        ? 'ring-2 ring-zinc-950/25 p-2 -m-1 bg-zinc-50'
+                        : ''
+                    }`}
+                  >
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <label className="space-y-1 text-[10px] font-medium text-zinc-600">
                         <span>Start (s)</span>
@@ -905,13 +1217,35 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                           <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                           <span className="truncate">{exportStatus.result.filename}</span>
                         </div>
-                        <a
-                          href={mediaUrl(exportStatus.result.downloadUrl)}
-                          download={exportStatus.result.filename}
-                          className="px-2.5 py-1 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800 shrink-0"
-                        >
-                          Download MP4
-                        </a>
+                        {exportStatus.result.sizeBytes > 0 &&
+                        exportStatus.result.sizeBytes <= DIRECT_DOWNLOAD_MAX_BYTES ? (
+                          <a
+                            href={mediaUrl(exportStatus.result.downloadUrl)}
+                            download={exportStatus.result.filename}
+                            className="px-2.5 py-1 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800 shrink-0"
+                          >
+                            Download MP4
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const rec = exportStatus.result;
+                              if (!rec) return;
+                              void downloadExportFile(
+                                rec.previewUrl || rec.downloadUrl,
+                                rec.filename
+                              ).catch((err) =>
+                                setErrorBanner(
+                                  err instanceof Error ? err.message : 'Failed to download MP4.'
+                                )
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800 shrink-0 cursor-pointer"
+                          >
+                            Download MP4
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -925,6 +1259,8 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                     aiMode={aiMode}
                     activeTab={inspectorTab}
                     onTabChange={setInspectorTab}
+                    highlightedToolAnchor={highlightedToolAnchor}
+                    onSelectCatalogTool={handleSelectCatalogTool}
                     speakers={session.speakers}
                     selectedSpeakerId={selectedSpeakerId}
                     onSelectSpeaker={setSelectedSpeakerId}
@@ -932,6 +1268,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                     onDetectFaces={handleDetectFaces}
                     detectingFaces={detectingFaces}
                     short={activeShort}
+                    currentTime={currentTime}
                     onUpdateShort={updateActiveShort}
                     selectedShotId={selectedShotId}
                     onSelectShot={setSelectedShotId}

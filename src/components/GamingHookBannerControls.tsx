@@ -130,7 +130,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
               >
                 Hook Text (2 lines supported)
               </label>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
                 <button
                   type="button"
                   onClick={() =>
@@ -144,6 +144,22 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
                   <span>Use Clip Hook</span>
                 </button>
+                {clip.onScreenTexts?.some((t) => t.text.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const firstOst =
+                        clip.onScreenTexts?.find((t) => t.text.trim())?.text || '';
+                      if (firstOst.trim()) {
+                        patchCfg({ text: formatHookLinesFromText(firstOst) });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                    title="Fill from active On-Screen Text"
+                  >
+                    <span>Use On-Screen</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => patchCfg({ uppercase: !cfg.uppercase })}

@@ -8,6 +8,7 @@ import type {
 import {
   PODCAST_SUBTITLE_FONTS,
   clampNum,
+  computeFaceTrackingZoomMultiplier,
   computeFullFramePlacement,
   computeSingleSpeakerPlacement,
   computeTwoSpeakerPlacements,
@@ -15,6 +16,12 @@ import {
   findActiveBrollAtTime,
   findActiveShotAtTime,
 } from '../lib/podcastStudio';
+import { resolveColorCorrectionMath } from '../lib/colorCorrection';
+import {
+  BACKGROUND_MUSIC_TRACKS,
+  getBackgroundMusicTimeAtClipRel,
+} from '../lib/backgroundMusic';
+import { SFX_BY_ID } from '../data/sfxLibrary';
 import { resolveCinematicGlowCssFontStack } from '../lib/cinematicGlow';
 import {
   getPodcastImageSegmenter,
@@ -55,6 +62,9 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
   const [mediaReady, setMediaReady] = useState(false);
 
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+  const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
+  const triggeredSfxRef = useRef<Set<string>>(new Set());
+  const prevPlayTimeRef = useRef<number>(currentTime);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const segmenterRef = useRef<Awaited<ReturnType<typeof getPodcastImageSegmenter>> | null>(null);
   const brollCacheRef = useRef<
@@ -155,10 +165,12 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
     if (Math.abs(mediaRef.current.currentTime - clamped) > 0.03) {
       mediaRef.current.currentTime = clamped;
     }
+    triggeredSfxRef.current.clear();
+    prevPlayTimeRef.current = clamped;
     onTimeUpdate(clamped);
   }, [seekRequest, project.duration, onTimeUpdate]);
 
-  // Sync play/pause & audio gain on media element
+  // Sync play/pause & audio gain on main media + optional BGM preview with dialogue ducking
   useEffect(() => {
     const el = mediaRef.current;
     if (!el) return;
@@ -167,12 +179,94 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
     if (isPlaying) {
       if (el.currentTime < short.startTime - 0.05 || el.currentTime >= short.endTime) {
         el.currentTime = short.startTime;
+        triggeredSfxRef.current.clear();
       }
       el.play().catch(() => onPlayPause(false));
     } else {
       el.pause();
     }
   }, [isPlaying, short.startTime, short.endTime, short.fx.audioMuted, short.fx.audioGain, onPlayPause]);
+
+  useEffect(() => {
+    const bgmEl = bgmAudioRef.current;
+    if (!bgmEl) return;
+    const bgmActive = Boolean(
+      isPlaying &&
+        !short.fx.audioMuted &&
+        short.fx.backgroundMusicEnabled &&
+        short.fx.backgroundMusicTrack &&
+        short.fx.backgroundMusicTrack !== 'none'
+    );
+    if (!bgmActive) {
+      bgmEl.pause();
+      return;
+    }
+    const clipDur = Math.max(0.5, short.endTime - short.startTime);
+    const rel = clampNum(currentTime - short.startTime, 0, clipDur);
+    const targetTrackT = getBackgroundMusicTimeAtClipRel(rel, clipDur, 46, 113);
+    if (Math.abs(bgmEl.currentTime - targetTrackT) > 0.45) {
+      bgmEl.currentTime = targetTrackT;
+    }
+    const speakingNow = short.dialogue.some((d) => currentTime >= d.start - 0.08 && currentTime <= d.end + 0.08);
+    const baseVol = clampNum(short.fx.backgroundMusicVolume ?? 0.22, 0.02, 0.9);
+    const duckFactor = speakingNow ? 1 - clampNum(short.fx.bgmDucking ?? 0.72, 0, 0.88) * 0.78 : 1;
+    bgmEl.volume = clampNum(baseVol * duckFactor, 0.01, 1);
+    if (bgmEl.paused) {
+      bgmEl.play().catch(() => undefined);
+    }
+  }, [
+    isPlaying,
+    currentTime,
+    short.startTime,
+    short.endTime,
+    short.dialogue,
+    short.fx.audioMuted,
+    short.fx.backgroundMusicEnabled,
+    short.fx.backgroundMusicTrack,
+    short.fx.backgroundMusicVolume,
+    short.fx.bgmDucking,
+  ]);
+
+  // Trigger preview SFX cues cleanly on playback crossing
+  useEffect(() => {
+    if (!isPlaying || short.fx.audioMuted || !short.fx.sfxEnabled) {
+      prevPlayTimeRef.current = currentTime;
+      return;
+    }
+    const cues = short.fx.sfxCues || [];
+    const prevT = prevPlayTimeRef.current;
+    if (currentTime < prevT - 0.25) {
+      triggeredSfxRef.current.clear();
+    }
+    for (const cue of cues) {
+      if (triggeredSfxRef.current.has(cue.id)) continue;
+      if (cue.start >= prevT - 0.06 && cue.start <= currentTime + 0.08) {
+        triggeredSfxRef.current.add(cue.id);
+        const sfxAsset = SFX_BY_ID[cue.sfxId as keyof typeof SFX_BY_ID];
+        if (sfxAsset?.url) {
+          try {
+            const audio = new Audio(mediaUrl(sfxAsset.url));
+            audio.volume = clampNum(
+              (cue.volume ?? 0.85) * (short.fx.sfxVolume ?? 0.85),
+              0.05,
+              1
+            );
+            audio.play().catch(() => undefined);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+    prevPlayTimeRef.current = currentTime;
+  }, [
+    isPlaying,
+    currentTime,
+    short.fx.audioMuted,
+    short.fx.sfxEnabled,
+    short.fx.sfxVolume,
+    short.fx.sfxCues,
+  ]);
 
   // Main real-time 9:16 Podcast Compositor RAF Loop
   useEffect(() => {
@@ -305,12 +399,36 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
                 curSpeakers.find((s) => s.id !== spk1?.id) ||
                 curSpeakers[0];
 
-              // Smooth shot entry progress for crossfade transitions (steady framing, zero zoom-in/zoom-back)
               let shotAlpha = 1.0;
               if (activeShot && activeShot.transition === 'crossfade') {
                 const td = Math.max(0.06, activeShot.transitionDuration || 0.16);
                 const elap = clampNum((t - activeShot.start) / td, 0, 1);
                 shotAlpha = 0.25 + 0.75 * elap;
+              }
+
+              const dynamicZoom = activeShot
+                ? computeFaceTrackingZoomMultiplier({
+                    timeSec: t,
+                    shotStart: activeShot.start,
+                    shotEnd: activeShot.end,
+                    transition: activeShot.transition,
+                    transitionDuration: activeShot.transitionDuration,
+                    faceTrackingZoom: curShort.fx.faceTrackingZoom,
+                    autoZoomIntensity: curShort.fx.autoZoomIntensity,
+                  })
+                : 1.0;
+
+              const ccMath = resolveColorCorrectionMath({
+                colorGrade: curShort.fx.colorGrade || 'none',
+                sharpness: curShort.fx.sharpness ?? 0,
+                ccBrightness: curShort.fx.ccBrightness ?? 0,
+                ccContrast: curShort.fx.ccContrast ?? 0,
+                ccSaturation: curShort.fx.ccSaturation ?? 0,
+              });
+
+              ctx.save();
+              if (ccMath.previewFilterCss) {
+                ctx.filter = ccMath.previewFilterCss;
               }
 
               if (activeShot?.shotType === 'full-frame') {
@@ -321,14 +439,18 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
                   outH: targetH,
                   fitMode: 'contain',
                 });
+                const swZ = full.srcRect.w / dynamicZoom;
+                const shZ = full.srcRect.h / dynamicZoom;
+                const sxZ = full.srcRect.x + (full.srcRect.w - swZ) / 2;
+                const syZ = full.srcRect.y + (full.srcRect.h - shZ) / 2;
                 ctx.save();
                 ctx.globalAlpha = shotAlpha;
                 ctx.drawImage(
                   media,
-                  full.srcRect.x,
-                  full.srcRect.y,
-                  full.srcRect.w,
-                  full.srcRect.h,
+                  sxZ,
+                  syZ,
+                  swZ,
+                  shZ,
                   full.dstRect.x,
                   full.dstRect.y,
                   full.dstRect.w,
@@ -362,7 +484,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
                   outW: targetW,
                   outH: targetH,
                   speaker: spk1,
-                  zoomMultiplier: 1.0,
+                  zoomMultiplier: dynamicZoom,
                 });
                 renderCutoutSpeakerToCanvas({
                   targetCtx: ctx,
@@ -373,6 +495,8 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
                   compositeAlpha: shotAlpha,
                 });
               }
+
+              ctx.restore();
             } else {
               const activeTurn = curShort.dialogue.find((d) => t >= d.start && t <= d.end);
               const spk = curSpeakers.find((s) => s.id === activeTurn?.speakerId) || curSpeakers[0];
@@ -536,6 +660,17 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
             className="hidden"
           />
         )}
+
+        {short.fx.backgroundMusicEnabled &&
+          short.fx.backgroundMusicTrack === 'joyful-chess' && (
+            <audio
+              ref={bgmAudioRef}
+              src={mediaUrl(BACKGROUND_MUSIC_TRACKS['joyful-chess'].url)}
+              crossOrigin="anonymous"
+              preload="auto"
+              className="hidden"
+            />
+          )}
 
         {!mediaReady && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-xs text-zinc-400">
@@ -815,10 +950,16 @@ function drawKaraokeSubtitles(
         }
 
         // 2. Multi-pass radial bloom (wide atmospheric cloud -> saturated mid halo -> tight hot corona)
+        const cleanHex = String(lineGlowHex || '#FFFFFF').replace('#', '');
+        const gR = parseInt(cleanHex.slice(0, 2) || 'ff', 16) || 0;
+        const gG = parseInt(cleanHex.slice(2, 4) || 'ff', 16) || 0;
+        const gB = parseInt(cleanHex.slice(4, 6) || 'ff', 16) || 0;
+        const lumBalance = 0.299 * gR + 0.587 * gG + 0.114 * gB > 220 ? 0.68 : 1.0;
+
         const glowPasses = [
-          { blur: baseGlowBlur * 2.1, alpha: clampNum(cg.glowOpacity * 0.52, 0.15, 0.85) },
-          { blur: baseGlowBlur * 1.15, alpha: clampNum(cg.glowOpacity * 0.78, 0.25, 0.95) },
-          { blur: Math.max(4, baseGlowBlur * 0.45), alpha: clampNum(cg.glowOpacity * 0.95, 0.35, 1.0) },
+          { blur: baseGlowBlur * 2.1, alpha: clampNum(cg.glowOpacity * 0.52 * lumBalance, 0.12, 0.85) },
+          { blur: baseGlowBlur * 1.15, alpha: clampNum(cg.glowOpacity * 0.78 * lumBalance, 0.18, 0.95) },
+          { blur: Math.max(4, baseGlowBlur * 0.45), alpha: clampNum(cg.glowOpacity * 0.95 * lumBalance, 0.25, 1.0) },
         ];
         for (const gp of glowPasses) {
           ctx.save();
@@ -832,10 +973,10 @@ function drawKaraokeSubtitles(
           ctx.restore();
         }
 
-        // 3. Crisp outline + solid foreground text core
+        // 3. Crisp outline (only when preset/config enables stroke) + solid foreground text core
         ctx.shadowColor = 'transparent';
         ctx.shadowBlur = 0;
-        if (cfg.strokeEnabled && cfg.strokeWidth > 0.1) {
+        if (cg.strokeEnabled && cfg.strokeEnabled && cfg.strokeWidth > 0.1) {
           ctx.lineJoin = 'round';
           ctx.miterLimit = 2;
           ctx.lineWidth = Math.min(2.8, cfg.strokeWidth) * scaleFactor * fitScale;

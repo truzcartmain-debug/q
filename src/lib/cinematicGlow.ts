@@ -87,11 +87,11 @@ export const CINEMATIC_GLOW_DYNAMIC_PALETTES: ReadonlyArray<{
   line1GlowColor: string;
   line2GlowColor: string;
 }> = [
-  { line1Color: '#FFD700', line2Color: '#FFFFFF', line1GlowColor: '#FFD700', line2GlowColor: '#FFFFFF' }, // 1. Yellow + White
-  { line1Color: '#00E5FF', line2Color: '#FFFFFF', line1GlowColor: '#00E5FF', line2GlowColor: '#FFFFFF' }, // 2. Cyan + White
-  { line1Color: '#39FF14', line2Color: '#FFFFFF', line1GlowColor: '#39FF14', line2GlowColor: '#FFFFFF' }, // 3. Green + White
-  { line1Color: '#FF3333', line2Color: '#FFFFFF', line1GlowColor: '#FF3333', line2GlowColor: '#FFFFFF' }, // 4. Red + White
-  { line1Color: '#FF8C00', line2Color: '#FFFFFF', line1GlowColor: '#FF8C00', line2GlowColor: '#FFFFFF' }, // 5. Orange + White
+  { line1Color: '#FFFFFF', line2Color: '#FDE047', line1GlowColor: '#FFFFFF', line2GlowColor: '#F59E0B' }, // 1. Crisp White + Gold/Amber
+  { line1Color: '#FFFFFF', line2Color: '#22D3EE', line1GlowColor: '#FFFFFF', line2GlowColor: '#0EA5E9' }, // 2. Crisp White + Electric Cyan/Azure
+  { line1Color: '#FFFFFF', line2Color: '#86EFAC', line1GlowColor: '#FFFFFF', line2GlowColor: '#22C55E' }, // 3. Crisp White + Emerald Mint
+  { line1Color: '#FFFFFF', line2Color: '#FF6B6B', line1GlowColor: '#FFFFFF', line2GlowColor: '#E11D48' }, // 4. Crisp White + Crimson Rose
+  { line1Color: '#FFFFFF', line2Color: '#FFA94D', line1GlowColor: '#FFFFFF', line2GlowColor: '#F97316' }, // 5. Crisp White + Sunset Amber
 ];
 
 const VALID_PRESETS = new Set<CinematicGlowPresetId>([
@@ -303,47 +303,47 @@ const REFERENCE_PRESETS: Record<CinematicGlowPresetId, ResolvedCinematicGlowConf
     presetId: 'new-color-combos',
     line1FontFamily: 'Poppins',
     line2FontFamily: 'Poppins',
-    fontWeight: 'extrabold',
-    fontSize: 1.0,
-    line1Size: 1.0,
-    line2Size: 1.02,
-    letterSpacing: 0.05,
+    fontWeight: 'bold',
+    fontSize: 0.98,
+    line1Size: 0.90,
+    line2Size: 1.14,
+    letterSpacing: 0.06,
     lineSpacing: 5,
     uppercase: true,
     glowEnabled: true,
     separateGlowPerLine: true,
-    glowColor: '#FFD700',
-    line1GlowColor: '#FFD700',
-    line2GlowColor: '#FFFFFF',
-    glowIntensity: 1.55,
-    glowRadius: 24,
-    glowSpread: 1.35,
+    glowColor: '#F59E0B',
+    line1GlowColor: '#FFFFFF',
+    line2GlowColor: '#F59E0B',
+    glowIntensity: 1.60,
+    glowRadius: 25,
+    glowSpread: 1.40,
     glowOpacity: 0.96,
-    glowBlur: 22,
+    glowBlur: 24,
     shadowEnabled: true,
     shadowColor: '#000000',
-    shadowOpacity: 0.92,
-    shadowBlur: 14,
+    shadowOpacity: 0.90,
+    shadowBlur: 15,
     shadowOffsetX: 0,
-    shadowOffsetY: 5,
-    strokeEnabled: true,
+    shadowOffsetY: 4,
+    strokeEnabled: false,
     strokeColor: '#000000',
-    strokeThickness: 1.4,
+    strokeThickness: 1.2,
     strokeOpacity: 0.9,
-    wordRevealSpeed: 1.04,
-    entranceDuration: 0.22,
-    exitDuration: 0.26,
+    wordRevealSpeed: 1.02,
+    entranceDuration: 0.23,
+    exitDuration: 0.28,
     glowTransitionSpeed: 1.0,
     animationTiming: 'ease-out',
-    holdDuration: 0.85,
+    holdDuration: 0.88,
     lightningGraphicEnabled: false,
     lightningGraphicScale: 1.0,
     lightningGraphicOffsetX: 0,
     lightningGraphicOffsetY: 0,
-    mainTextColor: '#FFD700',
-    secondaryTextColor: '#FFFFFF',
-    line1Color: '#FFD700',
-    line2Color: '#FFFFFF',
+    mainTextColor: '#FFFFFF',
+    secondaryTextColor: '#FDE047',
+    line1Color: '#FFFFFF',
+    line2Color: '#FDE047',
     wordColors: {},
     dynamicTextColors: true,
     colorSeed: 1,
@@ -361,10 +361,10 @@ export const CINEMATIC_GLOW_PRESET_META: Array<{
   {
     id: 'new-color-combos',
     label: 'New 5-Color Glow',
-    subtitle: 'Yellow, Cyan, Green, Red & Orange + White',
+    subtitle: 'White + Gold, Cyan, Mint, Crimson & Amber',
     sampleLine1: 'THIS IS THE SECRET',
     sampleLine2: 'NOBODY TELLS YOU.',
-    accentHex: '#FFD700',
+    accentHex: '#FDE047',
   },
   {
     id: 'emerald-cinematic',
@@ -1002,10 +1002,10 @@ export function getCinematicGlowTimeline(params: {
   l2Lines: string[];
   cfg: ResolvedCinematicGlowConfig;
 }): CinematicGlowTimeline {
-  const { beatStart, beatEnd, l1Lines, l2Lines, cfg } = params;
+  const { beatStart, beatEnd, words, l1Lines, l2Lines, cfg } = params;
   const rawDur = Math.max(0.28, beatEnd - beatStart);
   const exitDur = Math.min(rawDur * 0.34, clampVal(cfg.exitDuration, 0.08, 0.9));
-  const exitStart = Math.max(0.14, rawDur - exitDur);
+  let exitStart = Math.max(0.14, rawDur - exitDur);
   const exitEnd = rawDur;
 
   const l1Tokens = l1Lines.join(' ').trim().split(/\s+/).filter(Boolean);
@@ -1032,40 +1032,85 @@ export function getCinematicGlowTimeline(params: {
     };
   }
 
-  // Spread starts cleanly across reveal window with Line 1 -> Line 2 sequential flow
-  const hasBothLines = l1Tokens.length > 0 && l2Tokens.length > 0;
-  const lineGap = hasBothLines ? Math.min(0.11 / speed, maxRevealSpan * 0.1) : 0;
-  const availForStarts = Math.max(0.06, maxRevealSpan - perWordFade * 0.82 - lineGap);
-  const stepPerWord =
-    totalWords > 1
-      ? Math.min(0.22 / speed, availForStarts / Math.max(1, totalWords - 1))
-      : 0;
+  const validSpeechWords = Array.isArray(words)
+    ? words.filter((w) => w && Number.isFinite(w.start) && Number.isFinite(w.end))
+    : [];
 
-  let cursor = 0.02;
-  for (let i = 0; i < l1Tokens.length; i++) {
-    const startSec = Math.min(exitStart - 0.1, cursor);
-    const endSec = Math.min(exitStart - 0.02, startSec + perWordFade);
-    const glowEndSec = Math.min(exitStart - 0.01, startSec + glowFade);
-    l1Windows.push({ text: l1Tokens[i], startSec, endSec, glowEndSec });
-    cursor += stepPerWord;
+  const starts: number[] = [];
+  let maxSpokenWordStart = 0;
+
+  if (validSpeechWords.length >= 2) {
+    // Sync each word directly to its spoken voice start relative to beatStart
+    const maxAllowedStart = Math.max(0.06, rawDur - 0.14);
+    for (let i = 0; i < totalWords; i++) {
+      const mappedIdx =
+        totalWords === validSpeechWords.length
+          ? i
+          : Math.min(
+              validSpeechWords.length - 1,
+              Math.floor((i / Math.max(1, totalWords)) * validSpeechWords.length)
+            );
+      const rawRel = Math.max(0.01, validSpeechWords[mappedIdx].start - beatStart);
+      starts.push(clampVal(rawRel, 0.01, maxAllowedStart));
+    }
+    for (let i = 1; i < starts.length; i++) {
+      const minStep = 0.025;
+      if (starts[i] < starts[i - 1] + minStep) {
+        starts[i] = Math.min(maxAllowedStart, starts[i - 1] + minStep);
+      }
+    }
+    maxSpokenWordStart = starts[starts.length - 1] ?? 0.01;
+    // Never start exit fade before the final spoken word has been revealed
+    const minExitForLastWord = Math.min(rawDur - 0.06, maxSpokenWordStart + Math.min(0.16, perWordFade * 0.6));
+    if (exitStart < minExitForLastWord) {
+      exitStart = Math.max(exitStart, minExitForLastWord);
+    }
+  } else if (validSpeechWords.length === 1) {
+    const singleRel = clampVal(validSpeechWords[0].start - beatStart, 0.01, Math.max(0.06, rawDur - 0.16));
+    const avail = Math.max(0.08, exitStart - singleRel - perWordFade * 0.65);
+    const step = totalWords > 1 ? avail / (totalWords - 1) : 0;
+    for (let i = 0; i < totalWords; i++) {
+      starts.push(Math.min(exitStart - 0.08, singleRel + i * step));
+    }
+  } else {
+    // Balanced speech-cadence fallback across reveal budget when word timestamps are unavailable
+    const hasBothLines = l1Tokens.length > 0 && l2Tokens.length > 0;
+    const lineGap = hasBothLines ? Math.min(0.14 / speed, maxRevealSpan * 0.12) : 0;
+    const availForStarts = Math.max(0.06, maxRevealSpan - perWordFade * 0.72 - lineGap);
+    const stepPerWord =
+      totalWords > 1
+        ? Math.min(0.28 / speed, availForStarts / Math.max(1, totalWords - 1))
+        : 0;
+    let cursor = 0.02;
+    for (let i = 0; i < l1Tokens.length; i++) {
+      starts.push(Math.min(exitStart - 0.1, cursor));
+      cursor += stepPerWord;
+    }
+    if (hasBothLines) cursor += lineGap;
+    for (let i = 0; i < l2Tokens.length; i++) {
+      starts.push(Math.min(exitStart - 0.08, cursor));
+      cursor += stepPerWord;
+    }
   }
 
-  if (hasBothLines) {
-    cursor += lineGap;
+  for (let i = 0; i < l1Tokens.length; i++) {
+    const startSec = Math.min(exitStart - 0.06, starts[i] ?? 0.02);
+    const endSec = Math.min(exitStart - 0.01, startSec + perWordFade);
+    const glowEndSec = Math.min(exitStart - 0.005, startSec + glowFade);
+    l1Windows.push({ text: l1Tokens[i], startSec, endSec, glowEndSec });
   }
 
   for (let i = 0; i < l2Tokens.length; i++) {
-    const startSec = Math.min(exitStart - 0.08, cursor);
-    const endSec = Math.min(exitStart - 0.02, startSec + perWordFade);
-    const glowEndSec = Math.min(exitStart - 0.01, startSec + glowFade);
+    const startSec = Math.min(exitStart - 0.05, starts[l1Tokens.length + i] ?? 0.04);
+    const endSec = Math.min(exitStart - 0.01, startSec + perWordFade);
+    const glowEndSec = Math.min(exitStart - 0.005, startSec + glowFade);
     l2Windows.push({ text: l2Tokens[i], startSec, endSec, glowEndSec });
-    cursor += stepPerWord;
   }
 
   const hammerStartSec =
     l2Windows[0]?.startSec ??
     (l1Windows.length > 0 ? l1Windows[l1Windows.length - 1].startSec : 0.05);
-  const hammerEndSec = Math.min(exitStart - 0.02, hammerStartSec + perWordFade * 1.1);
+  const hammerEndSec = Math.min(exitStart - 0.01, hammerStartSec + perWordFade * 1.1);
 
   return {
     l1Windows,
@@ -1188,8 +1233,10 @@ export function buildCinematicGlowCssTextShadow(params: {
 
   if (cfg.glowEnabled && glowFactor > 0.01 && metrics.glowRadiusPx > 0.1) {
     const rgb = hexToRgb(glowHex);
+    const glowLum = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+    const lumBalance = glowLum > 0.86 ? 0.68 : 1.0;
     const intensity = Math.min(2.4, glowFactor);
-    const baseOp = cfg.glowOpacity;
+    const baseOp = cfg.glowOpacity * lumBalance;
     const spread = cfg.glowSpread;
     const blur = Math.max(1.5, metrics.glowBlurPx);
 

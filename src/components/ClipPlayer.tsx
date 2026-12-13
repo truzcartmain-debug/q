@@ -4148,6 +4148,27 @@ export function ClipPlayer({
                 );
               })}
 
+          {/* Subtitle Cue Indicators on Scrubber */}
+          {Array.isArray(clip.captions) &&
+            clip.captions.length > 0 &&
+            clip.captions.map((beat) => {
+              const durDenom = Math.max(0.1, project.duration);
+              const effStart = beat.start + captionOffset;
+              const effEnd = beat.end + captionOffset;
+              if (effEnd <= 0 || effStart >= project.duration) return null;
+              const leftPct = Math.max(0, (effStart / durDenom) * 100);
+              const rightPct = Math.min(100, (effEnd / durDenom) * 100);
+              const widthPct = Math.max(0.35, rightPct - leftPct);
+              return (
+                <div
+                  key={beat.id}
+                  title={beat.text}
+                  style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                  className="absolute bottom-0 h-1 bg-teal-400/90 z-10 pointer-events-none"
+                />
+              );
+            })}
+
           {/* SFX Cue Pins */}
           {clip.sfxEnabled &&
             Array.isArray(clip.sfxCues) &&

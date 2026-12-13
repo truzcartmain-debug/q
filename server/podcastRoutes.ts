@@ -7,6 +7,7 @@ import multer from "multer";
 import { Readable } from "stream";
 import { GoogleGenAI, Type } from "@google/genai";
 import {
+  applyAutoPodcastStyleToShort,
   buildAutoCameraShots,
   clampNum,
   computeFullFramePlacement,
@@ -23,10 +24,17 @@ import {
 } from "../src/lib/podcastStudio.ts";
 import { getAssFontEmScale } from "../src/lib/cinematicGlow.ts";
 import { parseImportedBrandingPresets } from "../src/lib/presets.ts";
+import {
+  remapTimelineForRemovedSilence,
+  type SpeechKeepSegment,
+} from "../src/lib/silenceRemoval.ts";
+import { SFX_CATALOG } from "../src/data/sfxLibrary.ts";
 import type {
   AspectRatio,
   CaptionWord,
   ExportQuality,
+  PodcastAudioSfxCue,
+  PodcastAutoStyleId,
   PodcastBrandingPreset,
   PodcastBrollItem,
   PodcastDialogueTurn,
@@ -38,7 +46,18 @@ import type {
   PodcastWatermarkConfig,
   PodcastWorkspaceSession,
 } from "../src/types.ts";
-import type { AiExecutionMode, runTaskWithFallback as RunTaskFn } from "./aiRouter.ts";
+import {
+  getProviderKeys,
+  transcribeAudioWithWordTimestamps,
+  type AiExecutionMode,
+  type runTaskWithFallback as RunTaskFn,
+} from "./aiRouter.ts";
+import {
+  buildSharedColorCorrectionFilters,
+  buildSharedPodcastAudioFilterGraph,
+  detectSpeechKeepSegments,
+  generatePodcastShortMarketingMetadata,
+} from "./mediaPipeline.ts";
 
 export interface PodcastRoutesDeps {
   WORK_ROOT: string;
@@ -494,12 +513,13 @@ function buildPodcastAssContent(params: {
           .padStart(2, "0")
           .toUpperCase();
 
+        const cgCoreStrokeTag = cg && !cg.strokeEnabled ? "\\bord0\\shad0" : "";
         const coreText = ln.words
           .map((w) => {
             const col = hexToAssColor(w.highlightHex, 1);
             const popScaleX = Math.max(40, Math.round(scaleX * w.scale * fitScale));
             const popScaleY = Math.max(40, Math.round(100 * w.scale * fitScale));
-            return `{${cgFontTag}\\1c${col}\\fscx${popScaleX}\\fscy${popScaleY}}${escapeAssText(w.text)}`;
+            return `{${cgFontTag}${cgCoreStrokeTag}\\1c${col}\\fscx${popScaleX}\\fscy${popScaleY}}${escapeAssText(w.text)}`;
           })
           .join(" ");
 
@@ -547,16 +567,16 @@ function buildPodcastAssContent(params: {
               const gR = parseInt(cleanHex.slice(0, 2) || "ff", 16) || 0;
               const gG = parseInt(cleanHex.slice(2, 4) || "ff", 16) || 0;
               const gB = parseInt(cleanHex.slice(4, 6) || "ff", 16) || 0;
-              const lumScale = 0.299 * gR + 0.587 * gG + 0.114 * gB > 220 ? 0.7 : 1.0;
+              const lumScale = 0.299 * gR + 0.587 * gG + 0.114 * gB > 220 ? 0.68 : 1.0;
 
               const fillOp =
                 pass === "wide"
                   ? clampNum(baseOp * 0.28 * lumScale, 0.08, 0.52)
-                  : clampNum(baseOp * 0.78, 0.2, 0.94);
+                  : clampNum(baseOp * 0.78 * lumScale, 0.18, 0.94);
               const bordOp =
                 pass === "wide"
                   ? clampNum(baseOp * 0.46 * lumScale, 0.12, 0.7)
-                  : clampNum(baseOp * 0.92, 0.24, 0.98);
+                  : clampNum(baseOp * 0.92 * lumScale, 0.22, 0.98);
               const fillAlphaHex = Math.max(0, Math.min(255, Math.round((1 - fillOp) * 255)))
                 .toString(16)
                 .padStart(2, "0")
@@ -926,51 +946,288 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
     res.json({ ok: true, session });
   });
 
-  // 3. AI Podcast Analysis (Diarization + Word-Level Timestamps + Conversational Shorts + B-Roll Ideas)
-  app.post("/api/podcast/projects/:id/analyze", (req, res) => {
-    const project = projects.get(req.params.id);
-    if (!project || !fs.existsSync(project.filePath)) {
-      res.status(404).json({ error: "Project not found." });
-      return;
+  async function searchStockMediaForQuery(q: string): Promise<{
+    results: Array<{
+      id: string;
+      title: string;
+      mediaKind: "video" | "image";
+      thumbUrl: string;
+      downloadUrl: string;
+      provider: string;
+      attribution: string;
+    }>;
+    providers: { pexels: boolean; pixabay: boolean; wikimedia: boolean };
+    notice?: string;
+  }> {
+    const pexelsKey = process.env.PEXELS_API_KEY?.trim();
+    const pixabayKey = process.env.PIXABAY_API_KEY?.trim();
+
+    const results: Array<{
+      id: string;
+      title: string;
+      mediaKind: "video" | "image";
+      thumbUrl: string;
+      downloadUrl: string;
+      provider: string;
+      attribution: string;
+    }> = [];
+
+    if (pexelsKey) {
+      const resp = await fetch(
+        `https://api.pexels.com/videos/search?query=${encodeURIComponent(q)}&per_page=8&orientation=portrait`,
+        { headers: { Authorization: pexelsKey } }
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          videos?: Array<{
+            id: number;
+            url: string;
+            image: string;
+            user?: { name?: string };
+            video_files?: Array<{ link: string; width: number; file_type: string }>;
+          }>;
+        };
+        for (const v of data.videos || []) {
+          const best =
+            v.video_files?.find((f) => f.file_type === "video/mp4" && f.width >= 720) ||
+            v.video_files?.[0];
+          if (best?.link) {
+            results.push({
+              id: `pexels_${v.id}`,
+              title: `Pexels Video #${v.id}`,
+              mediaKind: "video",
+              thumbUrl: v.image,
+              downloadUrl: best.link,
+              provider: "Pexels",
+              attribution: `Pexels (${v.user?.name || "Contributor"})`,
+            });
+          }
+        }
+      }
     }
 
-    const bodyMode = req.body?.aiMode ? sanitizeAiMode(req.body.aiMode) : undefined;
-    const effectiveMode = getActiveAiMode(bodyMode);
-    if (effectiveMode === "offline") {
-      res.status(400).json({
-        error:
-          "Offline Mode (No AI) is active. Switch to Normal, Pro, or Smart Hybrid mode to run AI Speaker Detection, Word-Level Karaoke Sync, and Podcast Shorts Generation.",
+    if (pixabayKey && results.length < 6) {
+      const resp = await fetch(
+        `https://pixabay.com/api/videos/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(q)}&per_page=8`
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          hits?: Array<{
+            id: number;
+            tags: string;
+            user?: string;
+            videos?: { medium?: { url: string; thumbnail?: string }; small?: { url: string } };
+          }>;
+        };
+        for (const h of data.hits || []) {
+          const link = h.videos?.medium?.url || h.videos?.small?.url;
+          if (link) {
+            results.push({
+              id: `pixabay_${h.id}`,
+              title: h.tags || `Pixabay #${h.id}`,
+              mediaKind: "video",
+              thumbUrl: h.videos?.medium?.thumbnail || "",
+              downloadUrl: link,
+              provider: "Pixabay",
+              attribution: `Pixabay (${h.user || "Contributor"})`,
+            });
+          }
+        }
+      }
+    }
+
+    if (results.length < 8) {
+      const wikiResp = await fetch(
+        `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
+          q
+        )}&gsrlimit=10&prop=imageinfo&iiprop=url|mime|thumbmime&iiurlwidth=640&format=json&origin=*`,
+        { headers: { "User-Agent": "KlipCutStudio/1.0" } }
+      );
+      if (wikiResp.ok) {
+        const wikiData = (await wikiResp.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              {
+                pageid: number;
+                title: string;
+                imageinfo?: Array<{
+                  url?: string;
+                  thumburl?: string;
+                  mime?: string;
+                }>;
+              }
+            >;
+          };
+        };
+        for (const page of Object.values(wikiData.query?.pages || {})) {
+          const info = page.imageinfo?.[0];
+          if (!info?.url || !info?.mime) continue;
+          if (/^image\/(jpeg|png|webp)$/i.test(info.mime)) {
+            results.push({
+              id: `wiki_${page.pageid}`,
+              title: page.title.replace(/^File:/, "").replace(/\.[^.]+$/, ""),
+              mediaKind: "image",
+              thumbUrl: info.thumburl || info.url,
+              downloadUrl: info.thumburl || info.url,
+              provider: "Wikimedia Commons",
+              attribution: "Wikimedia Commons (CC / Public Domain)",
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      results,
+      providers: {
+        pexels: Boolean(pexelsKey),
+        pixabay: Boolean(pixabayKey),
+        wikimedia: true,
+      },
+      notice:
+        !pexelsKey && !pixabayKey
+          ? "Showing free Wikimedia Commons stock photos. Add PEXELS_API_KEY or PIXABAY_API_KEY to .env for full HD stock video libraries, or upload your own B-roll / generate with Gemini."
+          : undefined,
+    };
+  }
+
+  async function downloadRemoteStockAssetForProject(
+    projectId: string,
+    downloadUrl: string,
+    mediaKind: "video" | "image"
+  ): Promise<{ filename: string; mediaKind: "video" | "image"; mediaUrl: string }> {
+    if (!isSafeRemoteHttpsUrl(downloadUrl)) {
+      throw new Error("Invalid stock media URL.");
+    }
+    const resp = await fetch(downloadUrl, { headers: { "User-Agent": "KlipCutStudio/1.0" } });
+    if (!resp.ok) {
+      throw new Error(`Stock server returned HTTP ${resp.status}.`);
+    }
+    const arr = await resp.arrayBuffer();
+    if (arr.byteLength === 0 || arr.byteLength > 120 * 1024 * 1024) {
+      throw new Error("Stock media size exceeds limits or is empty.");
+    }
+    const ext =
+      mediaKind === "video"
+        ? ".mp4"
+        : downloadUrl.toLowerCase().includes(".png")
+        ? ".png"
+        : ".jpg";
+    const fname = `stock_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`;
+    const dir = brollDirFor(projectId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, fname), Buffer.from(arr));
+    return {
+      filename: fname,
+      mediaKind,
+      mediaUrl: `/api/podcast/broll/${safeId(projectId)}/${encodeURIComponent(fname)}`,
+    };
+  }
+
+  function buildLocalResilientPodcastFallback(opts: {
+    project: any;
+    envelope: { speechWindows: Array<{ start: number; end: number }> };
+    detectedSpeakers: Array<{ regionX: number; regionY: number; regionZoom: number; avatarDataUrl?: string }>;
+    maxShorts: number;
+    targetDuration: "30s" | "45s" | "60s" | "auto";
+    existingTranscript: Array<{ start: number; end: number; text: string }>;
+  }) {
+    const dur = Math.max(2, Number(opts.project.duration) || 30);
+    const spkCount = Math.max(1, Math.min(3, opts.detectedSpeakers.length || 2));
+    const speakers = createDefaultSpeakers(spkCount).map((s, idx) => ({
+      ...s,
+      avatarUrl: opts.detectedSpeakers[idx]?.avatarDataUrl || s.avatarUrl,
+      regionX: opts.detectedSpeakers[idx]?.regionX ?? s.regionX,
+      regionY: opts.detectedSpeakers[idx]?.regionY ?? s.regionY,
+      regionZoom: opts.detectedSpeakers[idx]?.regionZoom ?? s.regionZoom,
+    }));
+
+    const fullDialogue: PodcastDialogueTurn[] =
+      opts.existingTranscript.length > 0
+        ? opts.existingTranscript.map((l, idx) => {
+            const turn: PodcastDialogueTurn = {
+              id: `turn_${idx + 1}`,
+              speakerId: speakers[idx % speakers.length].id,
+              start: clampNum(Number(l.start) || 0, 0, Math.max(0, dur - 0.1)),
+              end: clampNum(Number(l.end) || 2, 0.2, dur),
+              text: String(l.text || "").trim(),
+              words: [],
+            };
+            return { ...turn, words: resolveTurnWordTimings(turn) };
+          })
+        : opts.envelope.speechWindows.slice(0, 40).map((w, idx) => ({
+            id: `turn_${idx + 1}`,
+            speakerId: speakers[idx % speakers.length].id,
+            start: Number(w.start.toFixed(2)),
+            end: Number(w.end.toFixed(2)),
+            text: `Speech Segment ${idx + 1}`,
+            words: [],
+          }));
+
+    const targetLen =
+      opts.targetDuration === "30s" ? 30 : opts.targetDuration === "60s" ? 58 : 44;
+    const rawShorts = [];
+    const stride = Math.max(targetLen * 0.85, (dur - Math.min(dur, targetLen)) / Math.max(1, opts.maxShorts - 1));
+    for (let i = 0; i < opts.maxShorts; i++) {
+      const st = clampNum(i === 0 ? 0 : i * stride, 0, Math.max(0, dur - 6));
+      const en = clampNum(st + Math.min(dur, targetLen), Math.min(dur, st + 6), dur);
+      rawShorts.push({
+        title: `Podcast Highlight ${i + 1}`,
+        hook: "Key highlight detected via acoustic speech activity",
+        socialCaption: "Watch this podcast highlight.",
+        hashtags: ["#podcast", "#clips"],
+        reason: "Local Smart Hybrid acoustic segmentation (AI providers temporarily unavailable)",
+        viralityScore: Math.max(70, 86 - i * 4),
+        startTime: st,
+        endTime: en,
+        brollMoments: [],
+        sfxMoments: [],
       });
-      return;
+      if (en >= dur - 0.5) break;
     }
 
-    const ai = getAiClientOrNull();
-    if (!ai) {
-      res.status(400).json({
-        error:
-          "Gemini API key is required for audio diarization & word-level timestamp alignment. Configure GEMINI_API_KEY or switch to an active AI provider.",
-      });
-      return;
-    }
+    return { speakers, fullDialogue, rawShorts };
+  }
 
-    const targetDuration = (["30s", "45s", "60s", "auto"] as const).includes(req.body?.targetDuration)
-      ? (req.body.targetDuration as "30s" | "45s" | "60s" | "auto")
-      : "45s";
-    const maxShorts = clamp(Number(req.body?.maxShorts) || 3, 1, 6);
-    const focusTopic = String(req.body?.focusTopic || "").trim().slice(0, 140);
-    const detectedSpeakers = Array.isArray(req.body?.detectedSpeakers)
-      ? (req.body.detectedSpeakers as Array<{
-          regionX: number;
-          regionY: number;
-          regionZoom: number;
-          avatarDataUrl?: string;
-        }>)
-      : [];
+  function enqueuePodcastAnalysisJob(opts: {
+    project: any;
+    effectiveMode: AiExecutionMode;
+    targetDuration: "30s" | "45s" | "60s" | "auto";
+    maxShorts: number;
+    focusTopic: string;
+    detectedSpeakers: Array<{
+      regionX: number;
+      regionY: number;
+      regionZoom: number;
+      avatarDataUrl?: string;
+    }>;
+    autoStyleId?: PodcastAutoStyleId;
+    autoOptions?: {
+      removeSilence?: boolean;
+      noiseReduction?: number;
+      voiceEnhance?: boolean;
+      autoLevel?: boolean;
+      autoBroll?: boolean;
+      autoSfx?: boolean;
+      backgroundMusicEnabled?: boolean;
+    };
+  }): { jobId: string; stage: string } {
+    const {
+      project,
+      effectiveMode,
+      targetDuration,
+      maxShorts,
+      focusTopic,
+      detectedSpeakers,
+      autoStyleId,
+      autoOptions,
+    } = opts;
 
     const jobId = `pan_${crypto.randomBytes(5).toString("hex")}`;
     podcastAnalyzeJobs.set(jobId, {
       status: "running",
-      stage: "Extracting podcast audio & speech envelope...",
+      stage: "Extracting podcast audio & acoustic speech envelope...",
       progress: 10,
       updatedAt: Date.now(),
     });
@@ -988,9 +1245,9 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
       const wavPath = path.join(projDir, `pod_ana_${jobId}.wav`);
       const frameFiles: string[] = [];
       let uploadedFileName: string | null = null;
+      const ai = getAiClientOrNull();
 
       try {
-        // Extract compressed 16kHz MP3 for AI transcription & 16kHz WAV for acoustic speech envelope
         await Promise.all([
           execFileAsync(
             FFMPEG_BIN,
@@ -1004,36 +1261,10 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           ),
         ]);
 
-        updateJob({ stage: "Analyzing acoustic pauses & visual speakers...", progress: 25 });
+        updateJob({ stage: "Analyzing acoustic pauses & visual speaker positions...", progress: 24 });
         const envelope = await analyzeWavSpeechEnvelope(wavPath, project.duration);
 
-        const parts: Array<any> = [];
-        const mp3Stat = fs.statSync(mp3Path);
-        if (mp3Stat.size <= 12 * 1024 * 1024) {
-          parts.push({
-            inlineData: {
-              mimeType: "audio/mp3",
-              data: fs.readFileSync(mp3Path).toString("base64"),
-            },
-          });
-        } else {
-          updateJob({ stage: "Uploading long podcast audio for AI diarization...", progress: 35 });
-          const uploaded = await ai.files.upload({
-            file: mp3Path,
-            config: { mimeType: "audio/mp3" },
-          });
-          if (uploaded.uri) {
-            uploadedFileName = uploaded.name || null;
-            parts.push({
-              fileData: {
-                mimeType: uploaded.mimeType || "audio/mp3",
-                fileUri: uploaded.uri,
-              },
-            });
-          }
-        }
-
-        // Sample 5 visual frames when source has video so AI sees speaker seating (left/right/center)
+        const imageFrameParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
         if (project.hasVideo !== false && project.width > 0) {
           for (let i = 0; i < 5; i++) {
             const ts = clamp(((i + 0.5) / 5) * project.duration, 0.2, Math.max(0.2, project.duration - 0.2));
@@ -1055,7 +1286,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
               ]);
               if (fs.existsSync(fp)) {
                 frameFiles.push(fp);
-                parts.push({
+                imageFrameParts.push({
                   inlineData: {
                     mimeType: "image/jpeg",
                     data: fs.readFileSync(fp).toString("base64"),
@@ -1063,8 +1294,32 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
                 });
               }
             } catch {
-              // ignore single frame seek failure
+              // ignore single frame seek error
             }
+          }
+        }
+
+        const keys = getProviderKeys();
+        const mp3Buf = fs.readFileSync(mp3Path);
+        const audioInlinePart = {
+          inlineData: {
+            mimeType: "audio/mp3",
+            data: mp3Buf.toString("base64"),
+          },
+        };
+
+        // Step A: Prefer fast Groq/OpenAI Whisper ASR when available so Groq Llama / GPT-OSS / Gemini / OpenAI can reason cleanly
+        let whisperAsr: Awaited<ReturnType<typeof transcribeAudioWithWordTimestamps>> = null;
+        if ((keys.hasGroqKey || keys.hasOpenAiKey) && mp3Buf.length <= 24 * 1024 * 1024) {
+          updateJob({ stage: "Transcribing speech with word timestamps (Whisper)...", progress: 38 });
+          try {
+            whisperAsr = await transcribeAudioWithWordTimestamps({
+              audioPart: audioInlinePart,
+              promptHint: focusTopic || project.originalName,
+              mode: effectiveMode,
+            });
+          } catch {
+            whisperAsr = null;
           }
         }
 
@@ -1077,7 +1332,11 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
             ? "Each short should be ~38-50 seconds long, ending strictly at a complete sentence."
             : "Each short should be ~52-65 seconds long, ending strictly at a complete sentence.";
 
-        const promptText = [
+        const sfxIdsHint = SFX_CATALOG.slice(0, 14)
+          .map((s) => `${s.id} (${s.vibe})`)
+          .join("; ");
+
+        const baseInstructionLines = [
           `Analyze this podcast recording (total duration: ${project.duration.toFixed(2)}s).`,
           detectedSpeakers.length > 0
             ? `Visual face detector found ${detectedSpeakers.length} speaker anchor(s) from left to right at X positions: ${detectedSpeakers
@@ -1093,17 +1352,9 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           "1) List distinct speakers (Speaker 1, Speaker 2, etc.) with role ('Host', 'Guest', 'Co-Host') and visualSide ('left' | 'center' | 'right').",
           "2) Provide verbatim diarized dialogue turns across the podcast with accurate speakerId, start, end, emphasisWord (single key word in that sentence), and word-level timestamps words: [{word, start, end}]. Keep turns short (1 sentence or breath group, 3-12 words each) and include accurate terminal punctuation (. ! ?).",
           `3) Pick ${maxShorts} highest-retention podcast shorts (${durHint}). CRITICAL BOUNDARY RULE: startTime MUST land cleanly before the opening word of a fresh sentence/question (never mid-sentence) and endTime MUST land cleanly after a complete concluding sentence + brief natural pause (NEVER cut mid-thought or mid-sentence).`,
-          "4) For each short, suggest 2-3 visual B-roll insertion moments (topic, concise stock search query, reason, start, end inside that short).",
-        ]
-          .filter(Boolean)
-          .join("\n");
-
-        parts.push({ text: promptText });
-
-        updateJob({
-          stage: "Running AI Speaker Diarization, Word Sync & Shorts Selection...",
-          progress: 55,
-        });
+          "4) For each short, generate a bold opening `hook` (5-11 words), a `socialCaption` (1-2 sentences), `hashtags` array, 2-3 visual B-roll moments (`brollMoments`: start, end, topic, query, reason), and up to 3 subtle sound effect cues (`sfxMoments`: start, sfxId, reason) picked ONLY from these IDs: " +
+            sfxIdsHint,
+        ].filter(Boolean);
 
         const schema = {
           type: Type.OBJECT,
@@ -1153,6 +1404,9 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
                 type: Type.OBJECT,
                 properties: {
                   title: { type: Type.STRING },
+                  hook: { type: Type.STRING },
+                  socialCaption: { type: Type.STRING },
+                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
                   reason: { type: Type.STRING },
                   viralityScore: { type: Type.NUMBER },
                   startTime: { type: Type.NUMBER },
@@ -1171,6 +1425,18 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
                       required: ["start", "end", "topic", "query"],
                     },
                   },
+                  sfxMoments: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        start: { type: Type.NUMBER },
+                        sfxId: { type: Type.STRING },
+                        reason: { type: Type.STRING },
+                      },
+                      required: ["start", "sfxId"],
+                    },
+                  },
                 },
                 required: ["title", "startTime", "endTime"],
               },
@@ -1179,23 +1445,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           required: ["speakers", "dialogue", "shorts"],
         };
 
-        const aiResp = await runTaskWithFallback({
-          task: "video_analysis",
-          mode: effectiveMode,
-          requirements: {
-            requiresJson: true,
-            requiresAudioInput: true,
-            requiresVision: frameFiles.length > 0,
-            hasFileDataUri: parts.some((p) => "fileData" in p),
-          },
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: schema,
-          },
-          contents: { parts },
-        });
-
-        const parsed = JSON.parse(aiResp.text) as {
+        type RawParsedAnalysis = {
           speakers?: Array<{ id: string; label: string; role?: string; visualSide?: string }>;
           dialogue?: Array<{
             speakerId: string;
@@ -1207,6 +1457,9 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           }>;
           shorts?: Array<{
             title: string;
+            hook?: string;
+            socialCaption?: string;
+            hashtags?: string[];
             reason?: string;
             viralityScore?: number;
             startTime: number;
@@ -1218,92 +1471,227 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
               query: string;
               reason?: string;
             }>;
+            sfxMoments?: Array<{
+              start: number;
+              sfxId: string;
+              reason?: string;
+            }>;
           }>;
         };
 
-        updateJob({ stage: "Building speaker cutouts, camera cuts & timelines...", progress: 82 });
+        let parsed: RawParsedAnalysis | null = null;
+        let reasoningModelUsed: string | undefined;
+        let visionModelUsed: string | undefined;
+        let usedLocalFallback = false;
 
-        // Reconcile detected speakers + AI speaker identities
-        const rawSpeakers = Array.isArray(parsed.speakers) && parsed.speakers.length > 0
-          ? parsed.speakers.slice(0, 3)
-          : [{ id: "spk_1", label: "Speaker 1", role: "Host", visualSide: "center" }];
+        if (whisperAsr && (whisperAsr.words.length > 0 || whisperAsr.text.length > 0)) {
+          updateJob({
+            stage: `Routing speaker diarization & viral clipping via ${whisperAsr.modelUsed}...`,
+            progress: 58,
+          });
+          const compactWords = whisperAsr.words
+            .slice(0, 650)
+            .map((w) => `${w.word}[${w.start.toFixed(2)}-${w.end.toFixed(2)}]`)
+            .join(" ");
+          const whisperPrompt = [
+            ...baseInstructionLines,
+            "",
+            `Verbatims with Whisper word timestamps (${whisperAsr.modelUsed}):`,
+            whisperAsr.text.slice(0, 6000),
+            compactWords ? `\nWord timeline:\n${compactWords}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n");
 
-        const colors = ["#FACC15", "#22D3EE", "#22C55E"];
-        const speakers: PodcastSpeaker[] = rawSpeakers.map((sp, idx) => {
-          const det = detectedSpeakers[idx];
-          const defaultX =
-            sp.visualSide === "left"
-              ? 0.28
-              : sp.visualSide === "right"
-              ? 0.72
-              : rawSpeakers.length === 1
-              ? 0.5
-              : idx === 0
-              ? 0.28
-              : 0.72;
-          return {
-            id: sp.id || `spk_${idx + 1}`,
-            label: String(sp.label || `Speaker ${idx + 1}`).trim(),
-            role: String(sp.role || (idx === 0 ? "Host" : "Guest")).trim(),
-            accentColor: colors[idx % colors.length],
-            avatarUrl: det?.avatarDataUrl,
-            regionX: det ? det.regionX : defaultX,
-            regionY: det ? det.regionY : 0.36,
-            regionZoom: det ? det.regionZoom : rawSpeakers.length > 1 ? 1.55 : 1.35,
-            cutout: createDefaultSpeakerCutout(),
-          };
-        });
-
-        const validSpkIds = new Set(speakers.map((s) => s.id));
-        const dur = Math.max(1, project.duration);
-        const fullDialogue: PodcastDialogueTurn[] = (parsed.dialogue || [])
-          .filter((d) => typeof d?.text === "string" && d.text.trim())
-          .map((d, idx) => {
-            const s = clampNum(Number(d.start) || 0, 0, Math.max(0, dur - 0.1));
-            const e = clampNum(Number(d.end) || s + 1.5, s + 0.15, dur);
-            const cleanWords = Array.isArray(d.words)
-              ? d.words
-                  .filter((w) => w && typeof w.word === "string" && w.word.trim())
-                  .map((w) => {
-                    const ws = clampNum(Number(w.start) || s, s, e);
-                    const we = clampNum(Number(w.end) || ws + 0.18, ws + 0.04, e);
-                    return { word: w.word.trim(), start: Number(ws.toFixed(3)), end: Number(we.toFixed(3)) };
-                  })
-              : [];
-            const baseTurn: PodcastDialogueTurn = {
-              id: `turn_${idx + 1}`,
-              speakerId: validSpkIds.has(d.speakerId) ? d.speakerId : speakers[0].id,
-              start: Number(s.toFixed(3)),
-              end: Number(e.toFixed(3)),
-              text: d.text.trim(),
-              emphasisWord: d.emphasisWord?.trim() || undefined,
-              words: cleanWords,
-            };
-            return {
-              ...baseTurn,
-              words: resolveTurnWordTimings(baseTurn),
-            };
-          })
-          .sort((a, b) => a.start - b.start);
-
-        const rawShorts = Array.isArray(parsed.shorts) && parsed.shorts.length > 0
-          ? parsed.shorts.slice(0, maxShorts)
-          : [
-              {
-                title: "Highlighted Podcast Moment",
-                reason: "Main conversational highlight",
-                viralityScore: 86,
-                startTime: 0,
-                endTime: Math.min(dur, 45),
-                brollMoments: [],
+          const textAndFrameParts = [...imageFrameParts, { text: whisperPrompt }];
+          try {
+            const decResp = await runTaskWithFallback({
+              task: "editing_decisions",
+              mode: effectiveMode,
+              requirements: {
+                requiresJson: true,
+                requiresAudioInput: false,
+                requiresVision: imageFrameParts.length > 0 && (keys.hasGeminiKey || keys.hasOpenAiKey),
+                allowTextFallback: true,
               },
-            ];
+              config: {
+                responseMimeType: "application/json",
+                responseSchema: schema,
+              },
+              contents: { parts: textAndFrameParts },
+            });
+            parsed = JSON.parse(decResp.text) as RawParsedAnalysis;
+            reasoningModelUsed = decResp.modelUsed;
+            visionModelUsed = imageFrameParts.length > 0 ? decResp.modelUsed : undefined;
+          } catch {
+            // Fall through to Gemini audio+vision multimodal path if available
+            parsed = null;
+          }
+        }
 
-        // Preserve existing watermark if user had already customized one
+        if (!parsed) {
+          updateJob({
+            stage: "Running AI Speaker Diarization, Word Sync & Shorts Selection...",
+            progress: 55,
+          });
+          const parts: Array<any> = [];
+          if (mp3Buf.length <= 12 * 1024 * 1024) {
+            parts.push(audioInlinePart);
+          } else if (ai) {
+            updateJob({ stage: "Uploading long podcast audio for AI diarization...", progress: 42 });
+            const uploaded = await ai.files.upload({
+              file: mp3Path,
+              config: { mimeType: "audio/mp3" },
+            });
+            if (uploaded.uri) {
+              uploadedFileName = uploaded.name || null;
+              parts.push({
+                fileData: {
+                  mimeType: uploaded.mimeType || "audio/mp3",
+                  fileUri: uploaded.uri,
+                },
+              });
+            }
+          }
+          parts.push(...imageFrameParts, { text: baseInstructionLines.join("\n") });
+
+          try {
+            const aiResp = await runTaskWithFallback({
+              task: "video_analysis",
+              mode: effectiveMode,
+              requirements: {
+                requiresJson: true,
+                requiresAudioInput: parts.some((p) => "inlineData" in p && p.inlineData?.mimeType?.startsWith("audio/")) || parts.some((p) => "fileData" in p),
+                requiresVision: imageFrameParts.length > 0,
+                hasFileDataUri: parts.some((p) => "fileData" in p),
+                allowTextFallback: Array.isArray(project.transcript) && project.transcript.length > 0,
+              },
+              config: {
+                responseMimeType: "application/json",
+                responseSchema: schema,
+              },
+              contents: { parts },
+            });
+            parsed = JSON.parse(aiResp.text) as RawParsedAnalysis;
+            reasoningModelUsed = aiResp.modelUsed;
+            visionModelUsed = imageFrameParts.length > 0 ? aiResp.modelUsed : undefined;
+          } catch (aiErr) {
+            if (effectiveMode === "resilient") {
+              usedLocalFallback = true;
+            } else {
+              throw aiErr;
+            }
+          }
+        }
+
+        updateJob({ stage: "Building speaker cutouts, camera cuts & timelines...", progress: 76 });
+
+        const dur = Math.max(1, project.duration);
+        let speakers: PodcastSpeaker[];
+        let fullDialogue: PodcastDialogueTurn[];
+        let rawShorts: NonNullable<RawParsedAnalysis["shorts"]>;
+
+        if (usedLocalFallback || !parsed) {
+          const fb = buildLocalResilientPodcastFallback({
+            project,
+            envelope,
+            detectedSpeakers,
+            maxShorts,
+            targetDuration,
+            existingTranscript: Array.isArray(project.transcript) ? project.transcript : [],
+          });
+          speakers = fb.speakers;
+          fullDialogue = fb.fullDialogue;
+          rawShorts = fb.rawShorts;
+        } else {
+          const rawSpeakers =
+            Array.isArray(parsed.speakers) && parsed.speakers.length > 0
+              ? parsed.speakers.slice(0, 3)
+              : [{ id: "spk_1", label: "Speaker 1", role: "Host", visualSide: "center" }];
+
+          const colors = ["#FACC15", "#22D3EE", "#22C55E"];
+          speakers = rawSpeakers.map((sp, idx) => {
+            const det = detectedSpeakers[idx];
+            const defaultX =
+              sp.visualSide === "left"
+                ? 0.28
+                : sp.visualSide === "right"
+                ? 0.72
+                : rawSpeakers.length === 1
+                ? 0.5
+                : idx === 0
+                ? 0.28
+                : 0.72;
+            return {
+              id: sp.id || `spk_${idx + 1}`,
+              label: String(sp.label || `Speaker ${idx + 1}`).trim(),
+              role: String(sp.role || (idx === 0 ? "Host" : "Guest")).trim(),
+              accentColor: colors[idx % colors.length],
+              avatarUrl: det?.avatarDataUrl,
+              regionX: det ? det.regionX : defaultX,
+              regionY: det ? det.regionY : 0.36,
+              regionZoom: det ? det.regionZoom : rawSpeakers.length > 1 ? 1.55 : 1.35,
+              cutout: createDefaultSpeakerCutout(),
+            };
+          });
+
+          const validSpkIds = new Set(speakers.map((s) => s.id));
+          fullDialogue = (parsed.dialogue || [])
+            .filter((d) => typeof d?.text === "string" && d.text.trim())
+            .map((d, idx) => {
+              const s = clampNum(Number(d.start) || 0, 0, Math.max(0, dur - 0.1));
+              const e = clampNum(Number(d.end) || s + 1.5, s + 0.15, dur);
+              const cleanWords = Array.isArray(d.words)
+                ? d.words
+                    .filter((w) => w && typeof w.word === "string" && w.word.trim())
+                    .map((w) => {
+                      const ws = clampNum(Number(w.start) || s, s, e);
+                      const we = clampNum(Number(w.end) || ws + 0.18, ws + 0.04, e);
+                      return {
+                        word: w.word.trim(),
+                        start: Number(ws.toFixed(3)),
+                        end: Number(we.toFixed(3)),
+                      };
+                    })
+                : [];
+              const baseTurn: PodcastDialogueTurn = {
+                id: `turn_${idx + 1}`,
+                speakerId: validSpkIds.has(d.speakerId) ? d.speakerId : speakers[0].id,
+                start: Number(s.toFixed(3)),
+                end: Number(e.toFixed(3)),
+                text: d.text.trim(),
+                emphasisWord: d.emphasisWord?.trim() || undefined,
+                words: cleanWords,
+              };
+              return {
+                ...baseTurn,
+                words: resolveTurnWordTimings(baseTurn),
+              };
+            })
+            .sort((a, b) => a.start - b.start);
+
+          rawShorts =
+            Array.isArray(parsed.shorts) && parsed.shorts.length > 0
+              ? parsed.shorts.slice(0, maxShorts)
+              : [
+                  {
+                    title: "Highlighted Podcast Moment",
+                    reason: "Main conversational highlight",
+                    viralityScore: 86,
+                    startTime: 0,
+                    endTime: Math.min(dur, 45),
+                    brollMoments: [],
+                    sfxMoments: [],
+                  },
+                ];
+        }
+
         let existingWatermark: PodcastWatermarkConfig | undefined;
         try {
           if (fs.existsSync(sessionPathFor(project.id))) {
-            const prevSess = JSON.parse(fs.readFileSync(sessionPathFor(project.id), "utf-8")) as PodcastWorkspaceSession;
+            const prevSess = JSON.parse(
+              fs.readFileSync(sessionPathFor(project.id), "utf-8")
+            ) as PodcastWorkspaceSession;
             existingWatermark = prevSess?.shorts?.[0]?.watermark;
           }
         } catch {
@@ -1327,9 +1715,21 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
             ? 75
             : 85;
 
-        const shorts: PodcastShortProject[] = rawShorts.map((sh, sIdx) => {
+        const validSfxIds = new Set<string>(SFX_CATALOG.map((s) => s.id));
+        const shouldAutoFetchBroll = Boolean(autoOptions?.autoBroll);
+        if (shouldAutoFetchBroll) {
+          updateJob({ stage: "Fetching real stock B-roll visuals for cutaways...", progress: 86 });
+        }
+
+        const shorts: PodcastShortProject[] = [];
+        for (let sIdx = 0; sIdx < rawShorts.length; sIdx++) {
+          const sh = rawShorts[sIdx];
           const rawSt = clampNum(Number(sh.startTime) || 0, 0, Math.max(0, dur - 4));
-          const rawEn = clampNum(Number(sh.endTime) || Math.min(dur, rawSt + 45), Math.min(dur, rawSt + 4), dur);
+          const rawEn = clampNum(
+            Number(sh.endTime) || Math.min(dur, rawSt + 45),
+            Math.min(dur, rawSt + 4),
+            dur
+          );
           const snappedRange = snapClipToCompleteBoundaries({
             rawStart: rawSt,
             rawEnd: rawEn,
@@ -1359,13 +1759,63 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
                 sourceType: "suggested" as const,
                 transitionDuration: 0.24,
                 enabled: false,
-              };
+              } satisfies PodcastBrollItem;
             })
             .slice(0, 4);
 
-          return {
+          if (shouldAutoFetchBroll && broll.length > 0) {
+            for (let bi = 0; bi < Math.min(2, broll.length); bi++) {
+              try {
+                const sr = await searchStockMediaForQuery(broll[bi].query);
+                const pick = sr.results[0];
+                if (pick?.downloadUrl) {
+                  const dl = await downloadRemoteStockAssetForProject(
+                    project.id,
+                    pick.downloadUrl,
+                    pick.mediaKind
+                  );
+                  broll[bi] = {
+                    ...broll[bi],
+                    sourceType: "stock",
+                    mediaUrl: dl.mediaUrl,
+                    mediaKind: dl.mediaKind,
+                    previewThumbUrl: pick.thumbUrl,
+                    stockProvider: pick.provider,
+                    attribution: pick.attribution,
+                    enabled: true,
+                  };
+                }
+              } catch {
+                // Keep as suggested if network stock search fails
+              }
+            }
+          }
+
+          const sfxCues: PodcastAudioSfxCue[] = (sh.sfxMoments || [])
+            .filter((m) => validSfxIds.has(String(m?.sfxId || "")))
+            .map((m, idx) => {
+              const sfxAsset = SFX_CATALOG.find((x) => String(x.id) === String(m.sfxId))!;
+              const startVal = clampNum(Number(m.start) || st + 1, st + 0.15, Math.max(st + 0.2, en - 0.3));
+              return {
+                id: `psfx_${sIdx}_${idx}`,
+                sfxId: sfxAsset.id,
+                name: sfxAsset.label,
+                start: Number(startVal.toFixed(2)),
+                volume: 0.85,
+                reason: m.reason ? String(m.reason).slice(0, 100) : undefined,
+              };
+            })
+            .slice(0, 5);
+
+          let builtShort: PodcastShortProject = {
             id: `pshort_${crypto.randomBytes(3).toString("hex")}`,
             title: String(sh.title || `Podcast Short ${sIdx + 1}`).trim(),
+            hook: sh.hook ? String(sh.hook).trim().slice(0, 120) : undefined,
+            socialCaption: sh.socialCaption ? String(sh.socialCaption).trim().slice(0, 320) : undefined,
+            hashtags: Array.isArray(sh.hashtags)
+              ? sh.hashtags.map((h) => String(h || "").trim()).filter(Boolean).slice(0, 6)
+              : undefined,
+            autoStyleId,
             reason: String(sh.reason || "Engaging multi-speaker segment").trim(),
             viralityScore: clamp(Math.round(Number(sh.viralityScore) || 88), 55, 99),
             startTime: Number(st.toFixed(2)),
@@ -1384,9 +1834,51 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
             dialogue: localDialogue,
             subtitles: createDefaultPodcastSubtitles(),
             watermark: existingWatermark ? { ...existingWatermark } : createDefaultPodcastWatermark(),
-            fx: createDefaultPodcastFx(),
+            fx: createDefaultPodcastFx({
+              sfxCues,
+              sfxEnabled: Boolean(autoOptions?.autoSfx && sfxCues.length > 0),
+              removeSilence: Boolean(autoOptions?.removeSilence),
+              noiseReduction:
+                typeof autoOptions?.noiseReduction === "number"
+                  ? autoOptions.noiseReduction
+                  : 0.45,
+              voiceEnhance: autoOptions?.voiceEnhance ?? true,
+              autoLevel: autoOptions?.autoLevel ?? true,
+              backgroundMusicEnabled: Boolean(autoOptions?.backgroundMusicEnabled),
+              backgroundMusicTrack: autoOptions?.backgroundMusicEnabled ? "joyful-chess" : "none",
+            }),
           };
-        });
+
+          if (autoStyleId) {
+            builtShort = applyAutoPodcastStyleToShort(builtShort, autoStyleId);
+            // Re-assert explicit user Auto-Editor toggles on top of preset style
+            if (autoOptions) {
+              builtShort.fx = {
+                ...builtShort.fx,
+                removeSilence:
+                  autoOptions.removeSilence !== undefined
+                    ? Boolean(autoOptions.removeSilence)
+                    : builtShort.fx.removeSilence,
+                sfxEnabled:
+                  autoOptions.autoSfx !== undefined
+                    ? Boolean(autoOptions.autoSfx && sfxCues.length > 0)
+                    : builtShort.fx.sfxEnabled,
+                backgroundMusicEnabled:
+                  autoOptions.backgroundMusicEnabled !== undefined
+                    ? Boolean(autoOptions.backgroundMusicEnabled)
+                    : builtShort.fx.backgroundMusicEnabled,
+                backgroundMusicTrack:
+                  autoOptions.backgroundMusicEnabled === false
+                    ? "none"
+                    : autoOptions.backgroundMusicEnabled === true
+                    ? "joyful-chess"
+                    : builtShort.fx.backgroundMusicTrack,
+              };
+            }
+          }
+
+          shorts.push(builtShort);
+        }
 
         const peaks = await extractWaveformPeaks(project);
         const session: PodcastWorkspaceSession = {
@@ -1397,6 +1889,15 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           activeShortId: shorts[0]?.id || null,
           waveformPeaks: peaks,
           analyzedAt: new Date().toISOString(),
+          notes: usedLocalFallback
+            ? "Smart Hybrid local fallback used because all configured AI providers were unavailable or rate-limited. You can edit dialogue, camera cuts & export normally."
+            : undefined,
+          aiRoutingSummary: {
+            asrModel: whisperAsr?.modelUsed || (!usedLocalFallback ? reasoningModelUsed : undefined),
+            reasoningModel: reasoningModelUsed,
+            visionModel: visionModelUsed,
+            usedLocalFallback,
+          },
         };
 
         fs.writeFileSync(sessionPathFor(project.id), JSON.stringify(session, null, 2));
@@ -1427,7 +1928,156 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
       }
     })();
 
-    res.json({ jobId, stage: "Extracting podcast audio & speech envelope..." });
+    return { jobId, stage: "Extracting podcast audio & acoustic speech envelope..." };
+  }
+
+  // 3. AI Podcast Analysis (Hybrid Multi-Provider: Whisper + Vision/Audio + Llama/GPT-OSS + Smart Hybrid Local Fallback)
+  app.post("/api/podcast/projects/:id/analyze", (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project || !fs.existsSync(project.filePath)) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+
+    const bodyMode = req.body?.aiMode ? sanitizeAiMode(req.body.aiMode) : undefined;
+    const effectiveMode = getActiveAiMode(bodyMode);
+    if (effectiveMode === "offline") {
+      res.status(400).json({
+        error:
+          "Offline Mode (No AI) is active. Switch to Normal, Pro, or Smart Hybrid mode to run AI Speaker Detection, Word-Level Karaoke Sync, and Podcast Shorts Generation.",
+      });
+      return;
+    }
+
+    const keys = getProviderKeys();
+    if (!keys.hasGeminiKey && !keys.hasOpenAiKey && !keys.hasGroqKey && effectiveMode !== "resilient") {
+      res.status(400).json({
+        error:
+          "Configure at least one AI provider key (GEMINI_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY), or switch to Smart Hybrid mode.",
+      });
+      return;
+    }
+
+    const targetDuration = (["30s", "45s", "60s", "auto"] as const).includes(req.body?.targetDuration)
+      ? (req.body.targetDuration as "30s" | "45s" | "60s" | "auto")
+      : "45s";
+    const maxShorts = clamp(Number(req.body?.maxShorts) || 3, 1, 6);
+    const focusTopic = String(req.body?.focusTopic || "").trim().slice(0, 140);
+    const detectedSpeakers = Array.isArray(req.body?.detectedSpeakers)
+      ? (req.body.detectedSpeakers as Array<{
+          regionX: number;
+          regionY: number;
+          regionZoom: number;
+          avatarDataUrl?: string;
+        }>)
+      : [];
+
+    const job = enqueuePodcastAnalysisJob({
+      project,
+      effectiveMode,
+      targetDuration,
+      maxShorts,
+      focusTopic,
+      detectedSpeakers,
+    });
+    res.json(job);
+  });
+
+  // 3b. Auto Podcast Editor End-to-End Pipeline
+  app.post("/api/podcast/projects/:id/auto-edit", (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project || !fs.existsSync(project.filePath)) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+    const bodyMode = req.body?.aiMode ? sanitizeAiMode(req.body.aiMode) : undefined;
+    const effectiveMode = getActiveAiMode(bodyMode);
+    if (effectiveMode === "offline") {
+      res.status(400).json({
+        error: "Offline Mode is active. Switch to Normal, Pro, or Smart Hybrid mode to run Auto Podcast Editor.",
+      });
+      return;
+    }
+
+    const validStyles: PodcastAutoStyleId[] = [
+      "viral-interview",
+      "dynamic-debate",
+      "cinematic-glow",
+      "clean-doc",
+    ];
+    const autoStyleId: PodcastAutoStyleId = validStyles.includes(req.body?.styleId)
+      ? req.body.styleId
+      : "viral-interview";
+    const targetDuration = (["30s", "45s", "60s", "auto"] as const).includes(req.body?.targetDuration)
+      ? (req.body.targetDuration as "30s" | "45s" | "60s" | "auto")
+      : "45s";
+    const maxShorts = clamp(Number(req.body?.maxShorts) || 3, 1, 6);
+    const focusTopic = String(req.body?.focusTopic || "").trim().slice(0, 140);
+    const detectedSpeakers = Array.isArray(req.body?.detectedSpeakers)
+      ? (req.body.detectedSpeakers as Array<{
+          regionX: number;
+          regionY: number;
+          regionZoom: number;
+          avatarDataUrl?: string;
+        }>)
+      : [];
+
+    const job = enqueuePodcastAnalysisJob({
+      project,
+      effectiveMode,
+      targetDuration,
+      maxShorts,
+      focusTopic,
+      detectedSpeakers,
+      autoStyleId,
+      autoOptions: {
+        removeSilence: req.body?.removeSilence,
+        noiseReduction: req.body?.noiseReduction,
+        voiceEnhance: req.body?.voiceEnhance,
+        autoLevel: req.body?.autoLevel,
+        autoBroll: req.body?.autoBroll !== false,
+        autoSfx: req.body?.autoSfx,
+        backgroundMusicEnabled: req.body?.backgroundMusicEnabled,
+      },
+    });
+    res.json(job);
+  });
+
+  // 3c. AI Hook, Title & Social Description Generator per Short
+  app.post("/api/podcast/projects/:id/generate-metadata", async (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+    const bodyMode = req.body?.aiMode ? sanitizeAiMode(req.body.aiMode) : undefined;
+    const effectiveMode = getActiveAiMode(bodyMode);
+    if (effectiveMode === "offline") {
+      res.status(400).json({ error: "Offline Mode is active. Switch AI mode to generate titles & hooks." });
+      return;
+    }
+    const title = String(req.body?.title || "Podcast Short").trim();
+    const transcript = String(req.body?.transcript || "").trim();
+    const focusTopic = String(req.body?.focusTopic || "").trim();
+    if (!transcript) {
+      res.status(400).json({ error: "Add or analyze spoken dialogue before generating AI metadata." });
+      return;
+    }
+
+    try {
+      const meta = await generatePodcastShortMarketingMetadata({
+        runTask: runTaskWithFallback,
+        mode: effectiveMode,
+        title,
+        transcript,
+        focusTopic,
+      });
+      res.json(meta);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Failed to generate hook & description.",
+      });
+    }
   });
 
   app.get("/api/podcast/analyze/:jobId/status", (req, res) => {
@@ -1515,139 +2165,9 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
       res.status(400).json({ error: "Search query is required." });
       return;
     }
-    const pexelsKey = process.env.PEXELS_API_KEY?.trim();
-    const pixabayKey = process.env.PIXABAY_API_KEY?.trim();
-
-    const results: Array<{
-      id: string;
-      title: string;
-      mediaKind: "video" | "image";
-      thumbUrl: string;
-      downloadUrl: string;
-      provider: string;
-      attribution: string;
-    }> = [];
-
     try {
-      if (pexelsKey) {
-        const resp = await fetch(
-          `https://api.pexels.com/videos/search?query=${encodeURIComponent(q)}&per_page=8&orientation=portrait`,
-          { headers: { Authorization: pexelsKey } }
-        );
-        if (resp.ok) {
-          const data = (await resp.json()) as {
-            videos?: Array<{
-              id: number;
-              url: string;
-              image: string;
-              user?: { name?: string };
-              video_files?: Array<{ link: string; width: number; file_type: string }>;
-            }>;
-          };
-          for (const v of data.videos || []) {
-            const best =
-              v.video_files?.find((f) => f.file_type === "video/mp4" && f.width >= 720) ||
-              v.video_files?.[0];
-            if (best?.link) {
-              results.push({
-                id: `pexels_${v.id}`,
-                title: `Pexels Video #${v.id}`,
-                mediaKind: "video",
-                thumbUrl: v.image,
-                downloadUrl: best.link,
-                provider: "Pexels",
-                attribution: `Pexels (${v.user?.name || "Contributor"})`,
-              });
-            }
-          }
-        }
-      }
-
-      if (pixabayKey && results.length < 6) {
-        const resp = await fetch(
-          `https://pixabay.com/api/videos/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(q)}&per_page=8`
-        );
-        if (resp.ok) {
-          const data = (await resp.json()) as {
-            hits?: Array<{
-              id: number;
-              tags: string;
-              user?: string;
-              videos?: { medium?: { url: string; thumbnail?: string }; small?: { url: string } };
-            }>;
-          };
-          for (const h of data.hits || []) {
-            const link = h.videos?.medium?.url || h.videos?.small?.url;
-            if (link) {
-              results.push({
-                id: `pixabay_${h.id}`,
-                title: h.tags || `Pixabay #${h.id}`,
-                mediaKind: "video",
-                thumbUrl: h.videos?.medium?.thumbnail || "",
-                downloadUrl: link,
-                provider: "Pixabay",
-                attribution: `Pixabay (${h.user || "Contributor"})`,
-              });
-            }
-          }
-        }
-      }
-
-      // Free public Wikimedia Commons media search (always works without paid stock keys)
-      if (results.length < 8) {
-        const wikiResp = await fetch(
-          `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
-            q
-          )}&gsrlimit=10&prop=imageinfo&iiprop=url|mime|thumbmime&iiurlwidth=640&format=json&origin=*`,
-          { headers: { "User-Agent": "KlipCutStudio/1.0" } }
-        );
-        if (wikiResp.ok) {
-          const wikiData = (await wikiResp.json()) as {
-            query?: {
-              pages?: Record<
-                string,
-                {
-                  pageid: number;
-                  title: string;
-                  imageinfo?: Array<{
-                    url?: string;
-                    thumburl?: string;
-                    mime?: string;
-                  }>;
-                }
-              >;
-            };
-          };
-          for (const page of Object.values(wikiData.query?.pages || {})) {
-            const info = page.imageinfo?.[0];
-            if (!info?.url || !info?.mime) continue;
-            if (/^image\/(jpeg|png|webp)$/i.test(info.mime)) {
-              results.push({
-                id: `wiki_${page.pageid}`,
-                title: page.title.replace(/^File:/, "").replace(/\.[^.]+$/, ""),
-                mediaKind: "image",
-                thumbUrl: info.thumburl || info.url,
-                downloadUrl: info.thumburl || info.url,
-                provider: "Wikimedia Commons",
-                attribution: "Wikimedia Commons (CC / Public Domain)",
-              });
-            }
-          }
-        }
-      }
-
-      res.json({
-        results,
-        providers: {
-          pexels: Boolean(pexelsKey),
-          pixabay: Boolean(pixabayKey),
-          wikimedia: true,
-        },
-        notice:
-          !pexelsKey && !pixabayKey
-            ? "Showing free Wikimedia Commons stock photos. Add PEXELS_API_KEY or PIXABAY_API_KEY to .env for full HD stock video libraries, or upload your own B-roll / generate with Gemini."
-            : undefined,
-      });
+      const data = await searchStockMediaForQuery(q);
+      res.json(data);
     } catch (err) {
       res.status(502).json({
         error: err instanceof Error ? err.message : "Stock media search failed.",
@@ -1670,30 +2190,8 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
     }
 
     try {
-      const resp = await fetch(url, { headers: { "User-Agent": "KlipCutStudio/1.0" } });
-      if (!resp.ok) {
-        throw new Error(`Stock server returned HTTP ${resp.status}.`);
-      }
-      const arr = await resp.arrayBuffer();
-      if (arr.byteLength === 0 || arr.byteLength > 120 * 1024 * 1024) {
-        throw new Error("Stock media size exceeds limits or is empty.");
-      }
-      const ext =
-        mediaKind === "video"
-          ? ".mp4"
-          : url.toLowerCase().includes(".png")
-          ? ".png"
-          : ".jpg";
-      const fname = `stock_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`;
-      const dir = brollDirFor(project.id);
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, fname), Buffer.from(arr));
-
-      res.json({
-        filename: fname,
-        mediaKind,
-        mediaUrl: `/api/podcast/broll/${safeId(project.id)}/${encodeURIComponent(fname)}`,
-      });
+      const saved = await downloadRemoteStockAssetForProject(project.id, url, mediaKind);
+      res.json(saved);
     } catch (err) {
       res.status(502).json({
         error: err instanceof Error ? err.message : "Failed to fetch stock media.",
@@ -1885,7 +2383,8 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
         safeStart + 0.5,
         project.duration
       );
-      const clipDur = Number((safeEnd - safeStart).toFixed(2));
+      const rawClipDur = Number((safeEnd - safeStart).toFixed(2));
+      const fx: PodcastFxTrackConfig = createDefaultPodcastFx(short.fx || {});
       const fps = ([24, 30, 60] as const).includes(short.fps) ? short.fps : 30;
       const aspectRatio: AspectRatio = (["9:16", "1:1", "16:9"] as const).includes(short.aspectRatio)
         ? short.aspectRatio
@@ -1912,6 +2411,45 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
         if (!getFontsDir()) ensureFfmpegFonts();
         const fontsDir = getFontsDir();
 
+        // Optional Silence Detection + Synchronized Timeline Remap
+        let keepSegments: SpeechKeepSegment[] | undefined;
+        let clipDur = rawClipDur;
+        let effEnd = safeEnd;
+        let effDialogue = short.dialogue || [];
+        let effShots = short.shots || [];
+        let effBroll = short.broll || [];
+        let effSfxCues = fx.sfxCues || [];
+
+        if (fx.removeSilence && project.hasAudio && !hasMatte) {
+          updateJob({ stage: "Detecting & trimming long silences...", progress: 14 });
+          const silencePlan = await detectSpeechKeepSegments({
+            ffmpegBin: FFMPEG_BIN,
+            filePath: project.filePath,
+            clipStart: safeStart,
+            clipDur: rawClipDur,
+            thresholdDb: fx.silenceThresholdDb ?? -32,
+            minSilenceSec: fx.minSilenceSec ?? 0.55,
+          });
+          if (silencePlan.savedSec >= 0.25 && silencePlan.keepSegments.length > 0) {
+            keepSegments = silencePlan.keepSegments;
+            const remapped = remapTimelineForRemovedSilence({
+              clipStart: safeStart,
+              clipEnd: safeEnd,
+              dialogue: effDialogue,
+              shots: effShots,
+              broll: effBroll,
+              sfxCues: effSfxCues,
+              keepSegments,
+            });
+            clipDur = Number((remapped.newClipEnd - remapped.newClipStart).toFixed(3));
+            effEnd = remapped.newClipEnd;
+            effDialogue = remapped.dialogue;
+            effShots = remapped.shots;
+            effBroll = remapped.broll;
+            effSfxCues = remapped.sfxCues;
+          }
+        }
+
         // Optional logo PNG
         if (short.watermark?.enabled && short.watermark.logoDataUrl) {
           const m = short.watermark.logoDataUrl.match(
@@ -1927,13 +2465,13 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           }
         }
 
-        // Write ASS karaoke + text branding (aware of logo dimensions for lockup spacing)
+        // Write ASS karaoke + text branding (synchronized with silence-remapped timeline if applicable)
         const assText = buildPodcastAssContent({
           outW,
           outH,
           clipStart: safeStart,
-          clipEnd: safeEnd,
-          dialogue: short.dialogue || [],
+          clipEnd: effEnd,
+          dialogue: effDialogue,
           subtitles: short.subtitles || createDefaultPodcastSubtitles(),
           watermark: short.watermark || createDefaultPodcastWatermark(),
           logoPath,
@@ -1941,13 +2479,12 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
         assPath = path.join(EXPORT_DIR, `pod_${exportId}.ass`);
         fs.writeFileSync(assPath, assText, "utf-8");
 
-        const fx: PodcastFxTrackConfig = short.fx || createDefaultPodcastFx();
         const bgHex = /^#[0-9a-f]{6}$/i.test(fx.backgroundColor || "")
           ? fx.backgroundColor
           : "#000000";
 
-        // Resolve local B-roll assets inside [safeStart, safeEnd]
-        const resolvedBroll = (short.broll || [])
+        // Resolve local B-roll assets inside [safeStart, effEnd]
+        const resolvedBroll = effBroll
           .filter((b) => b.enabled && b.mediaUrl)
           .map((b) => {
             const relS = clamp(b.start - safeStart, 0, clipDur);
@@ -1969,15 +2506,15 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           })
           .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
-        const fastSeek = Math.max(0, safeStart - 2);
-        const fineSeek = safeStart - fastSeek;
-        const args: string[] = [
-          "-y",
-          "-ss",
-          fastSeek.toFixed(3),
-          "-i",
-          project.filePath,
-        ];
+        // When keepSegments concatenates non-contiguous source ranges, read from t=0 without -ss fastSeek
+        const useConcatRanges = Boolean(keepSegments && keepSegments.length > 1);
+        const fastSeek = useConcatRanges ? 0 : Math.max(0, safeStart - 2);
+        const fineSeek = useConcatRanges ? safeStart : safeStart - fastSeek;
+        const args: string[] = ["-y"];
+        if (fastSeek > 0.01) {
+          args.push("-ss", fastSeek.toFixed(3));
+        }
+        args.push("-i", project.filePath);
 
         let nextInputIdx = 1;
         let matteInputIdx = -1;
@@ -2011,6 +2548,30 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           logoInputIdx = nextInputIdx++;
         }
 
+        const audioGraph = buildSharedPodcastAudioFilterGraph({
+          hasAudio: Boolean(project.hasAudio),
+          clipStart: useConcatRanges ? safeStart : fineSeek,
+          timelineStartSec: safeStart,
+          outDur: clipDur,
+          keepSegments: keepSegments?.length ? keepSegments : undefined,
+          audioMuted: Boolean(fx.audioMuted),
+          audioGain: fx.audioGain ?? 1.0,
+          noiseReduction: fx.noiseReduction ?? 0,
+          voiceEnhance: Boolean(fx.voiceEnhance),
+          autoLevel: Boolean(fx.autoLevel),
+          sfxEnabled: Boolean(fx.sfxEnabled),
+          sfxVolume: fx.sfxVolume ?? 0.85,
+          sfxCues: effSfxCues,
+          backgroundMusicEnabled: Boolean(fx.backgroundMusicEnabled),
+          backgroundMusicTrack: fx.backgroundMusicTrack || "none",
+          backgroundMusicVolume: fx.backgroundMusicVolume ?? 0.22,
+          bgmDucking: fx.bgmDucking ?? 0.72,
+          nextInputIdx,
+        });
+        if (audioGraph.extraInputs.length > 0) {
+          args.push(...audioGraph.extraInputs);
+        }
+
         const filterParts: string[] = [];
         // Base background stage
         filterParts.push(
@@ -2029,28 +2590,33 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           const srcW = project.width;
           const srcH = project.height;
 
-          // Normalize & coalesce shot segments into relative [0, clipDur] windows
-          const rawShots = (short.shots && short.shots.length > 0
-            ? short.shots
-            : [
-                {
-                  id: "shot_def",
-                  start: safeStart,
-                  end: safeEnd,
-                  shotType: "single-closeup" as const,
-                  primarySpeakerId: speakers[0]?.id || "spk_1",
-                  transition: "cut" as const,
-                  transitionDuration: 0.12,
-                },
-              ]
-          )
+          const mappedShots = effShots
             .map((s) => ({
               ...s,
-              relS: clamp(s.start - safeStart, 0, clipDur),
-              relE: clamp(s.end - safeStart, 0, clipDur),
+              relS: clamp((Number(s.start) || 0) - safeStart, 0, clipDur),
+              relE: clamp((Number(s.end) || 0) - safeStart, 0, clipDur),
             }))
             .filter((s) => s.relE - s.relS > 0.04)
             .sort((a, b) => a.relS - b.relS);
+
+          const rawShots =
+            mappedShots.length > 0
+              ? mappedShots
+              : [
+                  {
+                    id: "shot_def",
+                    start: safeStart,
+                    end: effEnd,
+                    relS: 0,
+                    relE: clipDur,
+                    shotType: "single-closeup" as const,
+                    primarySpeakerId: speakers[0]?.id || "spk_1",
+                    secondarySpeakerId: undefined,
+                    twoPersonLayout: undefined,
+                    transition: "cut" as const,
+                    transitionDuration: 0.12,
+                  },
+                ];
 
           const coalesced: typeof rawShots = [];
           for (const s of rawShots) {
@@ -2060,6 +2626,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
               prev.shotType === s.shotType &&
               prev.primarySpeakerId === s.primarySpeakerId &&
               prev.secondarySpeakerId === s.secondarySpeakerId &&
+              prev.transition === s.transition &&
               Math.abs(prev.relE - s.relS) < 0.08
             ) {
               prev.relE = Math.max(prev.relE, s.relE);
@@ -2072,7 +2639,6 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
             coalesced[coalesced.length - 1].relE = clipDur;
           }
 
-          // Collect all crop placements needed across coalesced shots
           interface ShotOverlayOp {
             relS: number;
             relE: number;
@@ -2165,13 +2731,33 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
             }
           }
 
-          filterParts.push(
-            `[0:v]trim=start=${fineSeek.toFixed(3)}:duration=${clipDur.toFixed(
-              3
-            )},setpts=PTS-STARTPTS,fps=${fps},setsar=1[v_trimmed]`
-          );
-
           if (ops.length > 0) {
+            if (useConcatRanges && keepSegments) {
+              const vSegLabels: string[] = [];
+              keepSegments.forEach((seg, idx) => {
+                const absS = (safeStart + seg.start).toFixed(3);
+                const absE = (safeStart + seg.end).toFixed(3);
+                const lbl = `[vseg_${idx}]`;
+                vSegLabels.push(lbl);
+                filterParts.push(
+                  `[0:v]trim=start=${absS}:end=${absE},setpts=PTS-STARTPTS,fps=${fps},setsar=1${lbl}`
+                );
+              });
+              filterParts.push(
+                `${vSegLabels.join("")}concat=n=${vSegLabels.length}:v=1:a=0[v_trimmed]`
+              );
+            } else {
+              const vTrimStart = keepSegments?.[0] ? fineSeek + keepSegments[0].start : fineSeek;
+              const vTrimDur = keepSegments?.[0]
+                ? keepSegments[0].end - keepSegments[0].start
+                : clipDur;
+              filterParts.push(
+                `[0:v]trim=start=${vTrimStart.toFixed(3)}:duration=${Math.max(0.1, vTrimDur).toFixed(
+                  3
+                )},setpts=PTS-STARTPTS,fps=${fps},setsar=1[v_trimmed]`
+              );
+            }
+
             filterParts.push(
               `color=c=${bgHex}:s=${outW}x${outH}:r=${fps}:d=${clipDur.toFixed(3)},format=yuv420p[rgb_0]`
             );
@@ -2182,6 +2768,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
               filterParts.push(`[v_trimmed]split=${ops.length}${splitLabels}`);
             }
 
+            const zoomIntensity = clamp(Number(fx.autoZoomIntensity ?? 0.12), 0, 0.28);
             let rgbPrev = "rgb_0";
             ops.forEach((op, idx) => {
               const cw = Math.max(16, Math.round(op.sw));
@@ -2190,13 +2777,35 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
               const cy = clamp(Math.round(op.sy), 0, Math.max(0, srcH - ch));
               const dw = Math.max(16, Math.round(op.dw) & ~1);
               const dh = Math.max(16, Math.round(op.dh) & ~1);
-              const fadeInDur = Math.min(op.transitionDuration, Math.max(0.05, (op.relE - op.relS) * 0.45));
+              const segDur = Math.max(0.25, op.relE - op.relS);
+              const fadeInDur = Math.min(op.transitionDuration, Math.max(0.05, segDur * 0.45));
+
+              const shouldDynamicZoom =
+                zoomIntensity > 0.02 && (op.transition === "zoom-in" || Boolean(fx.faceTrackingZoom));
+              const zoomTarget =
+                op.transition === "zoom-in"
+                  ? 1 + Math.max(0.06, zoomIntensity * 0.9)
+                  : 1 + zoomIntensity * 0.65;
+              const zoomDelta = (zoomTarget - 1).toFixed(4);
+              const zoomRampDur =
+                op.transition === "zoom-in"
+                  ? Math.min(segDur * 0.6, Math.max(0.15, op.transitionDuration)).toFixed(3)
+                  : segDur.toFixed(3);
+              const zoomExpr = `if(gte(it\\,${op.relS.toFixed(3)})\\,min(${zoomTarget.toFixed(
+                4
+              )}\\,1+${zoomDelta}*min(1\\,(it-${op.relS.toFixed(3)})/${zoomRampDur}))\\,1)`;
+
+              const scaleOrZoomFilter = shouldDynamicZoom
+                ? `zoompan=z='${zoomExpr}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${dw}x${dh}:fps=${fps},setpts=PTS-STARTPTS`
+                : `scale=${dw}:${dh}:flags=bicubic`;
+
               const fadeSuffix =
                 op.relS > 0.02 && op.transition === "crossfade"
                   ? `,format=yuva420p,fade=t=in:st=${op.relS.toFixed(3)}:d=${fadeInDur.toFixed(3)}:alpha=1`
                   : "";
+
               filterParts.push(
-                `[vs_${idx}]crop=${cw}:${ch}:${cx}:${cy},scale=${dw}:${dh}:flags=bicubic${fadeSuffix}[op_${idx}]`
+                `[vs_${idx}]crop=${cw}:${ch}:${cx}:${cy},${scaleOrZoomFilter}${fadeSuffix}[op_${idx}]`
               );
               const rgbNext = idx === ops.length - 1 ? "rgb_canvas" : `rgb_${idx + 1}`;
               filterParts.push(
@@ -2209,13 +2818,27 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
               rgbPrev = rgbNext;
             });
 
+            // Apply Shared Color Correction & Sharpness onto the speaker layer
+            const ccFilters = buildSharedColorCorrectionFilters({
+              colorGrade: fx.colorGrade || "none",
+              sharpness: fx.sharpness ?? 0,
+              ccBrightness: fx.ccBrightness ?? 0,
+              ccContrast: fx.ccContrast ?? 0,
+              ccSaturation: fx.ccSaturation ?? 0,
+            });
+            let speakerVisualLabel = "rgb_canvas";
+            if (ccFilters.length > 0) {
+              filterParts.push(`[rgb_canvas]${ccFilters.join(",")}[rgb_graded]`);
+              speakerVisualLabel = "rgb_graded";
+            }
+
             if (hasMatte && matteInputIdx !== -1) {
               filterParts.push(
                 `[${matteInputIdx}:v]trim=duration=${clipDur.toFixed(
                   3
                 )},scale=${outW}:${outH}:flags=bilinear,format=gray,setpts=PTS-STARTPTS[matte_g]`
               );
-              filterParts.push(`[rgb_canvas]format=yuva420p[rgb_y]`);
+              filterParts.push(`[${speakerVisualLabel}]format=yuva420p[rgb_y]`);
               filterParts.push(`[rgb_y][matte_g]alphamerge[spk_rgba]`);
               const shadowSpeakers = speakers.filter(
                 (sp) => sp.cutout.backgroundRemoval && sp.cutout.shadowEnabled && sp.cutout.shadowOpacity > 0.05
@@ -2251,7 +2874,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
               currentStageLabel = "stage_spk";
             } else {
               filterParts.push(
-                `[${currentStageLabel}][rgb_canvas]overlay=0:0:shortest=1[stage_spk]`
+                `[${currentStageLabel}][${speakerVisualLabel}]overlay=0:0:shortest=1[stage_spk]`
               );
               currentStageLabel = "stage_spk";
             }
@@ -2273,27 +2896,15 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
         brollInputs.forEach((br, idx) => {
           const td = clamp(br.item.transitionDuration ?? 0.24, 0.04, Math.max(0.05, br.dur / 2.5));
           const lbl = `broll_${idx}`;
-          if (br.isImg) {
-            filterParts.push(
-              `[${br.inputIdx}:v]scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},setsar=1,fps=${fps},setpts=PTS-STARTPTS+${br.relS.toFixed(
-                3
-              )}/TB,format=yuva420p,fade=t=in:st=${br.relS.toFixed(3)}:d=${td.toFixed(
-                3
-              )}:alpha=1,fade=t=out:st=${Math.max(br.relS, br.relE - td).toFixed(
-                3
-              )}:d=${td.toFixed(3)}:alpha=1[${lbl}]`
-            );
-          } else {
-            filterParts.push(
-              `[${br.inputIdx}:v]scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},setsar=1,fps=${fps},setpts=PTS-STARTPTS+${br.relS.toFixed(
-                3
-              )}/TB,format=yuva420p,fade=t=in:st=${br.relS.toFixed(3)}:d=${td.toFixed(
-                3
-              )}:alpha=1,fade=t=out:st=${Math.max(br.relS, br.relE - td).toFixed(
-                3
-              )}:d=${td.toFixed(3)}:alpha=1[${lbl}]`
-            );
-          }
+          filterParts.push(
+            `[${br.inputIdx}:v]scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},setsar=1,fps=${fps},setpts=PTS-STARTPTS+${br.relS.toFixed(
+              3
+            )}/TB,format=yuva420p,fade=t=in:st=${br.relS.toFixed(3)}:d=${td.toFixed(
+              3
+            )}:alpha=1,fade=t=out:st=${Math.max(br.relS, br.relE - td).toFixed(
+              3
+            )}:d=${td.toFixed(3)}:alpha=1[${lbl}]`
+          );
           const nextLbl = `stage_br_${idx}`;
           filterParts.push(
             `[${currentStageLabel}][${lbl}]overlay=0:0:eof_action=pass:enable='between(t,${br.relS.toFixed(
@@ -2303,7 +2914,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           currentStageLabel = nextLbl;
         });
 
-        // Watermark Image Logo Overlay (exact same horizontal lockup coordinates as preview)
+        // Watermark Image Logo Overlay
         if (logoInputIdx !== -1 && short.watermark?.enabled) {
           const wmLayout = computePodcastWatermarkLayout({
             outW,
@@ -2340,20 +2951,8 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           : `ass='${escapedAss}'`;
         filterParts.push(`[${currentStageLabel}]${assFilter},format=yuv420p[v_final]`);
 
-        // Continuous Audio Track
-        const hasAudio = Boolean(project.hasAudio) && !fx.audioMuted;
-        if (hasAudio) {
-          const gain = clampNum(fx.audioGain ?? 1.0, 0.1, 2.5);
-          filterParts.push(
-            `[0:a]atrim=start=${fineSeek.toFixed(3)}:duration=${clipDur.toFixed(
-              3
-            )},asetpts=PTS-STARTPTS,volume=${gain.toFixed(2)}[a_final]`
-          );
-        } else {
-          filterParts.push(
-            `anullsrc=r=44100:cl=stereo:d=${clipDur.toFixed(3)}[a_final]`
-          );
-        }
+        // Shared Studio Audio Chain (Silence trim, Noise reduction, Voice enhance, Leveling, BGM Ducking, SFX)
+        filterParts.push(...audioGraph.filterSteps);
 
         args.push(
           "-filter_complex",
@@ -2361,7 +2960,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
           "-map",
           "[v_final]",
           "-map",
-          "[a_final]",
+          audioGraph.outputLabel,
           "-t",
           clipDur.toFixed(3),
           "-c:v",
