@@ -131,3 +131,26 @@ test("runTaskWithFallback deduplicates and caches repeat text_generation calls",
   assert.equal(second.text, "Viral Headline");
   assert.equal(second.cached, true);
 });
+
+test("Gemini 429 quota error on one model does not hard-disable sibling Gemini models", async () => {
+  const res = await runTaskWithFallback({
+    task: "text_generation",
+    mode: "normal",
+    contents: "Write a caption hook.",
+    customExecutor: async (spec) => {
+      if (spec.id === "gemini-4-hydrogen" || spec.provider === "groq") {
+        const err = new Error(
+          '429 RESOURCE_EXHAUSTED: {"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details."}}'
+        ) as Error & { status?: number };
+        err.status = 429;
+        throw err;
+      }
+      return { text: `ok-from-${spec.id}` };
+    },
+  });
+
+  assert.equal(res.modelUsed, "gemini-3.5-flash-lite");
+  assert.equal(res.providerUsed, "gemini");
+  assert.equal(getModelLiveStatus("gemini-4-hydrogen").status, "limit_hit");
+  assert.equal(getModelLiveStatus("gemini-3.5-flash-lite").status, "available");
+});

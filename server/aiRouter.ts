@@ -143,6 +143,7 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     supportsAudioInput: false,
     supportsAudioTranscription: false,
     supportsTts: true,
+    requiresV1Beta: true,
     tier: "specialized",
   },
   "gpt-4o": {
@@ -591,12 +592,14 @@ function classifyError(err: unknown): {
   ) {
     return { status: status || 401, kind: "auth", message: msg };
   }
-  if (
+  const isTrueBillingExhaustion =
     status === 402 ||
     lower.includes("insufficient_quota") ||
-    lower.includes("exceeded your current quota") ||
-    lower.includes("billing")
-  ) {
+    lower.includes("no credits remaining") ||
+    lower.includes("billing_not_active") ||
+    lower.includes("billing hard limit") ||
+    lower.includes("account is not active");
+  if (isTrueBillingExhaustion) {
     return { status: status || 402, kind: "billing", retryAfterMs, message: msg };
   }
   if (
@@ -605,6 +608,7 @@ function classifyError(err: unknown): {
     lower.includes("rate limit") ||
     lower.includes("rate_limit") ||
     lower.includes("too many requests") ||
+    lower.includes("exceeded your current quota") ||
     lower.includes("quota")
   ) {
     return { status: 429, kind: "rate_limit", retryAfterMs, message: msg };
@@ -653,6 +657,14 @@ function recordModelSuccess(modelId: string, now = Date.now()): void {
   schedulePersist();
 }
 
+export function recordExternalModelSuccess(modelId: string, now = Date.now()): void {
+  recordModelSuccess(modelId, now);
+}
+
+export function recordExternalModelFailure(modelId: string, err: unknown, now = Date.now()): void {
+  recordModelFailure(modelId, err, now);
+}
+
 function recordModelFailure(modelId: string, err: unknown, now = Date.now()): void {
   const info = classifyError(err);
   const s = getHealth(modelId);
@@ -679,11 +691,16 @@ function recordModelFailure(modelId: string, err: unknown, now = Date.now()): vo
     s.hardDisabledUntil = now + billingWaitMs;
     if (spec) setProviderHardDisableUntil(spec.provider, now + billingWaitMs);
   } else if (info.kind === "rate_limit") {
+    const lowerMsg = info.message.toLowerCase();
+    const isZeroFreeTierLimit =
+      lowerMsg.includes("limit: 0") || lowerMsg.includes('"quotavalue":"0"');
     const isDaily =
-      info.message.toLowerCase().includes("per day") ||
-      info.message.toLowerCase().includes("rpd") ||
-      info.message.toLowerCase().includes("daily");
-    const defaultWait = isDaily
+      lowerMsg.includes("per day") ||
+      lowerMsg.includes("rpd") ||
+      lowerMsg.includes("daily");
+    const defaultWait = isZeroFreeTierLimit
+      ? 30 * 60_000
+      : isDaily
       ? Math.min(60 * 60_000, 15 * 60_000 * Math.min(4, s.consecutiveFailures))
       : Math.min(300_000, 60_000 * Math.min(5, s.consecutiveFailures));
     const limitWaitMs = info.retryAfterMs ?? defaultWait;
@@ -2170,7 +2187,12 @@ export function getDetailedAiUsageSnapshot(mode: AiExecutionMode = "normal", sel
     const anyLimitHit = provModels.some((m) => m.limitHit || m.status === "limit_hit");
     const allUnavailable = !cred.configured || provModels.every((m) => m.status === "unavailable");
     const anyAvailable = provModels.some((m) => m.status === "available" || m.status === "untested");
-    const maxCooldown = Math.max(0, ...provModels.map((m) => m.cooldownRemainingSec));
+    const maxCooldown = Math.max(
+      0,
+      ...provModels
+        .filter((m) => m.status === "limit_hit" || m.status === "overloaded")
+        .map((m) => m.cooldownRemainingSec)
+    );
     const latestReset = provModels
       .map((m) => m.estimatedResetAt)
       .filter((x): x is string => Boolean(x))

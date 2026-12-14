@@ -54,6 +54,8 @@ import type {
 } from "../src/types.ts";
 import {
   getProviderKeys,
+  recordExternalModelFailure,
+  recordExternalModelSuccess,
   transcribeAudioWithWordTimestamps,
   type AiExecutionMode,
   type runTaskWithFallback as RunTaskFn,
@@ -121,6 +123,56 @@ interface PodcastJobState {
 
 function safeId(raw: string): string {
   return String(raw || "").replace(/[^a-zA-Z0-9_-]/g, "");
+}
+
+function formatPodcastAiError(
+  err: unknown,
+  fallback: string,
+  opts?: { isImageGeneration?: boolean }
+): { status: number; message: string } {
+  if (err instanceof EmergencySpendCapError) {
+    return { status: err.statusCode, message: err.message };
+  }
+  const raw = err instanceof Error ? err.message : String(err || fallback);
+  let msg = raw;
+  try {
+    const jsonStart = raw.indexOf("{");
+    const candidate = jsonStart >= 0 ? raw.slice(jsonStart) : raw;
+    const parsed = JSON.parse(candidate) as { error?: { message?: string } };
+    if (parsed?.error?.message) {
+      msg = parsed.error.message;
+    }
+  } catch {
+    // non-JSON error text
+  }
+  const lower = `${raw} ${msg}`.toLowerCase();
+  if (
+    raw.includes("429") ||
+    raw.includes("RESOURCE_EXHAUSTED") ||
+    lower.includes("quota") ||
+    lower.includes("rate limit") ||
+    lower.includes("limit: 0")
+  ) {
+    return {
+      status: 429,
+      message: opts?.isImageGeneration
+        ? "Gemini image generation quota is exhausted or unavailable on the current API key. Use Stock Search or upload a custom B-roll image/video instead."
+        : "AI rate limit or quota reached. Please wait a moment and retry, or switch AI mode.",
+    };
+  }
+  if (raw.includes("401") || raw.includes("403") || lower.includes("api key") || lower.includes("permission_denied")) {
+    return {
+      status: 401,
+      message: "AI provider authentication failed. Check server API key configuration.",
+    };
+  }
+  if (raw.includes("503") || raw.includes("UNAVAILABLE") || lower.includes("overloaded")) {
+    return {
+      status: 503,
+      message: "AI provider is temporarily busy. Please try again in a few seconds.",
+    };
+  }
+  return { status: 502, message: msg || fallback };
 }
 
 function hexToAssColor(hex: string, alpha01 = 1): string {
@@ -2080,9 +2132,8 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
       });
       res.json(meta);
     } catch (err) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : "Failed to generate hook & description.",
-      });
+      const formatted = formatPodcastAiError(err, "Failed to generate hook & description.");
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -2230,67 +2281,79 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
       return;
     }
 
+    const imageModels = [
+      "gemini-3.1-flash-lite-image",
+      "gemini-2.5-flash-image",
+      "gemini-3.1-flash-image",
+    ];
+    let lastErr: unknown = null;
     try {
       enforceAiCreditAndSpendGuard("image_generation", 500);
-      const quotaGate = checkQuotaPreFlight("gemini", "gemini-3.1-flash-lite-image", 500);
-      if (!quotaGate.allowed) {
-        res.status(429).json({
-          error: quotaGate.reason || "Gemini provider rate limit active. Please retry shortly.",
-        });
-        return;
-      }
-      recordRequestDispatch("gemini", "gemini-3.1-flash-lite-image", 500);
-
-      const response = await ai.models.generateContent({
-        model: "gemini-3.1-flash-lite-image",
-        contents: `Create a high-contrast editorial cinematic B-roll photograph or visual scene representing: ${prompt}. Clean composition suitable for a 9:16 social media podcast video cutaway, no text overlays.`,
-        config: {
-          imageConfig: {
-            aspectRatio: "9:16",
-          },
-        },
-      });
-      let b64: string | null = null;
-      let mime = "image/png";
-      for (const candidate of response.candidates || []) {
-        for (const part of candidate.content?.parts || []) {
-          if (part.inlineData?.data) {
-            b64 = part.inlineData.data;
-            mime = part.inlineData.mimeType || "image/png";
-            break;
-          }
+      for (const modelId of imageModels) {
+        const quotaGate = checkQuotaPreFlight("gemini", modelId, 500);
+        if (!quotaGate.allowed) {
+          lastErr = new Error(quotaGate.reason || `Gemini quota cooldown active for ${modelId}.`);
+          continue;
         }
-        if (b64) break;
-      }
-      if (!b64) {
-        throw new Error("Gemini returned no generated image bytes.");
-      }
-      const ext = mime.includes("jpeg") || mime.includes("jpg") ? ".jpg" : ".png";
-      const fname = `ai_broll_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`;
-      const dir = brollDirFor(project.id);
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, fname), Buffer.from(b64, "base64"));
+        recordRequestDispatch("gemini", modelId, 500);
+        try {
+          const response = await ai.models.generateContent({
+            model: modelId,
+            contents: `Create a high-contrast editorial cinematic B-roll photograph or visual scene representing: ${prompt}. Clean composition suitable for a 9:16 social media podcast video cutaway, no text overlays.`,
+            config: {
+              imageConfig: {
+                aspectRatio: "9:16",
+              },
+            },
+          });
+          let b64: string | null = null;
+          let mime = "image/png";
+          for (const candidate of response.candidates || []) {
+            for (const part of candidate.content?.parts || []) {
+              if (part.inlineData?.data) {
+                b64 = part.inlineData.data;
+                mime = part.inlineData.mimeType || "image/png";
+                break;
+              }
+            }
+            if (b64) break;
+          }
+          if (!b64) {
+            throw new Error("Gemini returned no generated image bytes.");
+          }
+          const ext = mime.includes("jpeg") || mime.includes("jpg") ? ".jpg" : ".png";
+          const fname = `ai_broll_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`;
+          const dir = brollDirFor(project.id);
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, fname), Buffer.from(b64, "base64"));
 
-      recordAiUsageOutcome({
-        action: "image_generation",
-        estimatedTokens: 500,
-        modelUsed: "gemini-3.1-flash-lite-image",
-        providerUsed: "gemini",
-      });
+          recordExternalModelSuccess(modelId);
+          recordAiUsageOutcome({
+            action: "image_generation",
+            estimatedTokens: 500,
+            modelUsed: modelId,
+            providerUsed: "gemini",
+          });
 
-      res.json({
-        filename: fname,
-        mediaKind: "image",
-        mediaUrl: `/api/podcast/broll/${safeId(project.id)}/${encodeURIComponent(fname)}`,
-      });
+          res.json({
+            filename: fname,
+            mediaKind: "image",
+            mediaUrl: `/api/podcast/broll/${safeId(project.id)}/${encodeURIComponent(fname)}`,
+          });
+          return;
+        } catch (modelErr) {
+          lastErr = modelErr;
+          recordExternalModelFailure(modelId, modelErr);
+        }
+      }
+      throw lastErr || new Error("AI image generation quota exhausted.");
     } catch (err) {
-      const status = err instanceof EmergencySpendCapError ? err.statusCode : 502;
-      res.status(status).json({
-        error:
-          err instanceof Error
-            ? err.message
-            : "AI image generation failed (check Gemini billing/quota or upload custom B-roll).",
-      });
+      const formatted = formatPodcastAiError(
+        err,
+        "AI image generation failed. Use Stock Search or upload a custom B-roll image or video instead.",
+        { isImageGeneration: true }
+      );
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
