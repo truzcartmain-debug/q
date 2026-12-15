@@ -147,6 +147,17 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     frequent: true,
   },
   {
+    id: 'ai-2s-hook-detector',
+    name: 'AI 2-Second Hook Detector',
+    category: 'ai-tools',
+    studio: 'normal',
+    description: 'Analyze opening 1-2s audio, frames & transcript, score hooks 0-100, and prioritize >80 clips.',
+    keywords: ['hook', '2s', 'two second', 'opening', 'priority', '80', 'shock', 'curiosity', 'score'],
+    normalTab: 'score',
+    anchorId: 'tool-ai-hook-detector',
+    frequent: true,
+  },
+  {
     id: 'ai-virality-score',
     name: 'Virality Score & Hook Writer',
     category: 'ai-tools',

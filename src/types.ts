@@ -444,12 +444,40 @@ export interface AiVideoUnderstanding {
   gameplayEvents: Array<{ time: number; event: string }>;
 }
 
+export type HookType =
+  | 'Shocking Statement'
+  | 'Curiosity'
+  | 'Strong Emotion'
+  | 'Question'
+  | 'Unexpected Moment'
+  | 'Bold Claim'
+  | 'Visual Contrast';
+
+export interface HookAnalysis {
+  hookScore: number; // 0 to 100
+  hookType: HookType;
+  hookTimestampStart: number; // absolute timeline seconds inside clip opening
+  hookTimestampEnd: number; // absolute timeline seconds (typically 1-2s window)
+  isPriority: boolean; // hookScore > 80
+  openingTranscript?: string;
+  audioSignal?: string;
+  visualSignal?: string;
+  reason: string;
+  analysisMode?: 'multimodal-ai' | 'local-acoustic';
+  analyzedAt?: string;
+}
+
 export interface ClipCandidate {
   id: string;
   title: string;
   hook: string;
   viralityScore: number;
   scoreBreakdown: ScoreBreakdown;
+  hookScore?: number;
+  hookType?: HookType;
+  hookTimestampStart?: number;
+  hookTimestampEnd?: number;
+  hookAnalysis?: HookAnalysis;
   category: string;
   startTime: number;
   endTime: number;

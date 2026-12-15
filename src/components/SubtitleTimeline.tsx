@@ -256,23 +256,23 @@ export function SubtitleTimeline({
   };
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden shrink-0">
-      <div className="px-3.5 py-2 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2 bg-zinc-50/70">
+    <section className="rounded-xl border border-slate-800 bg-[#121826] overflow-hidden shrink-0">
+      <div className="px-3.5 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0E1420]">
         <div className="flex items-center gap-2 min-w-0">
-          <AlignLeft className="w-3.5 h-3.5 text-zinc-900 shrink-0" aria-hidden="true" />
-          <span className="text-xs font-semibold text-zinc-950 truncate">
+          <AlignLeft className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
+          <span className="text-xs font-semibold text-slate-100 truncate">
             Subtitle Timeline
           </span>
-          <span className="text-[11px] font-mono text-zinc-500 tabular-nums whitespace-nowrap">
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums whitespace-nowrap">
             {captions.length} cues
           </span>
           {uploadedFileName && (
-            <span className="text-[10px] font-mono text-zinc-600 border border-zinc-200 bg-white px-1.5 py-0.5 rounded truncate max-w-[140px]">
+            <span className="text-[10px] font-mono text-indigo-300 border border-slate-700/80 bg-[#182032] px-1.5 py-0.5 rounded truncate max-w-[140px]">
               {uploadedFileName}
             </span>
           )}
           {captionOffset !== 0 && (
-            <span className="text-[10px] font-mono text-zinc-700 border border-zinc-200 bg-white px-1.5 py-0.5 rounded tabular-nums">
+            <span className="text-[10px] font-mono text-slate-200 border border-slate-700/80 bg-[#182032] px-1.5 py-0.5 rounded tabular-nums">
               {captionOffset > 0 ? '+' : ''}
               {captionOffset.toFixed(2)}s
             </span>
@@ -281,7 +281,7 @@ export function SubtitleTimeline({
 
         <div className="flex flex-wrap items-center gap-1">
           {uploadedRawCues && uploadedRawCues.length > 0 && onReapplyUploadedMode && (
-            <div className="flex items-center gap-0.5 rounded border border-zinc-200 bg-white p-0.5 mr-1">
+            <div className="flex items-center gap-0.5 rounded border border-slate-700/80 bg-[#182032] p-0.5 mr-1">
               {(
                 [
                   { id: 'clip', label: 'Start 0s' },
@@ -294,10 +294,10 @@ export function SubtitleTimeline({
                   key={m.id}
                   type="button"
                   onClick={() => onReapplyUploadedMode(m.id)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors ${
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-all ${
                     uploadTimingMode === m.id
-                      ? 'bg-zinc-950 text-white font-semibold'
-                      : 'text-zinc-600 hover:text-zinc-950'
+                      ? 'bg-indigo-600 text-white font-semibold'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {m.label}
@@ -310,7 +310,7 @@ export function SubtitleTimeline({
             type="button"
             onClick={() => shiftAllCaptionsBy(-0.25)}
             title="Shift all subtitles 0.25s earlier"
-            className="px-1.5 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[10px] font-mono text-zinc-700 cursor-pointer"
+            className="ui-btn-secondary px-1.5 py-1 rounded border text-[10px] font-mono cursor-pointer"
           >
             -0.25s
           </button>
@@ -318,7 +318,7 @@ export function SubtitleTimeline({
             type="button"
             onClick={() => shiftAllCaptionsBy(0.25)}
             title="Shift all subtitles 0.25s later"
-            className="px-1.5 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[10px] font-mono text-zinc-700 cursor-pointer"
+            className="ui-btn-secondary px-1.5 py-1 rounded border text-[10px] font-mono cursor-pointer"
           >
             +0.25s
           </button>
@@ -326,7 +326,7 @@ export function SubtitleTimeline({
             type="button"
             onClick={() => alignFirstCueTo(clip.startTime)}
             title="Snap first subtitle cue to clip start (0s)"
-            className="px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[10px] font-medium text-zinc-800 cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary px-2 py-1 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap"
           >
             Snap 0s
           </button>
@@ -334,7 +334,7 @@ export function SubtitleTimeline({
             type="button"
             onClick={() => alignFirstCueTo(currentTime)}
             title="Align first subtitle cue to current playhead"
-            className="px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[10px] font-medium text-zinc-800 cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary px-2 py-1 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap"
           >
             Align @ Playhead
           </button>
@@ -342,16 +342,16 @@ export function SubtitleTimeline({
             type="button"
             onClick={fitAllCaptionsToClip}
             title="Stretch or compress all cues to fill the clip timeline"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[10px] font-medium text-zinc-800 cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap"
           >
-            <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+            <Sparkles className="w-2.5 h-2.5 text-indigo-400" aria-hidden="true" />
             <span>Fit Clip</span>
           </button>
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
             aria-label={collapsed ? 'Expand subtitle timeline' : 'Collapse subtitle timeline'}
-            className="p-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+            className="ui-btn-secondary p-1 rounded border cursor-pointer"
           >
             {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
           </button>
@@ -369,7 +369,7 @@ export function SubtitleTimeline({
               const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
               onSeekTo(Number((clip.startTime + ratio * clipDur).toFixed(2)));
             }}
-            className="relative h-12 rounded-lg border border-zinc-200 bg-zinc-50 overflow-hidden cursor-pointer select-none touch-none"
+            className="relative h-12 rounded-lg border border-slate-800 bg-[#0E1420] overflow-hidden cursor-pointer select-none touch-none"
           >
             {captions.map((beat, idx) => {
               const effStart = beat.start + captionOffset;
@@ -404,10 +404,10 @@ export function SubtitleTimeline({
                   }}
                   className={`absolute ${rowClass} h-4.5 rounded border px-1.5 flex items-center text-[9px] font-medium truncate cursor-grab active:cursor-grabbing transition-colors ${
                     isPlayingHere
-                      ? 'bg-zinc-950 text-white border-zinc-950 z-10'
+                      ? 'bg-indigo-600 text-white border-indigo-400 z-10 shadow-xs shadow-indigo-950/60'
                       : isSelected
-                      ? 'bg-sky-100 text-sky-950 border-sky-500 ring-1 ring-sky-500 z-10'
-                      : 'bg-white text-zinc-800 border-zinc-300 hover:border-zinc-500'
+                      ? 'bg-sky-500/25 text-sky-100 border-sky-400 ring-1 ring-sky-400 z-10'
+                      : 'bg-[#182032] text-slate-200 border-slate-700 hover:border-indigo-400/60'
                   }`}
                 >
                   {/* Left resize handle */}
@@ -423,7 +423,7 @@ export function SubtitleTimeline({
                         origEnd: beat.end,
                       });
                     }}
-                    className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-sky-500/40 rounded-l"
+                    className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-indigo-400/50 rounded-l"
                   />
                   <span className="truncate pointer-events-none">{beat.text}</span>
                   {/* Right resize handle */}
@@ -439,7 +439,7 @@ export function SubtitleTimeline({
                         origEnd: beat.end,
                       });
                     }}
-                    className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-sky-500/40 rounded-r"
+                    className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-indigo-400/50 rounded-r"
                   />
                 </div>
               );
@@ -448,13 +448,13 @@ export function SubtitleTimeline({
             {/* Playhead Needle */}
             <div
               style={{ left: `${playheadPct}%` }}
-              className="absolute inset-y-0 w-0.5 bg-zinc-950 z-20 pointer-events-none"
+              className="absolute inset-y-0 w-0.5 bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.8)] z-20 pointer-events-none"
             />
           </div>
 
           {/* Selected Subtitle Cue Quick Editor */}
           {selectedBeat && (
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-2 space-y-2">
+            <div className="rounded-lg border border-slate-800 bg-[#182032] px-2.5 py-2 space-y-2 animate-ui-list">
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
@@ -466,10 +466,10 @@ export function SubtitleTimeline({
                     );
                     onUpdateClip({ captions: updated });
                   }}
-                  className="flex-1 min-w-[160px] rounded border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-950 focus:outline-none focus:border-zinc-950"
+                  className="flex-1 min-w-[160px] rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-xs font-medium text-slate-100 focus:outline-none focus:border-indigo-500"
                 />
 
-                <label className="flex items-center gap-1 rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-600">
+                <label className="flex items-center gap-1 rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-400">
                   <span>In</span>
                   <input
                     type="number"
@@ -497,11 +497,11 @@ export function SubtitleTimeline({
                       );
                       onUpdateClip({ captions: updated });
                     }}
-                    className="w-12 bg-transparent text-right font-mono text-zinc-950 tabular-nums focus:outline-none"
+                    className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
                   />
                 </label>
 
-                <label className="flex items-center gap-1 rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-600">
+                <label className="flex items-center gap-1 rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-400">
                   <span>Out</span>
                   <input
                     type="number"
@@ -526,7 +526,7 @@ export function SubtitleTimeline({
                       );
                       onUpdateClip({ captions: updated });
                     }}
-                    className="w-12 bg-transparent text-right font-mono text-zinc-950 tabular-nums focus:outline-none"
+                    className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
                   />
                 </label>
 
@@ -538,7 +538,7 @@ export function SubtitleTimeline({
                     currentTime - captionOffset >= selectedBeat.end - 0.15
                   }
                   title="Split cue at playhead"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[11px] font-medium text-zinc-800 cursor-pointer disabled:opacity-40"
+                  className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer disabled:opacity-40"
                 >
                   <Scissors className="w-3 h-3" aria-hidden="true" />
                   <span>Split</span>
@@ -552,7 +552,7 @@ export function SubtitleTimeline({
                     setSelectedId(null);
                   }}
                   aria-label="Delete selected subtitle cue"
-                  className="p-1.5 rounded border border-zinc-200 bg-white hover:bg-red-50 hover:border-red-200 text-zinc-500 hover:text-red-700 cursor-pointer"
+                  className="p-1.5 rounded border border-slate-700/80 bg-[#121826] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>

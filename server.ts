@@ -47,7 +47,10 @@ import {
   snapTimestampToSpeechWindow,
 } from "./src/lib/acousticAlignment.ts";
 import { registerPodcastRoutes } from "./server/podcastRoutes.ts";
-import { buildCssRgbStageFilters } from "./server/mediaPipeline.ts";
+import {
+  buildCssRgbStageFilters,
+  computeCinematicGlowHammerWindows,
+} from "./server/mediaPipeline.ts";
 import {
   computeNeonOutlineMetrics,
   getCinematicNeonWordTimeline,
@@ -93,6 +96,7 @@ import {
   applyMaxWordsToCaptionBeats,
   buildLocalTitleAndCaptionOptions,
   clampCaptionMaxWords,
+  pickFullOnScreenText,
 } from "./src/lib/captionPhrase.ts";
 import {
   mergeImportedPresets,
@@ -107,6 +111,18 @@ import {
   formatContentSignature,
   getSignatureSliceRanges,
 } from "./src/lib/videoReuse.ts";
+import {
+  analyzeClipOpeningHook,
+  applyHookAnalysisToClip,
+  discoverStrongestHookClipsInVideo,
+  scanExistingClipsForHooks,
+  type HookDetectorDeps,
+} from "./server/hookDetector.ts";
+import {
+  buildHookAnalysisSummary,
+  HOOK_PRIORITY_THRESHOLD,
+  rankClipsByHookPriority,
+} from "./src/lib/hookRanking.ts";
 import type {
   AiEditDecision,
   AiEditStyle,
@@ -119,6 +135,8 @@ import type {
   ColorGrade,
   CustomSkullAsset,
   GamingHookBannerConfig,
+  HookAnalysis,
+  HookType,
   NeonOutlineConfig,
   SkullConfig,
   SkullFramingMode,
@@ -463,6 +481,11 @@ interface ClipCandidate {
   hook: string;
   viralityScore: number;
   scoreBreakdown: ScoreBreakdown;
+  hookScore?: number;
+  hookType?: HookType;
+  hookTimestampStart?: number;
+  hookTimestampEnd?: number;
+  hookAnalysis?: HookAnalysis;
   category: string;
   startTime: number;
   endTime: number;
@@ -3069,13 +3092,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     typeof onScreenTextBoxWidth === "number" &&
     Number.isFinite(onScreenTextBoxWidth) &&
     onScreenTextBoxWidth >= 1
-      ? clamp(onScreenTextBoxWidth, 1, 1000)
+      ? Math.max(1, onScreenTextBoxWidth)
       : 0;
   const osBoxHPct =
     typeof onScreenTextBoxHeight === "number" &&
     Number.isFinite(onScreenTextBoxHeight) &&
     onScreenTextBoxHeight >= 1
-      ? clamp(onScreenTextBoxHeight, 1, 1000)
+      ? Math.max(1, onScreenTextBoxHeight)
       : 0;
   const osIsBox = osBorderStyle === 3;
   const osCustomBoxW = osBoxWPct > 0 ? Math.round(outW * (osBoxWPct / 100)) : 0;
@@ -3451,14 +3474,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
   if (watermark?.enabled && watermark.type === "text" && watermark.text?.trim()) {
     const wmText = watermark.text.trim();
-    const { xPct, yPct } = resolveWatermarkCoords(watermark);
-    const estW = Math.min(outW * 0.9, Math.max(targetCssWmFontPx, wmText.length * targetCssWmFontPx * 0.56));
-    const estH = targetCssWmFontPx * 1.1;
-    const cx = clamp((outW - estW) * (xPct / 100) + estW / 2, estW / 2, outW - estW / 2);
-    const cy = clamp((outH - estH) * (yPct / 100) + estH / 2, estH / 2, outH - estH / 2);
-    lines.push(
-      `Dialogue: 4,${formatAssTime(0)},${formatAssTime(totalClipDur)},Watermark,,0,0,0,,{\\an5\\pos(${cx.toFixed(1)},${cy.toFixed(1)})}${escapeAssText(wmText)}`
-    );
+    if (watermark.position && watermark.position !== "custom") {
+      lines.push(
+        `Dialogue: 4,${formatAssTime(0)},${formatAssTime(totalClipDur)},Watermark,,0,0,0,,${escapeAssText(wmText)}`
+      );
+    } else {
+      const { xPct, yPct } = resolveWatermarkCoords(watermark);
+      const safeEdge = Math.round(Math.min(outW, outH) * 0.03);
+      const estW = Math.min(outW * 0.9, Math.max(targetCssWmFontPx, wmText.length * targetCssWmFontPx * 0.78));
+      const estH = targetCssWmFontPx * 1.15;
+      const cx = clamp((outW - estW) * (xPct / 100) + estW / 2, estW / 2 + safeEdge, outW - estW / 2 - safeEdge);
+      const cy = clamp((outH - estH) * (yPct / 100) + estH / 2, estH / 2 + safeEdge, outH - estH / 2 - safeEdge);
+      lines.push(
+        `Dialogue: 4,${formatAssTime(0)},${formatAssTime(totalClipDur)},Watermark,,0,0,0,,{\\an5\\pos(${cx.toFixed(1)},${cy.toFixed(1)})}${escapeAssText(wmText)}`
+      );
+    }
   }
 
   if (endingEffect && endingEffect !== "none" && endingEffect !== "skull" && totalClipDur >= 2.2) {
@@ -6481,16 +6511,17 @@ ${verbatimFullTranscript ? `Verbatim ASR Reference Transcript:\n"""\n${verbatimF
 ${settings.focusTopic ? `Prioritize moments related to: "${settings.focusTopic}".` : ""}
 
 Instructions:
-1. Identify between ${effectiveMinClips} and ${settings.maxClips} of the highest-retention, standalone clip moments (return at least ${effectiveMinClips} distinct clips whenever the video duration allows). ${durationRule} ${shortVideoNote}
-2. All startTime and endTime values MUST be strictly within 0 and ${project.duration.toFixed(2)} seconds, with endTime > startTime. Start strictly at the beginning of an opening sentence/question and end strictly after a complete concluding sentence + natural pause (NEVER cut mid-sentence).
+1. Identify between ${effectiveMinClips} and ${settings.maxClips} of the highest-retention, standalone clip moments (return at least ${effectiveMinClips} distinct clips whenever the video duration allows), prioritizing moments whose VERY FIRST 1–2 SECONDS contain a powerful attention-grabbing hook (Shocking Statement, Curiosity, Strong Emotion, Question, Unexpected Moment, Bold Claim, or Visual Contrast). ${durationRule} ${shortVideoNote}
+2. All startTime and endTime values MUST be strictly within 0 and ${project.duration.toFixed(2)} seconds, with endTime > startTime. Start right at the opening hook sentence/question/moment without dead-air lead-in, and end cleanly after a complete concluding thought + natural pause (NEVER cut mid-sentence).
 3. For each clip:
    - Score its virality (0 to 100) and breakdown (hook, flow, value, trend from 0 to 100).
+   - Score its FIRST 1–2 SECONDS specifically (\`hookScore\` 0 to 100; give >80 ONLY to genuine instant scroll-stoppers), classify \`hookType\` (one of: "Shocking Statement", "Curiosity", "Strong Emotion", "Question", "Unexpected Moment", "Bold Claim", "Visual Contrast"), provide \`hookOffsetStart\` (0.0–1.2s from clip start) and \`hookOffsetEnd\` (0.6–2.2s from clip start), plus concise \`hookOpeningTranscript\`, \`hookAudioSignal\`, \`hookVisualSignal\`, and \`hookReason\`.
    - Provide focusX (0.0 = far left, 0.5 = center, 1.0 = far right) indicating where the main speaker/subject appears in the frame so vertical 9:16 cropping keeps them centered.
    - ${willAutoAlignClips ? "Provide 4 to 8 key kinetic caption beats covering [startTime, endTime] with exact timestamps and an emphasisWord." : "Generate kinetic caption beats covering [startTime, endTime]: short 2 to 5 word phrases with exact timestamps within [startTime, endTime], and pick 1 punchy emphasisWord from each phrase when natural."}
 4. Also provide a chronological transcript covering the video (${verbatimFullTranscript ? "summarize into at most 20 concise timestamped segments" : "spoken content verbatim or concise visual scene log if silent"}).`;
 
     parts.push({ text: promptText });
-    onStage?.("Detecting viral hooks, scores & kinetic captions with AI...");
+    onStage?.("Detecting viral 2-second hooks, scores & kinetic captions with AI...");
 
     const analysisSchema = {
       type: Type.OBJECT,
@@ -6503,6 +6534,14 @@ Instructions:
             properties: {
               title: { type: Type.STRING },
               hook: { type: Type.STRING },
+              hookScore: { type: Type.INTEGER },
+              hookType: { type: Type.STRING },
+              hookOffsetStart: { type: Type.NUMBER },
+              hookOffsetEnd: { type: Type.NUMBER },
+              hookOpeningTranscript: { type: Type.STRING },
+              hookAudioSignal: { type: Type.STRING },
+              hookVisualSignal: { type: Type.STRING },
+              hookReason: { type: Type.STRING },
               viralityScore: { type: Type.INTEGER },
               scoreBreakdown: {
                 type: Type.OBJECT,
@@ -6536,6 +6575,14 @@ Instructions:
             required: [
               "title",
               "hook",
+              "hookScore",
+              "hookType",
+              "hookOffsetStart",
+              "hookOffsetEnd",
+              "hookOpeningTranscript",
+              "hookAudioSignal",
+              "hookVisualSignal",
+              "hookReason",
               "viralityScore",
               "scoreBreakdown",
               "category",
@@ -6625,6 +6672,14 @@ Instructions:
       clips?: Array<{
         title: string;
         hook: string;
+        hookScore?: number;
+        hookType?: string;
+        hookOffsetStart?: number;
+        hookOffsetEnd?: number;
+        hookOpeningTranscript?: string;
+        hookAudioSignal?: string;
+        hookVisualSignal?: string;
+        hookReason?: string;
         viralityScore: number;
         scoreBreakdown: ScoreBreakdown;
         category: string;
@@ -6746,17 +6801,44 @@ Instructions:
             .join(" ")
             .toUpperCase();
 
+      const rawHookScore = Math.round(
+        clamp(Number(c.hookScore ?? c.scoreBreakdown?.hook) || 80, 1, 99)
+      );
+      const relHookStart = Math.max(0, Math.min(1.2, Number(c.hookOffsetStart) || 0));
+      const relHookEnd = Math.max(
+        relHookStart + 0.6,
+        Math.min(2.2, Number(c.hookOffsetEnd) || Math.min(2.0, clipEndNum - clipStartNum))
+      );
+      const hookAnalysis = buildHookAnalysisSummary({
+        clipStart: clipStartNum,
+        clipEnd: clipEndNum,
+        hookScore: rawHookScore,
+        hookType: c.hookType,
+        hookTimestampStart: clipStartNum + relHookStart,
+        hookTimestampEnd: clipStartNum + relHookEnd,
+        openingTranscript: c.hookOpeningTranscript || captions[0]?.text || clipHookStr,
+        audioSignal: c.hookAudioSignal,
+        visualSignal: c.hookVisualSignal,
+        reason: c.hookReason || c.reason,
+        analysisMode: "multimodal-ai",
+      });
+
       normalizedClips.push({
         id: clipId,
         title: clipTitleStr,
         hook: clipHookStr,
         viralityScore: Math.round(clamp(Number(c.viralityScore) || 82, 1, 99)),
         scoreBreakdown: {
-          hook: Math.round(clamp(Number(c.scoreBreakdown?.hook) || 85, 1, 99)),
+          hook: hookAnalysis.hookScore,
           flow: Math.round(clamp(Number(c.scoreBreakdown?.flow) || 82, 1, 99)),
           value: Math.round(clamp(Number(c.scoreBreakdown?.value) || 84, 1, 99)),
           trend: Math.round(clamp(Number(c.scoreBreakdown?.trend) || 80, 1, 99)),
         },
+        hookScore: hookAnalysis.hookScore,
+        hookType: hookAnalysis.hookType,
+        hookTimestampStart: hookAnalysis.hookTimestampStart,
+        hookTimestampEnd: hookAnalysis.hookTimestampEnd,
+        hookAnalysis,
         category: String(c.category || "Highlight").trim(),
         startTime: clipStartNum,
         endTime: clipEndNum,
@@ -6971,7 +7053,8 @@ Instructions:
       }
     }
 
-    normalizedClips.sort((a, b) => b.viralityScore - a.viralityScore);
+    const rankedClips = rankClipsByHookPriority(normalizedClips);
+    normalizedClips.splice(0, normalizedClips.length, ...rankedClips);
 
     const autoApplyAiEdits = !isGamingHookWorkflow && settings.autoApplyAiEdits !== false;
     // Even when autoApplyAiEdits is disabled, acoustically align initial clip captions if audio exists
@@ -11493,6 +11576,165 @@ async function startServer() {
     });
   });
 
+  function getHookDetectorDeps(): HookDetectorDeps {
+    return {
+      FFMPEG_BIN,
+      WORK_DIR,
+      execFileAsync,
+      clamp,
+      generateClipThumbnail,
+      analyzeWavSpeechEnvelope,
+      detectSpeechIntervals,
+      getActiveAiMode,
+      getAiClientOrNull,
+      runTaskWithFallback,
+      isRetryableError: isRetryableGeminiError,
+    };
+  }
+
+  app.post("/api/videos/:id/detect-hooks", async (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project || !fs.existsSync(project.filePath)) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+
+    const scanMode = req.body?.scanMode === "discover" ? "discover" : "clips";
+    const aiMode =
+      typeof req.body?.aiMode === "string" ? sanitizeAiMode(req.body.aiMode) : getActiveAiMode();
+    const reqUsageCtx = getActiveUsageContext();
+
+    if (aiMode !== "offline") {
+      try {
+        enforceAiCreditAndSpendGuard("video_analysis", 600, reqUsageCtx);
+      } catch (guardErr) {
+        res.status(aiErrorStatus(guardErr)).json({
+          error: formatGeminiError(guardErr, "Daily or monthly AI credit limit reached."),
+        });
+        return;
+      }
+    }
+
+    try {
+      const outcome = await runWithUsageContext(reqUsageCtx, () =>
+        aiModeContext.run(aiMode, () =>
+          scanMode === "discover"
+            ? discoverStrongestHookClipsInVideo(getHookDetectorDeps(), project)
+            : scanExistingClipsForHooks(getHookDetectorDeps(), project)
+        )
+      );
+
+      project.clips = outcome.clips;
+      saveProjects();
+
+      res.json({
+        project: toPublicProject(project),
+        scanMode,
+        scannedCount: outcome.scannedCount,
+        addedCount: "addedCount" in outcome ? outcome.addedCount : 0,
+        priorityCount: outcome.priorityCount,
+        priorityThreshold: HOOK_PRIORITY_THRESHOLD,
+        strongestClipId: outcome.strongestClipId,
+      });
+    } catch (err) {
+      console.error("2-second hook detection error:", err);
+      res.status(aiErrorStatus(err)).json({
+        error: formatGeminiError(err, "Failed to run AI 2-Second Hook Detector."),
+      });
+    }
+  });
+
+  app.post("/api/videos/:id/clips/:clipId/detect-hook", async (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project || !fs.existsSync(project.filePath)) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+
+    const existing = project.clips.find((c) => c.id === req.params.clipId);
+    const payloadClip = (req.body?.clip && typeof req.body.clip === "object"
+      ? req.body.clip
+      : {}) as Partial<ClipCandidate>;
+
+    if (!existing && !payloadClip.id) {
+      res.status(404).json({ error: "Clip not found." });
+      return;
+    }
+
+    const targetClip: ClipCandidate = {
+      ...(existing || ({} as ClipCandidate)),
+      ...payloadClip,
+      id: existing?.id || req.params.clipId,
+      title: String(payloadClip.title || existing?.title || "Clip"),
+      hook: String(payloadClip.hook || existing?.hook || ""),
+      startTime: clamp(
+        Number(payloadClip.startTime ?? existing?.startTime ?? 0),
+        0,
+        Math.max(0, project.duration - 0.5)
+      ),
+      endTime: clamp(
+        Number(payloadClip.endTime ?? existing?.endTime ?? project.duration),
+        0.5,
+        project.duration
+      ),
+      captions: Array.isArray(payloadClip.captions)
+        ? payloadClip.captions
+        : existing?.captions || [],
+      scoreBreakdown: existing?.scoreBreakdown ||
+        payloadClip.scoreBreakdown || { hook: 75, flow: 75, value: 75, trend: 75 },
+      viralityScore: existing?.viralityScore ?? payloadClip.viralityScore ?? 78,
+      category: existing?.category || payloadClip.category || "Highlight",
+      reason: existing?.reason || payloadClip.reason || "",
+      focusX: existing?.focusX ?? payloadClip.focusX ?? 0.5,
+      aspectRatio: (payloadClip.aspectRatio || existing?.aspectRatio || "9:16") as ClipCandidate["aspectRatio"],
+      cropMode: (payloadClip.cropMode || existing?.cropMode || "fill") as ClipCandidate["cropMode"],
+      captionStyle: (payloadClip.captionStyle || existing?.captionStyle || "hormozi") as ClipCandidate["captionStyle"],
+      captionPosition: (payloadClip.captionPosition || existing?.captionPosition || "bottom") as ClipCandidate["captionPosition"],
+      captionSize: (payloadClip.captionSize || existing?.captionSize || "md") as ClipCandidate["captionSize"],
+    };
+
+    const aiMode =
+      typeof req.body?.aiMode === "string" ? sanitizeAiMode(req.body.aiMode) : getActiveAiMode();
+    const reqUsageCtx = getActiveUsageContext();
+
+    if (aiMode !== "offline") {
+      try {
+        enforceAiCreditAndSpendGuard("video_analysis", 250, reqUsageCtx);
+      } catch (guardErr) {
+        res.status(aiErrorStatus(guardErr)).json({
+          error: formatGeminiError(guardErr, "Daily or monthly AI credit limit reached."),
+        });
+        return;
+      }
+    }
+
+    try {
+      const analysis = await runWithUsageContext(reqUsageCtx, () =>
+        aiModeContext.run(aiMode, () =>
+          analyzeClipOpeningHook(getHookDetectorDeps(), project, targetClip)
+        )
+      );
+      const patch = applyHookAnalysisToClip(targetClip, analysis);
+
+      if (existing) {
+        Object.assign(existing, patch);
+        saveProjects();
+      }
+
+      const updatedClip: ClipCandidate = { ...targetClip, ...patch };
+      res.json({
+        clip: updatedClip,
+        patch,
+        hookAnalysis: analysis,
+      });
+    } catch (err) {
+      console.error("Single-clip 2-second hook detection error:", err);
+      res.status(aiErrorStatus(err)).json({
+        error: formatGeminiError(err, "Failed to analyze this clip's 2-second hook."),
+      });
+    }
+  });
+
   app.post("/api/videos/:id/clips/:clipId/captions", async (req, res) => {
     const project = projects.get(req.params.id);
     if (!project) {
@@ -12182,7 +12424,7 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
 - hashtags: ${includeHashtags ? "Array of 3 to 5 relevant hashtags starting with #" : "Empty array []"}
 - hook: Opening spoken/visual hook summary (1 crisp sentence)
 - angle: Short 2-3 word style label (e.g., "Curiosity Gap", "Pain Point", "Contrarian Take")
-- onScreenBanner: Ultra-punchy 3 to 6 word top banner text for the video`;
+- onScreenBanner: Full, scroll-stopping on-screen video headline (6 to 11 words, matching the specificity, emotional punch, and scale of a top viral title — tailored to this clip's exact moment; never output short generic 2-4 word filler like "WATCH THIS", "LOOK CLOSELY", "WAIT FOR THE TWIST", or "HOT TAKE")`;
 
       const schema = {
         type: Type.ARRAY,
@@ -12225,16 +12467,24 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
         if (!Array.isArray(parsedOptions) || parsedOptions.length === 0) {
           throw new Error("AI rewrite returned empty options.");
         }
-        options = parsedOptions.map((opt) => ({
-          title: String(opt?.title || title || "Viral Clip").trim(),
-          caption: String(opt?.caption || opt?.hook || "").trim(),
-          hashtags: includeHashtags && Array.isArray(opt?.hashtags)
-            ? opt.hashtags.map((h: unknown) => String(h || "").trim()).filter(Boolean).slice(0, 6)
-            : [],
-          hook: String(opt?.hook || hook || "").trim(),
-          angle: String(opt?.angle || "Viral Hook").trim(),
-          onScreenBanner: String(opt?.onScreenBanner || "WATCH THIS").trim(),
-        }));
+        options = parsedOptions.map((opt) => {
+          const resolvedTitle = String(opt?.title || title || "Viral Clip").trim();
+          const resolvedHook = String(opt?.hook || hook || "").trim();
+          return {
+            title: resolvedTitle,
+            caption: String(opt?.caption || opt?.hook || "").trim(),
+            hashtags: includeHashtags && Array.isArray(opt?.hashtags)
+              ? opt.hashtags.map((h: unknown) => String(h || "").trim()).filter(Boolean).slice(0, 6)
+              : [],
+            hook: resolvedHook,
+            angle: String(opt?.angle || "Viral Hook").trim(),
+            onScreenBanner: pickFullOnScreenText(
+              typeof opt?.onScreenBanner === "string" ? opt.onScreenBanner : "",
+              resolvedTitle,
+              resolvedHook
+            ),
+          };
+        });
       } catch (rwErr) {
         if (getActiveAiMode() === "resilient") {
           res.json({
@@ -13127,95 +13377,27 @@ Rules:
         captionAnimation === "cinematic-glow" && hasCaptions
           ? resolveCinematicGlowConfig(cinematicGlowConfig)
           : null;
-      const hammerWindows = (() => {
-        if (!cgResolved || !cgResolved.lightningGraphicEnabled || !fs.existsSync(hammerAssetPath)) {
-          return [];
-        }
-        const splitYRatio = cropMode === "split" ? clamp(safeSplitRatio, 0.25, 0.75) : undefined;
-        const customSplitY =
-          typeof splitYRatio === "number" && captionPosition === "middle"
-            ? Math.round(outH * splitYRatio)
-            : null;
-        const hasCustomCapX = typeof captionX === "number" && Number.isFinite(captionX);
-        const hasCustomCapY = typeof captionY === "number" && Number.isFinite(captionY);
-        const capCenterX = hasCustomCapX
-          ? Math.round(outW * (clamp(captionX!, 5, 95) / 100))
-          : Math.round(outW / 2);
-        const defaultCapY =
-          captionPosition === "top"
-            ? 15
-            : captionPosition === "middle"
-            ? typeof splitYRatio === "number"
-              ? Math.round(splitYRatio * 100)
-              : 50
-            : 85;
-        const capOffset = Number(captionOffset) || 0;
-        const out: Array<{
-          x: number;
-          y: number;
-          sizePx: number;
-          fadeInStart: number;
-          fadeInEnd: number;
-          fadeOutStart: number;
-          fadeOutEnd: number;
-        }> = [];
-        let beatCursor = 0;
-        for (const beat of captions) {
-          const adjStart = beat.start + capOffset;
-          const adjEnd = beat.end + capOffset;
-          if (adjEnd <= safeStart || adjStart >= safeEnd) continue;
-          const relS = Math.max(0, adjStart - safeStart);
-          const relE = Math.min(clipDur, adjEnd - safeStart);
-          if (relE - relS < 0.06) continue;
-          const beatOrder = beatCursor++;
-          const cgBeatCfg = resolveCinematicGlowBeatConfig(cinematicGlowConfig, beatOrder);
-          if (!cgBeatCfg.lightningGraphicEnabled) continue;
-          const { line1, line2 } = splitBeatIntoTwoLines(beat);
-          if (!line1 && !line2) continue;
-          const metrics = computeCinematicGlowMetrics({
-            width: outW,
-            height: outH,
-            cfg: cgBeatCfg,
-            captionSize,
-            line1,
-            line2,
-          });
-          const tl = getCinematicGlowTimeline({
-            beatStart: adjStart,
-            beatEnd: adjEnd,
-            words: beat.words,
-            l1Lines: metrics.l1Lines,
-            l2Lines: metrics.l2Lines,
-            cfg: cgBeatCfg,
-          });
-          const relStart = adjStart - safeStart;
-          const sIn = relStart + tl.hammerStartSec;
-          const eIn = relStart + tl.hammerEndSec;
-          const sOut = relStart + tl.exitStart;
-          const eOut = relStart + tl.exitEnd;
-          if (eOut <= 0 || sIn >= clipDur) continue;
-          const groupCenterY = hasCustomCapY
-            ? Math.round(outH * (clamp(captionY!, 5, 95) / 100))
-            : hasCustomCapX
-            ? Math.round(outH * (defaultCapY / 100))
-            : captionPosition === "top"
-            ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
-            : captionPosition === "bottom"
-            ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
-            : customSplitY ?? Math.round(outH / 2);
-          const sizePx = even(clamp(Math.round(metrics.hammerSizePx), 16, Math.round(Math.min(outW, outH) * 0.6)));
-          out.push({
-            x: Math.round(capCenterX + metrics.hammerCenterOffsetX - sizePx / 2),
-            y: Math.round(groupCenterY + metrics.hammerCenterOffsetY - sizePx / 2),
-            sizePx,
-            fadeInStart: sIn,
-            fadeInEnd: Math.max(sIn + 0.04, eIn),
-            fadeOutStart: Math.max(eIn + 0.02, sOut),
-            fadeOutEnd: Math.max(sOut + 0.04, eOut),
-          });
-        }
-        return out.slice(0, 32);
-      })();
+      const hammerWindows =
+        cgResolved && cgResolved.lightningGraphicEnabled && fs.existsSync(hammerAssetPath)
+          ? computeCinematicGlowHammerWindows({
+              captions,
+              outW,
+              outH,
+              safeStart,
+              safeEnd,
+              captionMode,
+              captionMaxWords,
+              captionOffset: Number(captionOffset) || 0,
+              captionPosition,
+              captionX: typeof captionX === "number" ? captionX : undefined,
+              captionY: typeof captionY === "number" ? captionY : undefined,
+              captionSize,
+              cropMode,
+              splitRatio: safeSplitRatio,
+              cinematicGlowConfig,
+              censorProfanity: Boolean(censorProfanity),
+            })
+          : [];
 
       const targetExportFps = Math.round(clamp(project.fps || 30, 24, 60));
       const resolvedSkullExport = resolveSkullConfig(

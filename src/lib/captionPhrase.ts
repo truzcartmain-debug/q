@@ -309,6 +309,49 @@ export function formatSocialCaptionWithHashtags(
   return cleanCaption ? `${cleanCaption}\n\n${missingTags.join(' ')}` : missingTags.join(' ');
 }
 
+const GENERIC_SHORT_ONSCREEN_CLICHES = new Set([
+  'watch this',
+  'wait for it',
+  'wait for the twist',
+  'wait for the end',
+  'look closely',
+  'nobody expected this',
+  'hot take',
+  'stop scrolling',
+  '0 to 100 real quick',
+  'save this tip',
+  'do this instead',
+  'stop making this mistake',
+  "don't miss this",
+  'dont miss this',
+]);
+
+export function pickFullOnScreenText(
+  onScreenBanner?: string,
+  title?: string,
+  hook?: string
+): string {
+  const cleanBanner = String(onScreenBanner || '').replace(/\s+/g, ' ').trim();
+  const cleanTitle = String(title || '').replace(/\s+/g, ' ').trim();
+  const cleanHook = String(hook || '').replace(/\s+/g, ' ').trim();
+
+  const bannerWords = cleanBanner ? cleanBanner.split(' ').filter(Boolean) : [];
+  const titleWords = cleanTitle ? cleanTitle.split(' ').filter(Boolean) : [];
+  const normalizedBanner = cleanBanner.toLowerCase().replace(/[!?.]+$/g, '').trim();
+
+  const isWeakOrGeneric =
+    !cleanBanner ||
+    GENERIC_SHORT_ONSCREEN_CLICHES.has(normalizedBanner) ||
+    (bannerWords.length < 5 && titleWords.length >= 4);
+
+  if (isWeakOrGeneric) {
+    if (cleanTitle) return cleanTitle;
+    if (cleanHook) return cleanHook;
+  }
+
+  return cleanBanner || cleanTitle || cleanHook || 'Wait Until You See How This Plays Out';
+}
+
 export function buildLocalTitleAndCaptionOptions(params: {
   title: string;
   hook: string;
@@ -346,21 +389,21 @@ export function buildLocalTitleAndCaptionOptions(params: {
             caption: `Wait for the turn right after "${speechSnippet || shortBase}" — would you have seen this coming?`,
             hook: hook || `Wait until you hear how ${shortBase} actually played out.`,
             angle: `${anglePrefix} · Curiosity`,
-            onScreenBanner: 'WAIT FOR THE TWIST',
+            onScreenBanner: `Nobody Saw The Real Twist Coming In ${shortBase}`,
           },
           {
             title: `The Hidden Detail in ${shortBase}`,
             caption: `Rewatch the first 3 seconds closely. Most people completely miss why this moment blew up.`,
             hook: 'Rewatch the opening second — here is what almost everyone misses.',
             angle: 'Secret Detail',
-            onScreenBanner: 'LOOK CLOSELY',
+            onScreenBanner: `The Hidden Detail Almost Everyone Missed In ${shortBase}`,
           },
           {
             title: `Why Everyone Is Replaying ${shortBase}`,
             caption: `That reaction at the end says it all. Drop a comment if you spotted the switch-up early.`,
             hook: `Watch the exact second everything shifts during ${shortBase}.`,
             angle: 'Open Loop',
-            onScreenBanner: 'NOBODY EXPECTED THIS',
+            onScreenBanner: `Why You Should Never Judge ${shortBase} Too Fast`,
           },
         ]
       : tone === 'bold'
@@ -370,21 +413,21 @@ export function buildLocalTitleAndCaptionOptions(params: {
             caption: `Someone finally had to say it out loud. Agree or disagree in the comments.`,
             hook: hook || `Most people get ${shortBase} completely backwards.`,
             angle: `${anglePrefix} · Bold Take`,
-            onScreenBanner: 'HOT TAKE',
+            onScreenBanner: `Why Most People Get ${shortBase} Completely Wrong`,
           },
           {
             title: `Stop Scrolling — ${shortBase} Changes Everything`,
             caption: `No filter, no holding back. Save this before it disappears from your feed.`,
             hook: 'Zero fluff — watch this breakdown from start to finish.',
             angle: 'Pattern Interrupt',
-            onScreenBanner: 'STOP SCROLLING',
+            onScreenBanner: `This ${shortBase} Moment Completely Changes Everything You Thought`,
           },
           {
             title: `This ${shortBase} Moment Went 0 to 100`,
             caption: `The energy shift halfway through is unreal. Share this with someone who needs to see it.`,
             hook: 'Watch how fast the tension spikes right here.',
             angle: 'High Tension',
-            onScreenBanner: '0 TO 100 REAL QUICK',
+            onScreenBanner: `How ${shortBase} Went From Zero To Unbelievable`,
           },
         ]
       : tone === 'educational'
@@ -394,21 +437,21 @@ export function buildLocalTitleAndCaptionOptions(params: {
             caption: `Quick breakdown you can apply immediately. Save this clip so you do not forget the takeaway.`,
             hook: hook || `Here is the exact breakdown behind ${shortBase}.`,
             angle: `${anglePrefix} · Value`,
-            onScreenBanner: 'SAVE THIS TIP',
+            onScreenBanner: `Three Smart Lessons You Can Take From ${shortBase}`,
           },
           {
             title: `How ${shortBase} Actually Works (In Under 30s)`,
             caption: `Simple breakdown without the fluff. Which part helped you the most?`,
             hook: 'Here is the step most people skip when trying this.',
             angle: 'Quick Breakdown',
-            onScreenBanner: 'DO THIS INSTEAD',
+            onScreenBanner: `The Exact Breakdown Behind How ${shortBase} Really Works`,
           },
           {
             title: `Avoid This Common Mistake With ${shortBase}`,
             caption: `Once you notice this pattern, you cannot unsee it. Bookmark for later.`,
             hook: 'Stop doing it the hard way — watch this 10-second fix.',
             angle: 'Mistake Fix',
-            onScreenBanner: 'STOP MAKING THIS MISTAKE',
+            onScreenBanner: `Stop Making This One Costly Mistake With ${shortBase}`,
           },
         ]
       : [
@@ -417,21 +460,21 @@ export function buildLocalTitleAndCaptionOptions(params: {
             caption: `Watch all the way to the final second — this moment was too good not to clip.`,
             hook: hook || `Watch what happens right here during ${shortBase}.`,
             angle: `${anglePrefix} · Viral`,
-            onScreenBanner: shortBase.toUpperCase().slice(0, 26) || 'WATCH THIS',
+            onScreenBanner: `The Most Unpredictable ${shortBase} Moment You Will Watch`,
           },
           {
             title: `Wait Until The End: ${shortBase}`,
             caption: `Hold on till the end, the payoff is worth every second. Tag a friend who needs to see this.`,
             hook: 'Give this 5 seconds — the ending catches everyone off guard.',
             angle: 'Retention Hook',
-            onScreenBanner: 'WAIT FOR THE END',
+            onScreenBanner: `You Will Not Believe How ${shortBase} Ends Here`,
           },
           {
             title: `Best Moment From ${shortBase}`,
             caption: `Hands down the cleanest highlight from the whole session. Rate this 1–10 below.`,
             hook: 'This single moment stole the entire clip.',
             angle: 'Viral Highlight',
-            onScreenBanner: "DON'T MISS THIS",
+            onScreenBanner: `Why Everyone Is Still Talking About This ${shortBase} Clip`,
           },
         ];
 

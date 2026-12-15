@@ -25,6 +25,7 @@ import {
   CustomSkullAsset,
   ExportQuality,
   ExportRecord,
+  HookAnalysis,
   OnScreenTextAiMode,
   SavedClipPreset,
   SfxIntensity,
@@ -2186,6 +2187,91 @@ export default function App() {
     }
   };
 
+  const handleDetectProjectHooks = async (
+    scanMode: 'clips' | 'discover'
+  ): Promise<{
+    scannedCount: number;
+    addedCount: number;
+    priorityCount: number;
+    strongestClipId: string | null;
+  } | null> => {
+    if (!activeProject) return null;
+    setErrorMessage(null);
+    try {
+      const res = await apiFetch(`/api/videos/${activeProject.id}/detect-hooks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scanMode,
+          aiMode: settings.aiMode || 'normal',
+        }),
+      });
+      const data = await safeParseJson<{
+        project?: VideoProject;
+        scannedCount?: number;
+        addedCount?: number;
+        priorityCount?: number;
+        strongestClipId?: string | null;
+        error?: string;
+      }>(res);
+      if (!res.ok || !data.project) {
+        throw new Error(data.error || 'AI 2-Second Hook Detector failed.');
+      }
+      const updated = data.project;
+      setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      const targetClip =
+        updated.clips.find((c) => c.id === data.strongestClipId) || updated.clips[0];
+      if (targetClip) {
+        setSelectedClipId(targetClip.id);
+        const targetStart = targetClip.hookTimestampStart ?? targetClip.startTime;
+        setCurrentTime(targetStart);
+        setSeekRequest({ time: targetStart, seq: Date.now() });
+      }
+      return {
+        scannedCount: Number(data.scannedCount || updated.clips.length),
+        addedCount: Number(data.addedCount || 0),
+        priorityCount: Number(data.priorityCount || 0),
+        strongestClipId: data.strongestClipId || targetClip?.id || null,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'AI 2-Second Hook Detector failed.';
+      setErrorMessage(msg);
+      throw err instanceof Error ? err : new Error(msg);
+    }
+  };
+
+  const handleDetectClipHook = async (clip: ClipCandidate): Promise<HookAnalysis | null> => {
+    if (!activeProject) return null;
+    setErrorMessage(null);
+    try {
+      const res = await apiFetch(
+        `/api/videos/${activeProject.id}/clips/${clip.id}/detect-hook`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clip,
+            aiMode: settings.aiMode || 'normal',
+          }),
+        }
+      );
+      const data = await safeParseJson<{
+        patch?: Partial<ClipCandidate>;
+        hookAnalysis?: HookAnalysis;
+        error?: string;
+      }>(res);
+      if (!res.ok || !data.patch) {
+        throw new Error(data.error || 'Failed to analyze 2-second hook.');
+      }
+      handleUpdateClip(clip.id, data.patch);
+      return data.hookAnalysis || data.patch.hookAnalysis || null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to analyze 2-second hook.';
+      setErrorMessage(msg);
+      throw err instanceof Error ? err : new Error(msg);
+    }
+  };
+
   const handleExportClip = async (
     clip: ClipCandidate,
     quality: ExportQuality,
@@ -2382,7 +2468,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-zinc-950 flex flex-col">
+    <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex flex-col">
       <TopBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -2402,7 +2488,7 @@ export default function App() {
       {errorMessage && activeTab !== 'library' && (
         <div
           role="alert"
-          className="bg-red-50 border-b border-red-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-800"
+          className="animate-ui-enter bg-red-950/60 border-b border-red-900/60 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-200"
         >
           <span>{errorMessage}</span>
           <div className="flex items-center gap-2 shrink-0">
@@ -2410,7 +2496,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleAiModeChange('resilient')}
-                className="px-2.5 py-1 rounded-md bg-zinc-950 text-white font-semibold hover:bg-zinc-800 cursor-pointer"
+                className="ui-btn-primary px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer"
               >
                 Use Smart Hybrid Mode
               </button>
@@ -2419,7 +2505,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleAiModeChange('offline')}
-                className="px-2.5 py-1 rounded-md border border-red-300 bg-white text-red-800 font-semibold hover:bg-red-100 cursor-pointer"
+                className="ui-btn-secondary px-2.5 py-1 rounded-md border border-red-800/70 text-red-200 font-semibold cursor-pointer"
               >
                 Offline Mode (No AI)
               </button>
@@ -2427,7 +2513,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setErrorMessage(null)}
-              className="text-red-700 hover:text-red-900 font-medium cursor-pointer"
+              className="text-red-300 hover:text-white font-medium cursor-pointer"
             >
               Dismiss
             </button>
@@ -2435,11 +2521,11 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex-1 min-h-0 pb-20 md:pb-0">
+      <div key={activeTab} className="flex-1 min-h-0 pb-20 md:pb-0 animate-ui-enter">
         {reuseNotice && activeTab === 'studio' && (
           <div
             role="status"
-            className="bg-emerald-50 border-b border-emerald-200 px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900"
+            className="bg-emerald-950/50 border-b border-emerald-800/60 px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-200"
           >
             <span>{reuseNotice.text}</span>
             <div className="flex items-center gap-2 shrink-0">
@@ -2451,7 +2537,7 @@ export default function App() {
                     setReuseNotice(null);
                     void handleReuseProject(p, 'new-clips');
                   }}
-                  className="px-2.5 py-1 rounded-md bg-zinc-950 text-white font-semibold hover:bg-zinc-800 cursor-pointer"
+                  className="ui-btn-primary px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer"
                 >
                   Generate New Clips Copy
                 </button>
@@ -2459,7 +2545,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setReuseNotice(null)}
-                className="text-emerald-800 hover:text-emerald-950 font-medium cursor-pointer"
+                className="text-emerald-300 hover:text-white font-medium cursor-pointer"
               >
                 Dismiss
               </button>
@@ -2558,6 +2644,8 @@ export default function App() {
             onAiRewriteClip={handleAiRewriteClip}
             onAiEditClip={handleAiEditClip}
             onAutoEditClip={handleAutoEditClip}
+            onDetectProjectHooks={handleDetectProjectHooks}
+            onDetectClipHook={handleDetectClipHook}
             onExportClip={handleExportClip}
             onReanalyzeProject={handleReanalyze}
             onSwitchVideoMode={handleSwitchVideoMode}

@@ -5,7 +5,7 @@ import {
   shouldRetryHttpResponse,
 } from './httpRetry';
 
-const rawBase = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '';
+const rawBase = (import.meta.env?.VITE_API_URL as string | undefined)?.trim() || '';
 export const API_BASE_URL = rawBase.replace(/\/+$/, '');
 
 // Session Bearer token kept strictly in JS memory (never stored in localStorage/sessionStorage)

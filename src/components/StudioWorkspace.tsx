@@ -55,6 +55,7 @@ import {
   ExportQuality,
   ExportRecord,
   FlashColor,
+  HookAnalysis,
   ImpactFlashMode,
   NeonOutlineConfig,
   NeonOutlineFontFamily,
@@ -89,12 +90,20 @@ import {
   downloadSrtFile,
   formatDurationLabel,
   formatTimecode,
+  getHookScoreTone,
   getScoreLabel,
   mapRawCuesToClipTimeline,
   parseUploadedSubtitleFile,
   RawSubtitleCue,
   SubtitleUploadTimingMode,
 } from '../utils/format';
+import {
+  getEffectiveHookScore,
+  getEffectiveHookWindow,
+  HOOK_PRIORITY_THRESHOLD,
+  isPriorityHook,
+  rankClipsByHookPriority,
+} from '../lib/hookRanking';
 import { ClipPlayer } from './ClipPlayer';
 import { CaptionPositionControls } from './CaptionPositionControls';
 import { CinematicGlowControls } from './CinematicGlowControls';
@@ -122,7 +131,6 @@ import {
 } from '../lib/colorCorrection';
 import { apiUrl, mediaUrl } from '../lib/api';
 import {
-  DIRECT_DOWNLOAD_MAX_BYTES,
   downloadExportFile,
   triggerAnchorDownload,
 } from '../lib/download';
@@ -145,7 +153,7 @@ import {
   normalizeCustomSkullFile,
   resolveSkullConfig,
 } from '../lib/skullEnding';
-import { clampCaptionMaxWords } from '../lib/captionPhrase';
+import { clampCaptionMaxWords, pickFullOnScreenText } from '../lib/captionPhrase';
 import {
   CollapsibleToolGroup,
   StudioToolSearchAndBrowser,
@@ -221,6 +229,15 @@ interface StudioWorkspaceProps {
     clip: ClipCandidate,
     style: AiEditStyle
   ) => Promise<{ summary: string; decisionsCount: number } | null>;
+  onDetectProjectHooks?: (
+    scanMode: 'clips' | 'discover'
+  ) => Promise<{
+    scannedCount: number;
+    addedCount: number;
+    priorityCount: number;
+    strongestClipId: string | null;
+  } | null>;
+  onDetectClipHook?: (clip: ClipCandidate) => Promise<HookAnalysis | null>;
   onExportClip: (
     clip: ClipCandidate,
     quality: ExportQuality,
@@ -322,6 +339,8 @@ export function StudioWorkspace({
   onAiRewriteClip,
   onAiEditClip,
   onAutoEditClip,
+  onDetectProjectHooks,
+  onDetectClipHook,
   onExportClip,
   onReanalyzeProject,
   onSwitchVideoMode,
@@ -376,7 +395,7 @@ export function StudioWorkspace({
       : project.videoMode === 'gaming-hook'
       ? 'gaming-hook'
       : 'standard';
-  const [sortBy, setSortBy] = useState<'score' | 'time'>('score');
+  const [sortBy, setSortBy] = useState<'hook' | 'score' | 'time'>('hook');
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectorTab, setInspectorTab] = useState<
     'hook' | 'streamer' | 'sfx' | 'ai' | 'framing' | 'captions' | 'onscreen' | 'score'
@@ -461,6 +480,12 @@ export function StudioWorkspace({
   const [selectedDecisionId, setSelectedDecisionId] = useState<string | null>(null);
   const [highlightedToolAnchor, setHighlightedToolAnchor] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const [isDetectingProjectHooks, setIsDetectingProjectHooks] = useState<
+    'clips' | 'discover' | null
+  >(null);
+  const [isDetectingClipHook, setIsDetectingClipHook] = useState(false);
+  const [hookDetectorNote, setHookDetectorNote] = useState<string | null>(null);
+  const [hookDetectorError, setHookDetectorError] = useState<string | null>(null);
 
   const handleSelectCatalogTool = (tool: StudioToolItem) => {
     if (tool.specialAction === 'presets') {
@@ -491,12 +516,22 @@ export function StudioWorkspace({
         !q ||
         c.title.toLowerCase().includes(q) ||
         c.hook.toLowerCase().includes(q) ||
-        c.category.toLowerCase().includes(q)
+        c.category.toLowerCase().includes(q) ||
+        (c.hookType || '').toLowerCase().includes(q) ||
+        (c.hookAnalysis?.openingTranscript || '').toLowerCase().includes(q)
     );
+    if (sortBy === 'hook') {
+      return rankClipsByHookPriority(filtered);
+    }
     return [...filtered].sort((a, b) =>
       sortBy === 'score' ? b.viralityScore - a.viralityScore : a.startTime - b.startTime
     );
   }, [project.clips, sortBy, searchQuery]);
+
+  const priorityHookCount = useMemo(
+    () => project.clips.filter((c) => isPriorityHook(c)).length,
+    [project.clips]
+  );
 
   const activeClip =
     project.clips.find((c) => c.id === selectedClipId) || sortedClips[0] || project.clips[0] || null;
@@ -597,10 +632,6 @@ export function StudioWorkspace({
       triggerAnchorDownload(exportDownloadBlobUrl.url, record.filename);
       return;
     }
-    if (record.sizeBytes > 0 && record.sizeBytes <= DIRECT_DOWNLOAD_MAX_BYTES) {
-      triggerAnchorDownload(mediaUrl(record.downloadUrl), record.filename);
-      return;
-    }
     setIsDownloadingExport(true);
     setDownloadProgressPct(0);
     setExportError(null);
@@ -630,17 +661,13 @@ export function StudioWorkspace({
       const rec = await onExportClip(exportedClipSnapshot, exportQuality, (st) => setExportStage(st));
       if (rec) {
         setLastExported({ record: rec, signature: exportedSig });
-        if (rec.sizeBytes > 0 && rec.sizeBytes <= DIRECT_DOWNLOAD_MAX_BYTES) {
-          triggerAnchorDownload(mediaUrl(rec.downloadUrl), rec.filename);
-        } else {
-          setExportStage('Preparing MP4 download...');
-          const blobUrl = await downloadExportFile(
-            rec.previewUrl || rec.downloadUrl,
-            rec.filename,
-            (pct) => setExportStage(`Downloading MP4 (${pct}%)...`)
-          );
-          setExportDownloadBlobUrl({ exportId: rec.id, url: blobUrl });
-        }
+        setExportStage('Preparing MP4 download...');
+        const blobUrl = await downloadExportFile(
+          rec.previewUrl || rec.downloadUrl,
+          rec.filename,
+          (pct) => setExportStage(`Downloading MP4 (${pct}%)...`)
+        );
+        setExportDownloadBlobUrl({ exportId: rec.id, url: blobUrl });
       }
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Failed to export edited clip.');
@@ -955,11 +982,11 @@ export function StudioWorkspace({
 
   if (!activeClip) {
     return (
-      <div className="max-w-[960px] mx-auto px-6 py-16 text-center space-y-5">
-        <Film className="w-10 h-10 text-zinc-400 mx-auto" aria-hidden="true" />
+      <div className="max-w-[960px] mx-auto px-6 py-16 text-center space-y-5 animate-ui-enter">
+        <Film className="w-10 h-10 text-indigo-400 mx-auto" aria-hidden="true" />
         <div className="space-y-1.5">
-          <h2 className="text-xl font-semibold text-zinc-950">No clips generated for this video yet</h2>
-          <p className="text-sm text-zinc-500">
+          <h2 className="text-xl font-semibold text-slate-50">No clips generated for this video yet</h2>
+          <p className="text-sm text-slate-400">
             Run AI viral detection on {project.originalName} or create a custom clip from the timeline.
           </p>
         </div>
@@ -968,7 +995,7 @@ export function StudioWorkspace({
             type="button"
             disabled={reanalyzing}
             onClick={onReanalyzeProject}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+            className="ui-btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4" aria-hidden="true" />
             <span>{reanalyzing ? 'Analyzing Video...' : 'Find Viral Clips'}</span>
@@ -976,7 +1003,7 @@ export function StudioWorkspace({
           <button
             type="button"
             onClick={() => onCreateCustomClip(0, Math.min(30, project.duration))}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-sm font-medium cursor-pointer"
+            className="ui-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium cursor-pointer"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>Create Custom Clip</span>
@@ -987,6 +1014,61 @@ export function StudioWorkspace({
   }
 
   const scoreTone = getScoreLabel(activeClip.viralityScore);
+  const activeHookScore = getEffectiveHookScore(activeClip);
+  const activeHookTone = getHookScoreTone(activeHookScore);
+  const activeHookWindow = getEffectiveHookWindow(activeClip);
+
+  const handleRunProjectHookScan = async (scanMode: 'clips' | 'discover') => {
+    if (!onDetectProjectHooks || isDetectingProjectHooks) return;
+    setIsDetectingProjectHooks(scanMode);
+    setHookDetectorError(null);
+    setHookDetectorNote(null);
+    try {
+      const result = await onDetectProjectHooks(scanMode);
+      if (result) {
+        setSortBy('hook');
+        const parts: string[] = [];
+        if (result.addedCount > 0) {
+          parts.push(`Found ${result.addedCount} new 2s hook clip${result.addedCount === 1 ? '' : 's'}`);
+        } else {
+          parts.push(`Scanned ${result.scannedCount} clip${result.scannedCount === 1 ? '' : 's'}`);
+        }
+        parts.push(
+          `${result.priorityCount} priority (>80)`
+        );
+        setHookDetectorNote(parts.join(' · '));
+      }
+    } catch (err) {
+      setHookDetectorError(
+        err instanceof Error ? err.message : 'Failed to run 2-second hook detection.'
+      );
+    } finally {
+      setIsDetectingProjectHooks(null);
+    }
+  };
+
+  const handleRunSingleClipHookScan = async () => {
+    if (!onDetectClipHook || isDetectingClipHook) return;
+    setIsDetectingClipHook(true);
+    setHookDetectorError(null);
+    setHookDetectorNote(null);
+    try {
+      const analysis = await onDetectClipHook(activeClip);
+      if (analysis) {
+        setHookDetectorNote(
+          `2s Hook: ${analysis.hookScore}/100 · ${analysis.hookType}${
+            analysis.isPriority ? ' (Priority 80+)' : ''
+          }`
+        );
+      }
+    } catch (err) {
+      setHookDetectorError(
+        err instanceof Error ? err.message : 'Failed to analyze this clip’s 2-second hook.'
+      );
+    } finally {
+      setIsDetectingClipHook(false);
+    }
+  };
 
   const aspectChoices: Array<{ id: AspectRatio; label: string }> = [
     { id: '9:16', label: '9:16' },
@@ -1169,14 +1251,14 @@ export function StudioWorkspace({
       : '#FFFFFF';
 
     return (
-      <div className="rounded-lg border border-zinc-200 bg-zinc-50/90 p-2.5 space-y-3">
+      <div className="rounded-lg border border-slate-800 bg-[#182032]/75 p-2.5 space-y-3 animate-ui-list">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="text-[11px] font-semibold text-zinc-900">Skull Ending Animation</span>
+          <span className="text-[11px] font-semibold text-slate-100">Skull Ending Animation</span>
           <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
               onClick={handlePreviewSkullEnding}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border border-zinc-950 bg-zinc-950 text-white hover:bg-zinc-800 cursor-pointer transition-colors"
+              className="ui-btn-primary inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer"
             >
               <Play className="w-2.5 h-2.5" aria-hidden="true" />
               Preview Ending
@@ -1184,10 +1266,10 @@ export function StudioWorkspace({
             <button
               type="button"
               onClick={() => updateSkullConfig({ dropBoost: !resolvedSkullCfg.dropBoost })}
-              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-all ${
                 resolvedSkullCfg.dropBoost
-                  ? 'bg-zinc-950 text-white border-zinc-950'
-                  : 'bg-white text-zinc-600 border-zinc-300'
+                  ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                  : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
               }`}
             >
               {resolvedSkullCfg.dropBoost ? 'Drop Swell ON' : 'Drop Swell OFF'}
@@ -1197,10 +1279,10 @@ export function StudioWorkspace({
               onClick={() =>
                 onUpdateClip(activeClip.id, { censorProfanity: !Boolean(activeClip.censorProfanity) })
               }
-              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-all ${
                 activeClip.censorProfanity
-                  ? 'bg-zinc-950 text-white border-zinc-950'
-                  : 'bg-white text-zinc-600 border-zinc-300'
+                  ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                  : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
               }`}
             >
               {activeClip.censorProfanity ? 'Bleep Censor ON' : 'Bleep Censor OFF'}
@@ -1209,10 +1291,10 @@ export function StudioWorkspace({
         </div>
 
         {/* Dedicated Custom Skull Upload Section */}
-        <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-2">
+        <div className="rounded-lg border border-slate-800 bg-[#121826] p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-zinc-900">Custom Skull Upload</span>
-            <span className="text-[10px] text-zinc-500">Transparent PNG / WebP</span>
+            <span className="text-[11px] font-semibold text-slate-100">Custom Skull Upload</span>
+            <span className="text-[10px] text-slate-400">Transparent PNG / WebP</span>
           </div>
 
           <input
@@ -1225,11 +1307,11 @@ export function StudioWorkspace({
 
           <div className="flex items-center gap-2.5">
             <div
-              className="w-14 h-14 shrink-0 rounded-lg border border-zinc-200 flex items-center justify-center p-1 overflow-hidden"
+              className="w-14 h-14 shrink-0 rounded-lg border border-slate-700/80 flex items-center justify-center p-1 overflow-hidden"
               style={{
-                backgroundColor: '#f4f4f5',
+                backgroundColor: '#182032',
                 backgroundImage:
-                  'linear-gradient(45deg, #e4e4e7 25%, transparent 25%), linear-gradient(-45deg, #e4e4e7 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e4e4e7 75%), linear-gradient(-45deg, transparent 75%, #e4e4e7 75%)',
+                  'linear-gradient(45deg, #232D42 25%, transparent 25%), linear-gradient(-45deg, #232D42 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #232D42 75%), linear-gradient(-45deg, transparent 75%, #232D42 75%)',
                 backgroundSize: '12px 12px',
                 backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
               }}
@@ -1243,7 +1325,7 @@ export function StudioWorkspace({
 
             <div className="flex-1 min-w-0 space-y-1.5">
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-medium text-zinc-800 truncate">
+                <span className="text-[11px] font-medium text-slate-200 truncate">
                   {hasCustomImg
                     ? resolvedSkullCfg.customImageName || 'Custom Skull Image'
                     : 'Default Skull Asset'}
@@ -1254,7 +1336,7 @@ export function StudioWorkspace({
                   type="button"
                   disabled={skullUploadBusy}
                   onClick={() => skullFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-zinc-950 text-white hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                  className="ui-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold cursor-pointer disabled:opacity-50"
                 >
                   <Upload className="w-3 h-3" aria-hidden="true" />
                   {skullUploadBusy ? 'Loading...' : hasCustomImg ? 'Replace Image' : 'Upload PNG / WebP'}
@@ -1273,7 +1355,7 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { skullConfig: nextCfg });
                       }
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                    className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold border cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" aria-hidden="true" />
                     Remove
@@ -1284,12 +1366,12 @@ export function StudioWorkspace({
           </div>
 
           {skullUploadError && (
-            <p className="text-[10px] text-red-600 font-medium">{skullUploadError}</p>
+            <p className="text-[10px] text-red-400 font-medium">{skullUploadError}</p>
           )}
 
           {customSkulls.length > 0 && (
-            <div className="pt-1.5 border-t border-zinc-100 space-y-1">
-              <span className="block text-[10px] font-medium text-zinc-500">
+            <div className="pt-1.5 border-t border-slate-800 space-y-1">
+              <span className="block text-[10px] font-medium text-slate-400">
                 Saved Across Projects ({customSkulls.length})
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -1316,10 +1398,10 @@ export function StudioWorkspace({
                           }
                         }}
                         title={`Use "${asset.name}"`}
-                        className={`w-10 h-10 rounded-md border p-1 flex items-center justify-center cursor-pointer transition-colors bg-zinc-100 ${
+                        className={`w-10 h-10 rounded-md border p-1 flex items-center justify-center cursor-pointer transition-all bg-[#182032] ${
                           isActive
-                            ? 'border-zinc-950 ring-1 ring-zinc-950'
-                            : 'border-zinc-200 hover:border-zinc-400'
+                            ? 'border-indigo-500 ring-1 ring-indigo-500'
+                            : 'border-slate-700/80 hover:border-indigo-400/60'
                         }`}
                       >
                         <img
@@ -1336,7 +1418,7 @@ export function StudioWorkspace({
                             e.stopPropagation();
                             onDeleteCustomSkull(asset.id);
                           }}
-                          className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-zinc-900 text-white text-[9px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer shadow"
+                          className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer shadow"
                         >
                           ×
                         </button>
@@ -1351,7 +1433,7 @@ export function StudioWorkspace({
 
         {/* Skull Look */}
         <div className="space-y-1">
-          <span className="block text-[10px] font-medium text-zinc-500">Skull Look</span>
+          <span className="block text-[10px] font-medium text-slate-400">Skull Look</span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
             {(
               [
@@ -1375,10 +1457,10 @@ export function StudioWorkspace({
                     updateSkullConfig({ variant: sv.id });
                   }
                 }}
-                className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                   resolvedSkullCfg.variant === sv.id
-                    ? 'bg-zinc-950 text-white border-zinc-950'
-                    : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                    : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
                 }`}
               >
                 {sv.label}
@@ -1390,7 +1472,7 @@ export function StudioWorkspace({
         {/* Placement Presets & Ending Length */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className="space-y-1">
-            <span className="block text-[10px] font-medium text-zinc-500">
+            <span className="block text-[10px] font-medium text-slate-400">
               Skull Placement {resolvedSkullCfg.position === 'custom' ? '(Custom XY)' : ''}
             </span>
             <div className="grid grid-cols-4 gap-1">
@@ -1406,10 +1488,10 @@ export function StudioWorkspace({
                   key={sp.id}
                   type="button"
                   onClick={() => updateSkullConfig({ position: sp.id })}
-                  className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                     resolvedSkullCfg.position === sp.id
-                      ? 'bg-zinc-950 text-white border-zinc-950'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                      : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
                   }`}
                 >
                   {sp.label}
@@ -1419,7 +1501,7 @@ export function StudioWorkspace({
           </div>
 
           <div className="space-y-1">
-            <span className="block text-[10px] font-medium text-zinc-500">Ending Length</span>
+            <span className="block text-[10px] font-medium text-slate-400">Ending Length</span>
             <div className="grid grid-cols-3 gap-1">
               {[
                 { dur: 1.92, label: '1.9s Fast' },
@@ -1430,10 +1512,10 @@ export function StudioWorkspace({
                   key={opt.dur}
                   type="button"
                   onClick={() => updateSkullConfig({ freezeDurationSec: opt.dur })}
-                  className={`py-1 px-1.5 rounded text-[10px] font-mono font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`py-1 px-1.5 rounded text-[10px] font-mono font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                     Math.abs(resolvedSkullCfg.freezeDurationSec - opt.dur) < 0.2
-                      ? 'bg-zinc-950 text-white border-zinc-950'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                      : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
                   }`}
                 >
                   {opt.label}
@@ -1446,7 +1528,7 @@ export function StudioWorkspace({
         {/* Transform Sliders: Size, X, Y, Opacity */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Size</span>
+            <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Size</span>
             <input
               type="range"
               aria-label="Skull overlay size"
@@ -1455,15 +1537,15 @@ export function StudioWorkspace({
               step={0.05}
               value={resolvedSkullCfg.scale}
               onChange={(e) => updateSkullConfig({ scale: Number(e.target.value) })}
-              className="w-full accent-zinc-950 cursor-pointer"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
-            <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+            <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
               {resolvedSkullCfg.scale.toFixed(2)}x
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Opacity</span>
+            <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Opacity</span>
             <input
               type="range"
               aria-label="Skull overlay opacity"
@@ -1472,15 +1554,15 @@ export function StudioWorkspace({
               step={0.05}
               value={resolvedSkullCfg.opacity}
               onChange={(e) => updateSkullConfig({ opacity: Number(e.target.value) })}
-              className="w-full accent-zinc-950 cursor-pointer"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
-            <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+            <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
               {Math.round(resolvedSkullCfg.opacity * 100)}%
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">X Pos</span>
+            <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">X Pos</span>
             <input
               type="range"
               aria-label="Skull X position"
@@ -1489,15 +1571,15 @@ export function StudioWorkspace({
               step={1}
               value={Math.round(resolvedSkullCfg.xPct)}
               onChange={(e) => updateSkullConfig({ xPct: Number(e.target.value) })}
-              className="w-full accent-zinc-950 cursor-pointer"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
-            <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+            <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
               {Math.round(resolvedSkullCfg.xPct)}%
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Y Pos</span>
+            <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Y Pos</span>
             <input
               type="range"
               aria-label="Skull Y position"
@@ -1506,19 +1588,19 @@ export function StudioWorkspace({
               step={1}
               value={Math.round(resolvedSkullCfg.yPct)}
               onChange={(e) => updateSkullConfig({ yPct: Number(e.target.value) })}
-              className="w-full accent-zinc-950 cursor-pointer"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
-            <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+            <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
               {Math.round(resolvedSkullCfg.yPct)}%
             </span>
           </div>
         </div>
 
         {/* Glow & Shadow Controls */}
-        <div className="space-y-2 pt-1 border-t border-zinc-200/80">
+        <div className="space-y-2 pt-1 border-t border-slate-800">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5">
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Glow</span>
+              <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Glow</span>
               <input
                 type="range"
                 aria-label="Skull glow intensity"
@@ -1527,15 +1609,15 @@ export function StudioWorkspace({
                 step={5}
                 value={Math.round(resolvedSkullCfg.glow)}
                 onChange={(e) => updateSkullConfig({ glow: Number(e.target.value) })}
-                className="w-full accent-zinc-950 cursor-pointer"
+                className="w-full accent-indigo-500 cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+              <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
                 {Math.round(resolvedSkullCfg.glow)}%
               </span>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-medium text-zinc-500 w-12 shrink-0">Shadow</span>
+              <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Shadow</span>
               <input
                 type="range"
                 aria-label="Skull shadow intensity"
@@ -1544,16 +1626,16 @@ export function StudioWorkspace({
                 step={5}
                 value={Math.round(resolvedSkullCfg.shadow)}
                 onChange={(e) => updateSkullConfig({ shadow: Number(e.target.value) })}
-                className="w-full accent-zinc-950 cursor-pointer"
+                className="w-full accent-indigo-500 cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-zinc-800 tabular-nums w-9 text-right shrink-0">
+              <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
                 {Math.round(resolvedSkullCfg.shadow)}%
               </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] font-medium text-zinc-500 shrink-0">Glow Color</span>
+            <span className="text-[10px] font-medium text-slate-400 shrink-0">Glow Color</span>
             <div className="flex flex-wrap items-center gap-1">
               {glowSwatches.map((sw) => {
                 const selected =
@@ -1564,15 +1646,15 @@ export function StudioWorkspace({
                     type="button"
                     onClick={() => updateSkullConfig({ glowColor: sw.id })}
                     title={sw.label}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer flex items-center gap-1 ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer flex items-center gap-1 transition-all ${
                       selected
-                        ? 'bg-zinc-950 text-white border-zinc-950'
-                        : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
                     }`}
                   >
                     {sw.color && (
                       <span
-                        className="w-2.5 h-2.5 rounded-full border border-zinc-300"
+                        className="w-2.5 h-2.5 rounded-full border border-slate-600"
                         style={{ backgroundColor: sw.color }}
                       />
                     )}
@@ -1587,7 +1669,7 @@ export function StudioWorkspace({
                 onChange={(e) =>
                   updateSkullConfig({ glowColor: e.target.value.toUpperCase() })
                 }
-                className="w-6 h-5 p-0 border border-zinc-300 rounded cursor-pointer bg-white"
+                className="w-6 h-5 p-0 border border-slate-700/80 rounded cursor-pointer bg-[#0E1420]"
               />
             </div>
           </div>
@@ -1743,15 +1825,15 @@ export function StudioWorkspace({
       : DEFAULT_NEON_OUTLINE_CONFIG;
     const cfg = resolveNeonOutlineConfig(activeClip.neonOutlineConfig, presetKey);
     return (
-      <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 space-y-3">
+      <div className="rounded-lg border border-slate-800 bg-[#182032]/75 p-3 space-y-3 animate-ui-list">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-zinc-950">
+          <span className="text-xs font-semibold text-slate-100">
             {isCinematic ? 'Cinematic Neon Dual-Line Settings' : 'Neon Outline Kinetic Settings'}
           </span>
           <button
             type="button"
             onClick={() => updateNeonOutline(presetDefaults)}
-            className="text-[11px] font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
+            className="text-[11px] font-medium text-indigo-300 hover:text-indigo-200 cursor-pointer"
           >
             Reset Defaults
           </button>
@@ -1774,10 +1856,10 @@ export function StudioWorkspace({
                 type="button"
                 aria-pressed={on}
                 onClick={() => updateNeonOutline({ [tg.key]: !on })}
-                className={`py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+                className={`py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-all ${
                   on
-                    ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                    : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                    ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                    : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
                 }`}
               >
                 <span className="truncate">{tg.label}</span>
@@ -1790,10 +1872,10 @@ export function StudioWorkspace({
               type="button"
               aria-pressed={cfg.cinematicBackdrop}
               onClick={() => updateNeonOutline({ cinematicBackdrop: !cfg.cinematicBackdrop })}
-              className={`col-span-2 py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+              className={`col-span-2 py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-all ${
                 cfg.cinematicBackdrop
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                  : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
               }`}
             >
               <span className="truncate">Smoky Ember Backdrop &amp; Particles</span>
@@ -1805,13 +1887,13 @@ export function StudioWorkspace({
         {/* Font Family & Weight */}
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
-            <span className="block text-[11px] font-medium text-zinc-600">Font Family</span>
+            <span className="block text-[11px] font-medium text-slate-400">Font Family</span>
             <select
               value={cfg.fontFamily}
               onChange={(e) =>
                 updateNeonOutline({ fontFamily: e.target.value as NeonOutlineFontFamily })
               }
-              className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-950 focus:outline-none focus:border-zinc-950"
+              className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
             >
               <option value="Liberation Sans">Geometric Sans (Helvetica/Arial)</option>
               <option value="Noto Sans">Noto Sans</option>
@@ -1820,13 +1902,13 @@ export function StudioWorkspace({
             </select>
           </label>
           <label className="space-y-1">
-            <span className="block text-[11px] font-medium text-zinc-600">Font Weight</span>
+            <span className="block text-[11px] font-medium text-slate-400">Font Weight</span>
             <select
               value={cfg.fontWeight}
               onChange={(e) =>
                 updateNeonOutline({ fontWeight: e.target.value as NeonOutlineFontWeight })
               }
-              className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-950 focus:outline-none focus:border-zinc-950"
+              className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
             >
               <option value="medium">Medium (500)</option>
               <option value="bold">Bold (700)</option>
@@ -1845,31 +1927,31 @@ export function StudioWorkspace({
         {/* Line 1 Color & Line 2 Color */}
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
-            <span className="block text-[11px] font-medium text-zinc-600">
+            <span className="block text-[11px] font-medium text-slate-400">
               {isCinematic ? 'Line 1 Color' : 'Text Color'}
             </span>
-            <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+            <div className="flex items-center gap-1.5 rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1">
               <input
                 type="color"
                 value={cfg.textColor}
                 onChange={(e) => updateNeonOutline({ textColor: e.target.value })}
                 className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
               />
-              <span className="text-[11px] font-mono text-zinc-700">{cfg.textColor}</span>
+              <span className="text-[11px] font-mono text-slate-200">{cfg.textColor}</span>
             </div>
           </label>
           <label className="space-y-1">
-            <span className="block text-[11px] font-medium text-zinc-600">
+            <span className="block text-[11px] font-medium text-slate-400">
               {isCinematic ? 'Line 2 Color' : 'Outline Color'}
             </span>
-            <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+            <div className="flex items-center gap-1.5 rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1">
               <input
                 type="color"
                 value={cfg.outlineColor}
                 onChange={(e) => updateNeonOutline({ outlineColor: e.target.value })}
                 className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
               />
-              <span className="text-[11px] font-mono text-zinc-700">{cfg.outlineColor}</span>
+              <span className="text-[11px] font-mono text-slate-200">{cfg.outlineColor}</span>
             </div>
           </label>
         </div>
@@ -1877,7 +1959,7 @@ export function StudioWorkspace({
         {/* Typography & Timing Sliders */}
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-zinc-600">
+            <div className="flex items-center justify-between text-slate-300">
               <span>Font Size</span>
               <CompactNumberInput
                 ariaLabel="Neon font size"
@@ -1897,12 +1979,12 @@ export function StudioWorkspace({
               step={0.05}
               value={cfg.fontSize}
               onChange={(e) => updateNeonOutline({ fontSize: Number(e.target.value) })}
-              className="w-full accent-zinc-950"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-zinc-600">
+            <div className="flex items-center justify-between text-slate-300">
               <span>Letter Spacing</span>
               <CompactNumberInput
                 ariaLabel="Neon letter spacing"
@@ -1922,12 +2004,12 @@ export function StudioWorkspace({
               step={0.01}
               value={cfg.letterSpacing}
               onChange={(e) => updateNeonOutline({ letterSpacing: Number(e.target.value) })}
-              className="w-full accent-zinc-950"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-zinc-600">
+            <div className="flex items-center justify-between text-slate-300">
               <span>Outline Thickness</span>
               <CompactNumberInput
                 ariaLabel="Neon outline thickness"
@@ -1947,12 +2029,12 @@ export function StudioWorkspace({
               step={0.1}
               value={cfg.outlineThickness}
               onChange={(e) => updateNeonOutline({ outlineThickness: Number(e.target.value) })}
-              className="w-full accent-zinc-950"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-zinc-600">
+            <div className="flex items-center justify-between text-slate-300">
               <span>Line Spacing</span>
               <CompactNumberInput
                 ariaLabel="Neon line spacing"
@@ -1972,12 +2054,12 @@ export function StudioWorkspace({
               step={1}
               value={cfg.lineSpacing}
               onChange={(e) => updateNeonOutline({ lineSpacing: Number(e.target.value) })}
-              className="w-full accent-zinc-950"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-zinc-600">
+            <div className="flex items-center justify-between text-slate-300">
               <span>Glow Intensity</span>
               <CompactNumberInput
                 ariaLabel="Neon glow intensity"
@@ -1998,12 +2080,12 @@ export function StudioWorkspace({
               step={0.05}
               value={cfg.glowIntensity}
               onChange={(e) => updateNeonOutline({ glowIntensity: Number(e.target.value) })}
-              className="w-full accent-zinc-950"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-zinc-600">
+            <div className="flex items-center justify-between text-slate-300">
               <span>Glow Radius</span>
               <CompactNumberInput
                 ariaLabel="Neon glow radius"
@@ -2023,12 +2105,12 @@ export function StudioWorkspace({
               step={1}
               value={cfg.glowRadius}
               onChange={(e) => updateNeonOutline({ glowRadius: Number(e.target.value) })}
-              className="w-full accent-zinc-950"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-zinc-600">
+            <div className="flex items-center justify-between text-slate-300">
               <span>{isCinematic ? 'Reveal Speed' : 'Anim Speed'}</span>
               <CompactNumberInput
                 ariaLabel="Neon animation speed"
@@ -2048,13 +2130,13 @@ export function StudioWorkspace({
               step={0.05}
               value={cfg.animationSpeed}
               onChange={(e) => updateNeonOutline({ animationSpeed: Number(e.target.value) })}
-              className="w-full accent-zinc-950"
+              className="w-full accent-indigo-500 cursor-pointer"
             />
           </div>
 
           {isCinematic && cfg.cinematicBackdrop ? (
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-300">
                 <span>Smoky Backdrop</span>
                 <CompactNumberInput
                   ariaLabel="Smoky backdrop intensity"
@@ -2075,12 +2157,12 @@ export function StudioWorkspace({
                 step={0.05}
                 value={cfg.backdropIntensity}
                 onChange={(e) => updateNeonOutline({ backdropIntensity: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500 cursor-pointer"
               />
             </div>
           ) : (
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-300">
                 <span>Anim Duration</span>
                 <CompactNumberInput
                   ariaLabel="Neon animation duration"
@@ -2100,7 +2182,7 @@ export function StudioWorkspace({
                 step={0.1}
                 value={cfg.animationDuration}
                 onChange={(e) => updateNeonOutline({ animationDuration: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500 cursor-pointer"
               />
             </div>
           )}
@@ -2124,12 +2206,12 @@ export function StudioWorkspace({
   ];
 
   return (
-    <div className="min-h-[calc(100dvh-7rem)] lg:h-[calc(100vh-3.5rem)] flex flex-col lg:grid lg:grid-cols-[276px_1fr_384px] xl:grid-cols-[290px_1fr_410px] lg:overflow-hidden">
+    <div className="min-h-[calc(100dvh-7rem)] lg:h-[calc(100vh-3.5rem)] flex flex-col lg:grid lg:grid-cols-[276px_1fr_384px] xl:grid-cols-[290px_1fr_410px] lg:overflow-hidden bg-[#0B0F17] text-slate-100">
       {/* MOBILE CLIP SWITCHER BAR */}
-      <div className="lg:hidden bg-white border-b border-zinc-200 px-3 py-2.5 space-y-2 shrink-0">
+      <div className="lg:hidden bg-[#121826] border-b border-slate-800 px-3 py-2.5 space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2">
-            <span className="text-xs font-semibold text-zinc-950 shrink-0">
+            <span className="text-xs font-semibold text-slate-100 shrink-0">
               Clips ({project.clips.length})
             </span>
             {allProjects.length > 1 && onSwitchProject ? (
@@ -2137,7 +2219,7 @@ export function StudioWorkspace({
                 aria-label="Switch uploaded video"
                 value={project.id}
                 onChange={(e) => onSwitchProject(e.target.value)}
-                className="text-[11px] text-zinc-700 bg-zinc-50 border border-zinc-200 rounded-md px-1.5 py-0.5 max-w-[160px] truncate"
+                className="text-[11px] text-slate-200 bg-[#0E1420] border border-slate-700/80 rounded-md px-1.5 py-0.5 max-w-[160px] truncate focus:outline-none focus:border-indigo-500"
               >
                 {allProjects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -2146,15 +2228,31 @@ export function StudioWorkspace({
                 ))}
               </select>
             ) : (
-              <span className="text-[11px] text-zinc-500 truncate">{project.originalName}</span>
+              <span className="text-[11px] text-slate-400 truncate">{project.originalName}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {onDetectProjectHooks && (
+              <button
+                type="button"
+                disabled={Boolean(isDetectingProjectHooks)}
+                onClick={() => handleRunProjectHookScan('clips')}
+                className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <Zap
+                  className={`w-3 h-3 text-emerald-400 ${
+                    isDetectingProjectHooks ? 'animate-pulse' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{isDetectingProjectHooks ? 'Scanning...' : '2s Hooks'}</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={reanalyzing}
               onClick={onReanalyzeProject}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg border border-zinc-200 bg-white text-zinc-700 text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <RefreshCw className={`w-3 h-3 ${reanalyzing ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>{reanalyzing ? 'Running...' : 'Re-detect'}</span>
@@ -2166,7 +2264,7 @@ export function StudioWorkspace({
                 const end = Math.min(project.duration, start + Math.min(30, project.duration - start));
                 onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg bg-zinc-950 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+              className="ui-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3 h-3" aria-hidden="true" />
               <span>New</span>
@@ -2177,28 +2275,38 @@ export function StudioWorkspace({
         <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
           {sortedClips.map((clip, index) => {
             const isActive = clip.id === activeClip.id;
-            const tone = getScoreLabel(clip.viralityScore);
+            const hookScore = getEffectiveHookScore(clip);
+            const hookTone = getHookScoreTone(hookScore);
+            const hookWin = getEffectiveHookWindow(clip);
             return (
               <button
                 key={clip.id}
                 type="button"
                 onClick={() => onSelectClip(clip.id)}
-                className={`min-w-[170px] max-w-[200px] text-left rounded-lg border px-2.5 py-2 shrink-0 transition-colors cursor-pointer ${
+                className={`ui-card-hover min-w-[185px] max-w-[215px] text-left rounded-lg border px-2.5 py-2 shrink-0 transition-all cursor-pointer ${
                   isActive
-                    ? 'border-zinc-950 bg-zinc-950 text-white'
-                    : 'border-zinc-200 bg-white text-zinc-900'
+                    ? 'border-indigo-500 bg-indigo-600/20 text-white shadow-xs shadow-indigo-950/60'
+                    : 'border-slate-800 bg-[#182032] text-slate-200 hover:border-indigo-400/50'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
-                  <span className={isActive ? 'text-zinc-300' : 'text-zinc-500'}>
-                    #{String(index + 1).padStart(2, '0')} · {formatDurationLabel(clip.endTime - clip.startTime)}
+                  <span className={`truncate ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                    #{String(index + 1).padStart(2, '0')} · {clip.hookType || clip.category}
                   </span>
-                  <span className={`font-semibold ${isActive ? 'text-white' : tone.textClass}`}>
-                    {clip.viralityScore}/100
+                  <span
+                    className={`inline-flex items-center gap-0.5 font-semibold shrink-0 ${
+                      isActive ? 'text-white' : hookTone.textClass
+                    }`}
+                  >
+                    {hookTone.isPriority && <Zap className="w-2.5 h-2.5" aria-hidden="true" />}
+                    Hook {hookScore}
                   </span>
                 </div>
-                <p className={`text-xs font-semibold truncate mt-0.5 ${isActive ? 'text-white' : 'text-zinc-950'}`}>
+                <p className={`text-xs font-semibold truncate mt-0.5 ${isActive ? 'text-white' : 'text-slate-100'}`}>
                   {clip.title}
+                </p>
+                <p className="text-[10px] font-mono text-slate-400 tabular-nums mt-0.5">
+                  2s Hook {formatTimecode(hookWin.hookTimestampStart, true)}–{formatTimecode(hookWin.hookTimestampEnd, true)}
                 </p>
               </button>
             );
@@ -2207,8 +2315,8 @@ export function StudioWorkspace({
       </div>
 
       {/* LEFT RAIL (Desktop): Viral Clips Queue */}
-      <aside className="hidden lg:flex border-r border-zinc-200 bg-white flex-col min-h-0">
-        <div className="p-4 border-b border-zinc-200 space-y-3 shrink-0">
+      <aside className="hidden lg:flex border-r border-slate-800 bg-[#121826] flex-col min-h-0">
+        <div className="p-4 border-b border-slate-800 space-y-2.5 shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               {allProjects.length > 1 && onSwitchProject ? (
@@ -2216,7 +2324,7 @@ export function StudioWorkspace({
                   aria-label="Switch uploaded video"
                   value={project.id}
                   onChange={(e) => onSwitchProject(e.target.value)}
-                  className="w-full text-[11px] font-medium text-zinc-700 bg-zinc-50 border border-zinc-200 rounded-md px-2 py-1 truncate cursor-pointer mb-1"
+                  className="w-full text-[11px] font-medium text-slate-200 bg-[#0E1420] border border-slate-700/80 rounded-md px-2 py-1 truncate cursor-pointer mb-1 focus:outline-none focus:border-indigo-500"
                 >
                   {allProjects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -2225,11 +2333,18 @@ export function StudioWorkspace({
                   ))}
                 </select>
               ) : (
-                <p className="text-[11px] text-zinc-500 truncate">{project.originalName}</p>
+                <p className="text-[11px] text-slate-400 truncate">{project.originalName}</p>
               )}
-              <h2 className="text-sm font-semibold text-zinc-950">
-                Clips ({project.clips.length})
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-slate-100">
+                  Clips ({project.clips.length})
+                </h2>
+                {priorityHookCount > 0 && (
+                  <span className="text-[11px] font-mono font-semibold text-emerald-400 tabular-nums">
+                    {priorityHookCount} Priority &gt;80
+                  </span>
+                )}
+              </div>
             </div>
             <button
               type="button"
@@ -2238,54 +2353,99 @@ export function StudioWorkspace({
                 const end = Math.min(project.duration, start + Math.min(30, project.duration - start));
                 onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="ui-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>New Clip</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
               <Search
-                className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2"
+                className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2"
                 aria-hidden="true"
               />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter clips..."
-                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
+                placeholder="Filter..."
+                className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] pl-8 pr-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
               />
             </div>
-            <div className="flex items-center rounded-lg bg-zinc-100 p-0.5 border border-zinc-200 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSortBy('score')}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
-                  sortBy === 'score' ? 'bg-zinc-950 text-white' : 'text-zinc-600 hover:text-zinc-950'
-                }`}
-              >
-                Score
-              </button>
-              <button
-                type="button"
-                onClick={() => setSortBy('time')}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
-                  sortBy === 'time' ? 'bg-zinc-950 text-white' : 'text-zinc-600 hover:text-zinc-950'
-                }`}
-              >
-                Time
-              </button>
+            <div className="flex items-center rounded-lg bg-[#182032] p-0.5 border border-slate-800 shrink-0">
+              {(
+                [
+                  { id: 'hook', label: 'Hook' },
+                  { id: 'score', label: 'Score' },
+                  { id: 'time', label: 'Time' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSortBy(opt.id)}
+                  className={`px-1.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+                    sortBy === opt.id
+                      ? 'bg-indigo-600 text-white font-semibold shadow-xs shadow-indigo-950/60'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
+
+          {onDetectProjectHooks && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={Boolean(isDetectingProjectHooks)}
+                onClick={() => handleRunProjectHookScan('clips')}
+                title="Analyze every clip's first 1–2 seconds with AI audio, visual frames & transcript and rank priority >80 hooks first"
+                className="ui-btn-secondary border flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <Zap
+                  className={`w-3.5 h-3.5 text-emerald-400 ${
+                    isDetectingProjectHooks === 'clips' ? 'animate-pulse' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {isDetectingProjectHooks === 'clips'
+                    ? 'Scanning 2s Hooks...'
+                    : 'Scan 2s Hooks'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(isDetectingProjectHooks)}
+                onClick={() => handleRunProjectHookScan('discover')}
+                title="Scan full video to discover new clips opening with strong 1–2s hooks"
+                className="ui-btn-secondary border inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <Sparkles
+                  className={`w-3.5 h-3.5 text-indigo-400 ${
+                    isDetectingProjectHooks === 'discover' ? 'animate-pulse' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {isDetectingProjectHooks === 'discover' ? 'Finding...' : 'Find Hooks'}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-zinc-200">
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-800/80">
           {sortedClips.map((clip, index) => {
             const isActive = clip.id === activeClip.id;
-            const tone = getScoreLabel(clip.viralityScore);
+            const hookScore = getEffectiveHookScore(clip);
+            const hookTone = getHookScoreTone(hookScore);
+            const hookWin = getEffectiveHookWindow(clip);
             const isClipExported = exportsForProject.some((e) => e.clipId === clip.id);
             return (
               <div
@@ -2299,13 +2459,13 @@ export function StudioWorkspace({
                     onSelectClip(clip.id);
                   }
                 }}
-                className={`p-3.5 transition-colors cursor-pointer flex gap-3 ring-1 ring-inset ${
+                className={`p-3.5 transition-all cursor-pointer flex gap-3 ring-1 ring-inset ${
                   isActive
-                    ? 'bg-zinc-100 ring-zinc-950/20'
-                    : 'ring-transparent hover:bg-zinc-50'
+                    ? 'bg-indigo-600/15 ring-indigo-500/50'
+                    : 'ring-transparent hover:bg-[#182032]/70'
                 }`}
               >
-                <div className="w-16 h-20 rounded-md overflow-hidden bg-black border border-zinc-200 shrink-0 relative">
+                <div className="w-16 h-20 rounded-md overflow-hidden bg-black border border-slate-700/80 shrink-0 relative">
                   <img
                     src={apiUrl(clip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`)}
                     alt={clip.title}
@@ -2322,29 +2482,56 @@ export function StudioWorkspace({
 
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
-                      #{String(index + 1).padStart(2, '0')} · {clip.category}
+                    <span className="text-[11px] font-mono text-slate-400 tabular-nums truncate">
+                      #{String(index + 1).padStart(2, '0')} · {clip.hookType || clip.category}
                     </span>
-                    <span className={`text-xs font-mono font-semibold tabular-nums ${tone.textClass}`}>
-                      {clip.viralityScore}/100
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs font-mono font-semibold tabular-nums shrink-0 ${hookTone.textClass}`}
+                    >
+                      {hookTone.isPriority && <Zap className="w-3 h-3" aria-hidden="true" />}
+                      {hookScore}/100
                     </span>
                   </div>
 
-                  <p className="text-xs font-semibold text-zinc-950 line-clamp-2 leading-snug">
+                  <p className="text-xs font-semibold text-slate-100 line-clamp-2 leading-snug">
                     {clip.title}
                   </p>
 
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono tabular-nums pt-0.5">
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 font-mono tabular-nums pt-0.5">
                     <span>
-                      {formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)}
+                      {formatTimecode(clip.startTime)}–{formatTimecode(clip.endTime)}
                     </span>
-                    {isClipExported && (
-                      <span className="inline-flex items-center gap-0.5 text-zinc-950 font-sans font-semibold">
-                        <Check className="w-3 h-3" aria-hidden="true" />
-                        Exported
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectClip(clip.id);
+                        onSeekTo(hookWin.hookTimestampStart);
+                      }}
+                      title="Jump to 2-second hook window"
+                      className={`hover:underline cursor-pointer shrink-0 ${
+                        hookTone.isPriority ? 'text-emerald-400 font-semibold' : 'text-indigo-300'
+                      }`}
+                    >
+                      2s {formatTimecode(hookWin.hookTimestampStart, true)}
+                    </button>
                   </div>
+
+                  {(hookTone.isPriority || isClipExported) && (
+                    <div className="flex items-center justify-between text-[10px] font-medium pt-0.5">
+                      {hookTone.isPriority ? (
+                        <span className="text-emerald-400">Priority Hook &gt;80</span>
+                      ) : (
+                        <span />
+                      )}
+                      {isClipExported && (
+                        <span className="inline-flex items-center gap-0.5 text-emerald-400 font-semibold">
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          Exported
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -2354,20 +2541,20 @@ export function StudioWorkspace({
         <div
           id="tool-ai-usage"
           data-tool-anchor="tool-ai-usage"
-          className={`p-3 border-t border-zinc-200 shrink-0 bg-zinc-50 space-y-2 transition-all duration-150 ${
-            highlightedToolAnchor === 'tool-ai-usage' ? 'ring-2 ring-inset ring-zinc-950' : ''
+          className={`p-3 border-t border-slate-800 shrink-0 bg-[#0E1420] space-y-2 transition-all duration-150 ${
+            highlightedToolAnchor === 'tool-ai-usage' ? 'ring-2 ring-inset ring-indigo-500' : ''
           }`}
         >
           {onAiModeChange && (
             <div className="space-y-1">
-              <div className="flex items-center justify-between text-[10px] font-medium text-zinc-500">
+              <div className="flex items-center justify-between text-[10px] font-medium text-slate-400">
                 <span>AI Mode</span>
                 {aiMode !== 'offline' && onProbeModels && (
                   <button
                     type="button"
                     disabled={probingModels}
                     onClick={onProbeModels}
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-zinc-700 hover:text-zinc-950 cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-300 hover:text-indigo-200 cursor-pointer disabled:opacity-50 transition-colors"
                   >
                     <RefreshCw
                       className={`w-2.5 h-2.5 ${probingModels ? 'animate-spin' : ''}`}
@@ -2392,10 +2579,10 @@ export function StudioWorkspace({
                       key={mOpt.id}
                       type="button"
                       onClick={() => onAiModeChange(mOpt.id)}
-                      className={`py-1 px-1.5 rounded text-[11px] font-semibold transition-colors cursor-pointer border ${
+                      className={`py-1 px-1.5 rounded text-[11px] font-semibold transition-all cursor-pointer border ${
                         active
-                          ? 'bg-zinc-950 border-zinc-950 text-white'
-                          : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                          ? 'bg-indigo-600 border-indigo-500 text-white shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] border-slate-700/80 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {mOpt.label}
@@ -2407,7 +2594,7 @@ export function StudioWorkspace({
           )}
 
           {aiMode === 'offline' ? (
-            <p className="text-[10px] text-zinc-600 bg-white border border-zinc-200 rounded-md px-2 py-1.5 leading-snug">
+            <p className="text-[10px] text-slate-300 bg-[#121826] border border-slate-800 rounded-md px-2 py-1.5 leading-snug">
               Offline editing active — zero AI models called.
             </p>
           ) : (
@@ -2416,7 +2603,7 @@ export function StudioWorkspace({
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor="studio-ai-model"
-                    className="text-[11px] font-medium text-zinc-500 whitespace-nowrap shrink-0"
+                    className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0"
                   >
                     AI Model
                   </label>
@@ -2424,7 +2611,7 @@ export function StudioWorkspace({
                     id="studio-ai-model"
                     value={aiModel}
                     onChange={(e) => onAiModelChange(e.target.value)}
-                    className="flex-1 min-w-0 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 focus:outline-none focus:border-zinc-950 cursor-pointer truncate"
+                    className="flex-1 min-w-0 rounded-md border border-slate-700/80 bg-[#121826] px-2 py-1 text-[11px] font-medium text-slate-100 focus:outline-none focus:border-indigo-500 cursor-pointer truncate"
                   >
                     <option value="auto">
                       {aiMode === 'pro'
@@ -2457,7 +2644,7 @@ export function StudioWorkspace({
                   </select>
                 </div>
                 {aiModel === 'auto' && aiProviderStatus?.activeBestModel && (
-                  <p className="text-[10px] font-mono text-zinc-500 truncate">
+                  <p className="text-[10px] font-mono text-slate-400 truncate">
                     Active: {aiModels.find((m) => m.id === aiProviderStatus.activeBestModel)?.label || aiProviderStatus.activeBestModel}
                   </p>
                 )}
@@ -2469,7 +2656,7 @@ export function StudioWorkspace({
             type="button"
             disabled={reanalyzing}
             onClick={onReanalyzeProject}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-800 transition-colors cursor-pointer disabled:opacity-50"
+            className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${reanalyzing ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>
@@ -2486,27 +2673,27 @@ export function StudioWorkspace({
       </aside>
 
       {/* CENTER STAGE: Player + Trim Timeline */}
-      <main className="flex-1 min-w-0 bg-[#ECEFF3] p-3.5 sm:p-5 lg:overflow-y-auto flex flex-col justify-between gap-3 sm:gap-4">
-        <div className="flex items-center justify-between gap-2 sm:gap-4 border-b border-zinc-200 pb-2.5 sm:pb-3 shrink-0">
+      <main className="flex-1 min-w-0 bg-[#0B0F17] p-3.5 sm:p-5 lg:overflow-y-auto flex flex-col justify-between gap-3 sm:gap-4">
+        <div className="flex items-center justify-between gap-2 sm:gap-4 border-b border-slate-800 pb-2.5 sm:pb-3 shrink-0">
           <input
             type="text"
             aria-label="Clip title"
             value={activeClip.title}
             onChange={(e) => onUpdateClip(activeClip.id, { title: e.target.value })}
-            className="flex-1 min-w-0 bg-transparent text-sm sm:text-base font-display font-semibold text-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950 rounded px-1.5 py-1"
+            className="flex-1 min-w-0 bg-transparent text-sm sm:text-base font-display font-semibold text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500 rounded px-1.5 py-1"
           />
-          <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-zinc-600 shrink-0 tabular-nums">
+          <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-slate-400 shrink-0 tabular-nums">
             <span>{activeClip.aspectRatio}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono">{formatDurationLabel(activeClip.endTime - activeClip.startTime)}</span>
-            <div className="inline-flex items-center gap-1 pl-1 ml-0.5 border-l border-zinc-200">
+            <span className="font-mono text-slate-300">{formatDurationLabel(activeClip.endTime - activeClip.startTime)}</span>
+            <div className="inline-flex items-center gap-1 pl-1 ml-0.5 border-l border-slate-800">
               <button
                 type="button"
                 disabled={!canUndo}
                 onClick={() => onUndo?.()}
                 title="Undo (Ctrl+Z)"
                 aria-label="Undo"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-800 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
                 <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Undo</span>
@@ -2517,7 +2704,7 @@ export function StudioWorkspace({
                 onClick={() => onRedo?.()}
                 title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
                 aria-label="Redo"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-800 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
                 <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Redo</span>
@@ -2528,7 +2715,7 @@ export function StudioWorkspace({
               title="Duplicate clip for A/B style test"
               aria-label="Duplicate clip"
               onClick={() => onDuplicateClip(activeClip)}
-              className="p-2 sm:p-1.5 rounded text-zinc-500 hover:text-zinc-950 hover:bg-zinc-200/70 transition-colors cursor-pointer"
+              className="p-2 sm:p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-[#182032] transition-colors cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -2537,7 +2724,7 @@ export function StudioWorkspace({
                 type="button"
                 aria-label="Delete clip"
                 onClick={() => onDeleteClip(activeClip.id)}
-                className="p-2 sm:p-1.5 rounded text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                className="p-2 sm:p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -2554,15 +2741,15 @@ export function StudioWorkspace({
         />
 
         {activeClip.captions.length === 0 && activeClip.captionStyle !== 'none' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs shrink-0">
-            <span className="text-zinc-700 font-medium">
+          <div className="animate-ui-list flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#121826] px-3 py-2 text-xs shrink-0">
+            <span className="text-slate-300 font-medium">
               No subtitles on this clip yet — generate with AI or upload an .srt/.vtt file.
             </span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => subtitleUploadInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-900 font-semibold cursor-pointer whitespace-nowrap"
+                className="ui-btn-secondary border inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Upload (.srt/.vtt)</span>
@@ -2571,7 +2758,7 @@ export function StudioWorkspace({
                 type="button"
                 disabled={isSyncingCaptions}
                 onClick={() => handleSyncCaptions()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                className="ui-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{isSyncingCaptions ? 'Generating Subtitles...' : 'Generate AI Auto Subtitles'}</span>
@@ -2580,7 +2767,7 @@ export function StudioWorkspace({
           </div>
         )}
 
-        <div className="flex-1 min-h-0 rounded-xl border border-zinc-200 bg-white p-2.5 sm:p-3.5 shadow-2xs">
+        <div className="flex-1 min-h-0 rounded-xl border border-slate-800 bg-[#121826] p-2.5 sm:p-3.5 shadow-sm shadow-black/40">
           <ClipPlayer
             project={project}
             allProjects={allProjects}
@@ -2626,13 +2813,13 @@ export function StudioWorkspace({
           />
         ) : (
           onAutoEditClip && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#121826] px-3.5 py-2.5 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <Sparkles className="w-3.5 h-3.5 text-zinc-900 shrink-0" aria-hidden="true" />
-                <span className="text-xs font-semibold text-zinc-950 truncate">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
+                <span className="text-xs font-semibold text-slate-100 truncate">
                   AI Auto Edit Studio
                 </span>
-                <span className="text-[11px] text-zinc-500 hidden sm:inline">
+                <span className="text-[11px] text-slate-400 hidden sm:inline">
                   Analyze scenes, faces, audio peaks &amp; build edit timeline
                 </span>
               </div>
@@ -2643,7 +2830,7 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isRunningAutoEdit}
                     onClick={() => handleRunAutoEdit(st.id)}
-                    className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white hover:bg-zinc-950 hover:text-white hover:border-zinc-950 text-[11px] font-medium text-zinc-800 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="ui-card-hover px-2.5 py-1 rounded-md border border-slate-700/80 bg-[#182032] hover:bg-indigo-600 hover:text-white hover:border-indigo-500 text-[11px] font-medium text-slate-200 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     {isRunningAutoEdit && selectedAutoEditStyle === st.id
                       ? `Editing ${st.shortLabel}...`
@@ -2657,9 +2844,9 @@ export function StudioWorkspace({
       </main>
 
       {/* RIGHT INSPECTOR: AI Tools, Framing, Captions, Text, Score & Export */}
-      <aside className="border-t lg:border-t-0 lg:border-l border-zinc-200 bg-white flex flex-col lg:min-h-0">
+      <aside className="border-t lg:border-t-0 lg:border-l border-slate-800 bg-[#121826] flex flex-col lg:min-h-0">
         {/* Compact Sticky Tool Search + Mode Switcher + Inspector Tabs */}
-        <div className="p-2.5 sm:p-3 border-b border-zinc-200 shrink-0 space-y-2 bg-white">
+        <div className="p-2.5 sm:p-3 border-b border-slate-800 shrink-0 space-y-2 bg-[#121826]">
           <StudioToolSearchAndBrowser
             studio="normal"
             activeTabId={inspectorTab}
@@ -2667,15 +2854,15 @@ export function StudioWorkspace({
           />
 
           {/* Project Mode Switcher (Voiceover / Reels vs Streamer / Reaction vs Gaming Hook) */}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#182032] border border-slate-800">
             <button
               type="button"
               title="Voiceover & Reels editing workspace"
               onClick={() => onSwitchVideoMode?.('standard')}
-              className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+              className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
                 videoMode === 'standard'
-                  ? 'bg-zinc-950 text-white'
-                  : 'text-zinc-600 hover:text-zinc-950'
+                  ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
               <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2685,10 +2872,10 @@ export function StudioWorkspace({
               type="button"
               title="Split-screen facecam + gameplay streamer mode"
               onClick={() => onSwitchVideoMode?.('streamer')}
-              className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+              className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
                 videoMode === 'streamer'
-                  ? 'bg-zinc-950 text-white'
-                  : 'text-zinc-600 hover:text-zinc-950'
+                  ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
               <Tv className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2698,10 +2885,10 @@ export function StudioWorkspace({
               type="button"
               title="Gaming Hook clean top-banner mode"
               onClick={() => onSwitchVideoMode?.('gaming-hook')}
-              className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+              className={`py-1.5 px-1.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
                 videoMode === 'gaming-hook'
-                  ? 'bg-zinc-950 text-white'
-                  : 'text-zinc-600 hover:text-zinc-950'
+                  ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
               <Gamepad2 className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2709,7 +2896,7 @@ export function StudioWorkspace({
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
+          <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-[#182032] border border-slate-800">
             {(videoMode === 'streamer' || activeClip.cropMode === 'split'
               ? activeClip.gamingHookBanner?.enabled
                 ? (['streamer', 'hook', 'sfx', 'ai', 'framing', 'captions', 'onscreen', 'score'] as const)
@@ -2759,8 +2946,10 @@ export function StudioWorkspace({
                   type="button"
                   title={tabTooltip}
                   onClick={() => setInspectorTab(tab)}
-                  className={`flex-1 min-w-[29%] py-2 sm:py-1.5 px-1.5 min-h-[36px] sm:min-h-0 rounded-md text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-1 ${
-                    active ? 'bg-zinc-950 text-white font-semibold' : 'text-zinc-600 hover:text-zinc-950'
+                  className={`flex-1 min-w-[29%] py-2 sm:py-1.5 px-1.5 min-h-[36px] sm:min-h-0 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-1 ${
+                    active
+                      ? 'bg-indigo-600 text-white font-semibold shadow-xs shadow-indigo-950/60'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {tab === 'hook' && <Gamepad2 className="w-3 h-3 shrink-0" aria-hidden="true" />}
@@ -2774,7 +2963,7 @@ export function StudioWorkspace({
         </div>
 
         {/* Inspector Body (AI Auto-Kit + Saved Presets scroll smoothly with tab content) */}
-        <div className="lg:flex-1 lg:overflow-y-auto p-3.5 space-y-4 bg-zinc-50/40">
+        <div className="lg:flex-1 lg:overflow-y-auto p-3.5 space-y-4 bg-[#0E1420]/70">
 
           {/* Master AI Auto-Kit ON/OFF + 1-Click Regenerate Bar */}
           {(() => {
@@ -2786,20 +2975,20 @@ export function StudioWorkspace({
               <div
                 id="tool-ai-auto-kit"
                 data-tool-anchor="tool-ai-auto-kit"
-                className={`rounded-lg border bg-zinc-50 px-2.5 py-2 space-y-1.5 transition-all duration-150 ${
+                className={`rounded-lg border bg-[#121826] px-2.5 py-2 space-y-1.5 transition-all duration-150 ${
                   highlightedToolAnchor === 'tool-ai-auto-kit'
-                    ? 'border-zinc-950 ring-2 ring-zinc-950/20'
-                    : 'border-zinc-200'
+                    ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+                    : 'border-slate-800'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={toggleAllAiLayers}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap border ${
                       anyAiOn
-                        ? 'bg-zinc-950 text-white border-zinc-950 hover:bg-zinc-800'
-                        : 'bg-white border-zinc-300 text-zinc-600 hover:bg-zinc-100'
+                        ? 'bg-indigo-600 text-white border-indigo-500 hover:bg-indigo-500 shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] border-slate-700/80 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                     }`}
                   >
                     <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2810,7 +2999,7 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isRegeneratingAll}
                     onClick={handleRegenerateAllAiWithFeedback}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <RefreshCw
                       className={`w-3 h-3 shrink-0 ${isRegeneratingAll ? 'animate-spin' : ''}`}
@@ -2824,10 +3013,10 @@ export function StudioWorkspace({
                   <button
                     type="button"
                     onClick={toggleCaptionsEnabled}
-                    className={`py-1 px-1.5 rounded text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
+                    className={`py-1 px-1.5 rounded text-[10px] font-semibold transition-all cursor-pointer whitespace-nowrap border ${
                       subsOn
-                        ? 'bg-zinc-950 border-zinc-950 text-white'
-                        : 'bg-white border-zinc-200 text-zinc-400 hover:text-zinc-700'
+                        ? 'bg-indigo-600 border-indigo-500 text-white shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] border-slate-700/80 text-slate-400 hover:text-slate-100'
                     }`}
                   >
                     Subtitles: {subsOn ? 'ON' : 'OFF'}
@@ -2837,10 +3026,10 @@ export function StudioWorkspace({
                     onClick={() =>
                       onUpdateClip(activeClip.id, { onScreenTextEnabled: !hookOn })
                     }
-                    className={`py-1 px-1.5 rounded text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
+                    className={`py-1 px-1.5 rounded text-[10px] font-semibold transition-all cursor-pointer whitespace-nowrap border ${
                       hookOn
-                        ? 'bg-zinc-950 border-zinc-950 text-white'
-                        : 'bg-white border-zinc-200 text-zinc-400 hover:text-zinc-700'
+                        ? 'bg-indigo-600 border-indigo-500 text-white shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] border-slate-700/80 text-slate-400 hover:text-slate-100'
                     }`}
                   >
                     Hook: {hookOn ? 'ON' : 'OFF'}
@@ -2848,10 +3037,10 @@ export function StudioWorkspace({
                   <button
                     type="button"
                     onClick={() => onUpdateClip(activeClip.id, { sfxEnabled: !sfxOn })}
-                    className={`py-1 px-1.5 rounded text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
+                    className={`py-1 px-1.5 rounded text-[10px] font-semibold transition-all cursor-pointer whitespace-nowrap border ${
                       sfxOn
-                        ? 'bg-zinc-950 border-zinc-950 text-white'
-                        : 'bg-white border-zinc-200 text-zinc-400 hover:text-zinc-700'
+                        ? 'bg-indigo-600 border-indigo-500 text-white shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] border-slate-700/80 text-slate-400 hover:text-slate-100'
                     }`}
                   >
                     SFX: {sfxOn ? 'ON' : 'OFF'}
@@ -2865,10 +3054,10 @@ export function StudioWorkspace({
           <div
             id="tool-normal-presets"
             data-tool-anchor="tool-normal-presets"
-            className={`rounded-lg border bg-zinc-50 overflow-hidden transition-all duration-150 ${
+            className={`rounded-lg border bg-[#121826] overflow-hidden transition-all duration-150 ${
               highlightedToolAnchor === 'tool-normal-presets'
-                ? 'border-zinc-950 ring-2 ring-zinc-950/20'
-                : 'border-zinc-200'
+                ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+                : 'border-slate-800'
             }`}
           >
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
@@ -2876,22 +3065,22 @@ export function StudioWorkspace({
                 type="button"
                 title="Save, upload, or apply portable .klipcut-preset.json setups"
                 onClick={() => setPresetsOpen((v) => !v)}
-                className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-900 hover:text-zinc-950 cursor-pointer min-w-0"
+                className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 hover:text-white cursor-pointer min-w-0 transition-colors"
               >
-                <Bookmark className="w-3.5 h-3.5 text-zinc-700 shrink-0" aria-hidden="true" />
+                <Bookmark className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   Saved Presets{savedPresets.length > 0 ? ` (${savedPresets.length})` : ''}
                 </span>
                 {presetsOpen ? (
-                  <ChevronUp className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
+                  <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                 ) : (
-                  <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                 )}
               </button>
 
               <div className="flex items-center gap-1.5 shrink-0">
                 {presetFeedback && (
-                  <span className="text-[10px] font-semibold text-emerald-700">
+                  <span className="text-[10px] font-semibold text-emerald-400">
                     {presetFeedback}
                   </span>
                 )}
@@ -2900,7 +3089,7 @@ export function StudioWorkspace({
                   onClick={() => {
                     if (!presetsOpen) setPresetsOpen(true);
                   }}
-                  className="px-2 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                  className="ui-btn-secondary border px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                 >
                   Save / Apply
                 </button>
@@ -2939,8 +3128,8 @@ export function StudioWorkspace({
                     })
                     .catch(() => setPresetImportError('Failed to read dropped preset file.'));
                 }}
-                className={`border-t border-zinc-200 p-2.5 space-y-2.5 transition-colors ${
-                  presetDragOver ? 'bg-zinc-100' : 'bg-white'
+                className={`animate-ui-list border-t border-slate-800 p-2.5 space-y-2.5 transition-colors ${
+                  presetDragOver ? 'bg-indigo-500/15' : 'bg-[#0E1420]'
                 }`}
               >
                 <input
@@ -3001,7 +3190,7 @@ export function StudioWorkspace({
                       placeholder={`Name (e.g. ${
                         activeClip.cropMode === 'split' ? 'My Facecam Setup' : 'My Reels Style'
                       })`}
-                      className="flex-1 min-w-0 rounded border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
+                      className="flex-1 min-w-0 rounded border border-slate-700/80 bg-[#121826] px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                     />
                     <button
                       type="button"
@@ -3024,7 +3213,7 @@ export function StudioWorkspace({
                           setIsSavingPreset(false);
                         }
                       }}
-                      className="px-2.5 py-1 rounded bg-zinc-950 hover:bg-zinc-800 text-white text-[10px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                      className="ui-btn-primary px-2.5 py-1 rounded text-[10px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                     >
                       {isSavingPreset ? 'Saving...' : 'Save Current'}
                     </button>
@@ -3039,7 +3228,7 @@ export function StudioWorkspace({
                           setPresetImportError(null);
                           presetFileInputRef.current?.click();
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                        className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <Upload className="w-3 h-3" aria-hidden="true" />
                         <span>Upload Preset</span>
@@ -3065,7 +3254,7 @@ export function StudioWorkspace({
                         setPresetFeedback('Exported current!');
                         window.setTimeout(() => setPresetFeedback(null), 2400);
                       }}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                      className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                     >
                       <Download className="w-3 h-3" aria-hidden="true" />
                       <span>Export Current</span>
@@ -3081,7 +3270,7 @@ export function StudioWorkspace({
                           setPresetFeedback(`Exported ${savedPresets.length}!`);
                           window.setTimeout(() => setPresetFeedback(null), 2400);
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-[10px] font-semibold text-zinc-800 cursor-pointer whitespace-nowrap"
+                        className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <Download className="w-3 h-3" aria-hidden="true" />
                         <span>Export All ({savedPresets.length})</span>
@@ -3090,14 +3279,14 @@ export function StudioWorkspace({
                   </div>
 
                   {presetImportError && (
-                    <p role="alert" className="text-[10px] font-medium text-red-700">
+                    <p role="alert" className="text-[10px] font-medium text-red-300">
                       {presetImportError}
                     </p>
                   )}
 
                   {lastImportedPreset && (
-                    <div className="rounded border border-emerald-200 bg-emerald-50/80 px-2 py-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-semibold text-emerald-900 truncate">
+                    <div className="animate-ui-list rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-emerald-300 truncate">
                         Ready: {lastImportedPreset.name}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
@@ -3109,7 +3298,7 @@ export function StudioWorkspace({
                             setLastImportedPreset(null);
                             window.setTimeout(() => setPresetFeedback(null), 2000);
                           }}
-                          className="px-2 py-0.5 rounded bg-zinc-950 text-white text-[10px] font-semibold hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                          className="ui-btn-primary px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                         >
                           Apply Now
                         </button>
@@ -3121,7 +3310,7 @@ export function StudioWorkspace({
                             setLastImportedPreset(null);
                             window.setTimeout(() => setPresetFeedback(null), 2000);
                           }}
-                          className="px-2 py-0.5 rounded border border-zinc-300 bg-white text-zinc-900 text-[10px] font-semibold hover:bg-zinc-100 cursor-pointer whitespace-nowrap"
+                          className="ui-btn-secondary border px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                         >
                           All ({project.clips.length})
                         </button>
@@ -3129,11 +3318,11 @@ export function StudioWorkspace({
                     </div>
                   )}
 
-                  <p className="text-[10px] text-zinc-500 leading-snug">
+                  <p className="text-[10px] text-slate-400 leading-snug">
                     Export any setup as a .json file or upload/drop a preset file here to reuse across any device or project.
                   </p>
                   {authUser ? (
-                    <p className="text-[10px] font-medium text-emerald-700">
+                    <p className="text-[10px] font-medium text-emerald-400">
                       Signed in as {authUser.name} · Synced to your account
                     </p>
                   ) : (
@@ -3141,7 +3330,7 @@ export function StudioWorkspace({
                       <button
                         type="button"
                         onClick={onOpenAuth}
-                        className="text-[10px] font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 cursor-pointer"
+                        className="text-[10px] font-semibold text-indigo-300 underline underline-offset-2 hover:text-indigo-200 cursor-pointer"
                       >
                         Sign in to save presets &amp; settings to your account
                       </button>
@@ -3150,19 +3339,19 @@ export function StudioWorkspace({
                 </div>
 
                 {savedPresets.length === 0 ? (
-                  <div className="rounded border border-dashed border-zinc-200 bg-zinc-50 px-2.5 py-2 text-[10px] text-zinc-500 text-center">
+                  <div className="rounded border border-dashed border-slate-700/80 bg-[#121826] px-2.5 py-2 text-[10px] text-slate-400 text-center">
                     No presets saved yet. Save Current, Export Current, or Upload Preset (.json) above.
                   </div>
                 ) : (
-                  <div className="max-h-44 overflow-y-auto divide-y divide-zinc-200 border border-zinc-200 rounded-md">
+                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-800 border border-slate-800 rounded-md bg-[#121826]">
                     {savedPresets.map((preset) => (
-                      <div key={preset.id} className="p-2 space-y-1.5 hover:bg-zinc-50">
+                      <div key={preset.id} className="p-2 space-y-1.5 hover:bg-[#182032]/70 transition-colors">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="text-[11px] font-semibold text-zinc-950 truncate">
+                            <p className="text-[11px] font-semibold text-slate-100 truncate">
                               {preset.name}
                             </p>
-                            <p className="text-[10px] text-zinc-500 truncate">
+                            <p className="text-[10px] text-slate-400 truncate">
                               {describePresetSettings(preset.settings)}
                             </p>
                           </div>
@@ -3179,7 +3368,7 @@ export function StudioWorkspace({
                                 setPresetFeedback('Exported!');
                                 window.setTimeout(() => setPresetFeedback(null), 2000);
                               }}
-                              className="p-1 rounded text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 cursor-pointer shrink-0"
+                              className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-[#182032] cursor-pointer shrink-0 transition-colors"
                             >
                               <Download className="w-3 h-3" aria-hidden="true" />
                             </button>
@@ -3188,7 +3377,7 @@ export function StudioWorkspace({
                                 type="button"
                                 aria-label={`Delete preset ${preset.name}`}
                                 onClick={() => onDeletePreset(preset.id)}
-                                className="p-1 rounded text-zinc-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                                className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/15 cursor-pointer shrink-0 transition-colors"
                               >
                                 <Trash2 className="w-3 h-3" aria-hidden="true" />
                               </button>
@@ -3203,7 +3392,7 @@ export function StudioWorkspace({
                               setPresetFeedback('Applied to clip');
                               window.setTimeout(() => setPresetFeedback(null), 2000);
                             }}
-                            className="py-1 px-2 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                            className="ui-btn-secondary border py-1 px-2 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                           >
                             Apply to Clip
                           </button>
@@ -3214,7 +3403,7 @@ export function StudioWorkspace({
                               setPresetFeedback('Applied to all');
                               window.setTimeout(() => setPresetFeedback(null), 2000);
                             }}
-                            className="py-1 px-2 rounded bg-zinc-950 hover:bg-zinc-800 text-[10px] font-semibold text-white cursor-pointer whitespace-nowrap"
+                            className="ui-btn-primary py-1 px-2 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                           >
                             Apply to All ({project.clips.length})
                           </button>
@@ -3228,23 +3417,23 @@ export function StudioWorkspace({
           </div>
 
           {inspectorTab === 'hook' && (
-            <div className="space-y-4">
+            <div className="animate-ui-enter space-y-4">
               <div
                 id="tool-normal-hook"
                 data-tool-anchor="tool-normal-hook"
-                className={`rounded-xl border bg-zinc-50 p-3 space-y-2.5 transition-all duration-150 ${
+                className={`rounded-xl border bg-[#121826] p-3 space-y-2.5 transition-all duration-150 ${
                   highlightedToolAnchor === 'tool-normal-hook'
-                    ? 'border-zinc-950 ring-2 ring-zinc-950/20'
-                    : 'border-zinc-200'
+                    ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+                    : 'border-slate-800'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
-                      <Gamepad2 className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                    <h3 className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                      <Gamepad2 className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                       <span>Gaming Hook Clean Mode</span>
                     </h3>
-                    <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+                    <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                       Animated full-width white top banner with natural unedited footage (no zoom, shake, or flash).
                     </p>
                   </div>
@@ -3281,7 +3470,7 @@ export function StudioWorkspace({
                       },
                     })
                   }
-                  className="w-full py-2 px-3 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  className="ui-btn-primary w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer"
                 >
                   Apply Clean Reference Setup (Zero Zoom / FX)
                 </button>
@@ -3295,12 +3484,12 @@ export function StudioWorkspace({
               />
 
               {/* Quick Aspect Ratio, Reframe & Video Zoom */}
-              <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3">
+              <div className="rounded-xl border border-slate-800 bg-[#121826] p-3 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-900">
+                  <span className="text-xs font-semibold text-slate-100">
                     Output Format &amp; Framing
                   </span>
-                  <span className="text-[10px] text-zinc-500">Proportional banner</span>
+                  <span className="text-[10px] text-slate-400">Proportional banner</span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {aspectChoices.map((opt) => (
@@ -3308,10 +3497,10 @@ export function StudioWorkspace({
                       key={opt.id}
                       type="button"
                       onClick={() => onUpdateClip(activeClip.id, { aspectRatio: opt.id })}
-                      className={`py-1.5 rounded-lg text-xs font-mono font-medium transition-colors cursor-pointer border ${
+                      className={`py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer border ${
                         activeClip.aspectRatio === opt.id
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {opt.label}
@@ -3345,10 +3534,10 @@ export function StudioWorkspace({
                             onUpdateClip(activeClip.id, { cropMode: opt.id });
                           }
                       }}
-                      className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer border whitespace-nowrap ${
+                      className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all cursor-pointer border whitespace-nowrap ${
                         activeClip.cropMode === opt.id
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {opt.label}
@@ -3357,16 +3546,16 @@ export function StudioWorkspace({
                 </div>
 
                 {activeClip.cropMode === 'split' && (
-                  <div className="space-y-2.5 pt-2.5 border-t border-zinc-100">
+                  <div className="space-y-2.5 pt-2.5 border-t border-slate-800">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-zinc-800">
+                      <span className="text-[11px] font-semibold text-slate-200">
                         Split-Screen Panes
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={handleTurnOffSplitScreen}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 border border-zinc-300 hover:bg-zinc-200 text-[10px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                          className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap"
                         >
                           <span>Split Screen Off</span>
                         </button>
@@ -3378,7 +3567,7 @@ export function StudioWorkspace({
                               splitBottomCrop: topCrop,
                             })
                           }
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-zinc-400 text-[10px] font-medium text-zinc-900 cursor-pointer"
+                          className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer"
                         >
                           <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                           <span>Swap Panes</span>
@@ -3389,7 +3578,7 @@ export function StudioWorkspace({
                       <button
                         type="button"
                         onClick={() => setCropModalTarget('top')}
-                        className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        className="ui-btn-primary inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <Crop className="w-3 h-3" aria-hidden="true" />
                         <span>Select Facecam</span>
@@ -3397,14 +3586,14 @@ export function StudioWorkspace({
                       <button
                         type="button"
                         onClick={() => setCropModalTarget('bottom')}
-                        className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        className="ui-btn-secondary border inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <Columns2 className="w-3 h-3" aria-hidden="true" />
                         <span>Select Main Area</span>
                       </button>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-zinc-600 shrink-0">Top Ratio</span>
+                      <span className="text-[11px] text-slate-400 shrink-0">Top Ratio</span>
                       <input
                         type="range"
                         aria-label="Top split pane ratio"
@@ -3415,9 +3604,9 @@ export function StudioWorkspace({
                         onChange={(e) =>
                           onUpdateClip(activeClip.id, { splitRatio: Number(e.target.value) })
                         }
-                        className="w-full accent-zinc-950 cursor-pointer"
+                        className="w-full accent-indigo-500 cursor-pointer"
                       />
-                      <span className="text-[10px] font-mono text-zinc-800 tabular-nums shrink-0">
+                      <span className="text-[10px] font-mono text-slate-200 tabular-nums shrink-0">
                         {Math.round(splitRatio * 100)}%
                       </span>
                     </div>
@@ -3428,9 +3617,9 @@ export function StudioWorkspace({
                   const vidZoom = Number(activeClip.videoZoom ?? 1);
                   const fy = Number(activeClip.focusY ?? 0.5);
                   return (
-                    <div className="space-y-2.5 pt-2.5 border-t border-zinc-100">
+                    <div className="space-y-2.5 pt-2.5 border-t border-slate-800">
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-semibold text-zinc-800">Video Zoom &amp; Pan</span>
+                        <span className="font-semibold text-slate-200">Video Zoom &amp; Pan</span>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
@@ -3442,10 +3631,10 @@ export function StudioWorkspace({
                                 focusY: 0.5,
                               })
                             }
-                            className={`px-2 py-0.5 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                            className={`px-2 py-0.5 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap transition-all ${
                               activeClip.cropMode === 'fit' && Math.abs(vidZoom - 1) <= 0.02
-                                ? 'bg-zinc-950 text-white border-zinc-950'
-                                : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                                ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                                : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                             }`}
                           >
                             Whole Video
@@ -3462,7 +3651,7 @@ export function StudioWorkspace({
                                   focusY: 0.5,
                                 })
                               }
-                              className="text-[10px] font-semibold text-zinc-600 hover:text-zinc-950 underline cursor-pointer whitespace-nowrap"
+                              className="text-[10px] font-semibold text-indigo-300 hover:text-indigo-200 underline cursor-pointer whitespace-nowrap"
                             >
                               Reset
                             </button>
@@ -3471,7 +3660,7 @@ export function StudioWorkspace({
                       </div>
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-zinc-600">Zoom</span>
+                          <span className="text-slate-400">Zoom</span>
                           <div className="flex items-center gap-1.5">
                             <CompactNumberInput
                               ariaLabel="Video zoom"
@@ -3483,7 +3672,7 @@ export function StudioWorkspace({
                               suffix="x"
                               onChange={(v) => onUpdateClip(activeClip.id, { videoZoom: v })}
                             />
-                            <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                            <span className="font-mono text-[10px] text-slate-400 tabular-nums">
                               ({Math.round(vidZoom * 100)}%)
                             </span>
                           </div>
@@ -3498,13 +3687,13 @@ export function StudioWorkspace({
                           onChange={(e) =>
                             onUpdateClip(activeClip.id, { videoZoom: Number(e.target.value) })
                           }
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                       </div>
                       <div className="grid grid-cols-2 gap-2.5">
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[10px]">
-                            <span className="text-zinc-600">Pan X</span>
+                            <span className="text-slate-400">Pan X</span>
                             <CompactNumberInput
                               ariaLabel="Video horizontal focus"
                               value={activeClip.focusX}
@@ -3527,12 +3716,12 @@ export function StudioWorkspace({
                             onChange={(e) =>
                               onUpdateClip(activeClip.id, { focusX: Number(e.target.value) })
                             }
-                            className="w-full accent-zinc-950 cursor-pointer"
+                            className="w-full accent-indigo-500 cursor-pointer"
                           />
                         </div>
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[10px]">
-                            <span className="text-zinc-600">Pan Y</span>
+                            <span className="text-slate-400">Pan Y</span>
                             <CompactNumberInput
                               ariaLabel="Video vertical focus"
                               value={fy}
@@ -3555,7 +3744,7 @@ export function StudioWorkspace({
                             onChange={(e) =>
                               onUpdateClip(activeClip.id, { focusY: Number(e.target.value) })
                             }
-                            className="w-full accent-zinc-950 cursor-pointer"
+                            className="w-full accent-indigo-500 cursor-pointer"
                           />
                         </div>
                       </div>
@@ -3567,24 +3756,24 @@ export function StudioWorkspace({
           )}
 
           {inspectorTab === 'streamer' && (
-            <div className="space-y-5">
+            <div className="animate-ui-enter space-y-5">
               {/* Facecam & Main Area Visual Crop Picker */}
               <div
                 id="tool-normal-streamer"
                 data-tool-anchor="tool-normal-streamer"
                 className={`space-y-3 rounded-xl transition-all duration-150 ${
                   highlightedToolAnchor === 'tool-normal-streamer'
-                    ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                    ? 'border border-indigo-500 ring-2 ring-indigo-500/30 p-2 -m-2 bg-[#121826]'
                     : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
-                      <Crop className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                    <h3 className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                      <Crop className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                       <span>Crop &amp; Select Facecam Area</span>
                     </h3>
-                    <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+                    <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                       Drag &amp; resize boxes directly on your video frame for webcam + gameplay.
                     </p>
                   </div>
@@ -3592,7 +3781,7 @@ export function StudioWorkspace({
                     <button
                       type="button"
                       onClick={handleTurnOffSplitScreen}
-                      className="shrink-0 px-2.5 py-1 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                      className="ui-btn-secondary border shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                     >
                       Split Screen Off
                     </button>
@@ -3610,7 +3799,7 @@ export function StudioWorkspace({
                           splitBottomCrop: bottomCrop,
                         })
                       }
-                      className="shrink-0 px-2.5 py-1 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-[11px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                      className="ui-btn-secondary border shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                     >
                       Enable Split
                     </button>
@@ -3634,7 +3823,7 @@ export function StudioWorkspace({
                       }
                       setCropModalTarget('top');
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 min-h-[40px] sm:min-h-0 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    className="ui-btn-primary inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Crop className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Select Facecam</span>
@@ -3656,20 +3845,20 @@ export function StudioWorkspace({
                       }
                       setCropModalTarget('bottom');
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 min-h-[40px] sm:min-h-0 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    className="ui-btn-secondary border inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
-                    <Columns2 className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                    <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Select Main Area</span>
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-zinc-600 tabular-nums bg-zinc-50 rounded-lg border border-zinc-200 px-2.5 py-1.5">
+                <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-slate-300 tabular-nums bg-[#121826] rounded-lg border border-slate-800 px-2.5 py-1.5">
                   <div className="truncate">
-                    <span className="font-sans font-semibold text-zinc-950">Cam:</span>{' '}
+                    <span className="font-sans font-semibold text-slate-100">Cam:</span>{' '}
                     {Math.round(topCrop.x * 100)}%, {Math.round(topCrop.y * 100)}% ({topCrop.zoom.toFixed(1)}x)
                   </div>
                   <div className="truncate">
-                    <span className="font-sans font-semibold text-zinc-950">Main:</span>{' '}
+                    <span className="font-sans font-semibold text-slate-100">Main:</span>{' '}
                     {Math.round(bottomCrop.x * 100)}%, {Math.round(bottomCrop.y * 100)}% ({bottomCrop.zoom.toFixed(1)}x)
                   </div>
                 </div>
@@ -3677,7 +3866,7 @@ export function StudioWorkspace({
                 {/* Quick Corner Cam Presets */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-zinc-700">
+                    <span className="text-[11px] font-medium text-slate-300">
                       Quick Facecam Corner Snap
                     </span>
                     <button
@@ -3689,7 +3878,7 @@ export function StudioWorkspace({
                           splitBottomCrop: topCrop,
                         })
                       }
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-300 hover:text-indigo-200 cursor-pointer"
                     >
                       <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                       <span>Swap</span>
@@ -3714,7 +3903,7 @@ export function StudioWorkspace({
                             splitTopCrop: p.cfg,
                           })
                         }
-                        className="px-2 py-1 rounded bg-white border border-zinc-200 hover:bg-zinc-950 hover:text-white hover:border-zinc-950 text-[11px] text-zinc-700 font-medium cursor-pointer whitespace-nowrap transition-colors"
+                        className="ui-card-hover px-2 py-1 rounded bg-[#182032] border border-slate-700/80 hover:bg-indigo-600 hover:text-white hover:border-indigo-500 text-[11px] text-slate-200 font-medium cursor-pointer whitespace-nowrap transition-all"
                       >
                         {p.label}
                       </button>
@@ -3723,7 +3912,7 @@ export function StudioWorkspace({
                 </div>
 
                 {/* Bottom Video Source + Split Ratio */}
-                <div className="space-y-2.5 pt-3 border-t border-zinc-200">
+                <div className="space-y-2.5 pt-3 border-t border-slate-800">
                   <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
@@ -3747,10 +3936,10 @@ export function StudioWorkspace({
                                   : activeClip.splitSecondaryProjectId,
                             })
                           }
-                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                             isSelected
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {srcOpt.label}
@@ -3772,7 +3961,7 @@ export function StudioWorkspace({
                               splitSecondaryProjectId: e.target.value,
                             })
                           }
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950"
+                          className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
                         >
                           {otherLibraryProjects.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -3781,7 +3970,7 @@ export function StudioWorkspace({
                           ))}
                         </select>
                       ) : (
-                        <p className="text-[11px] text-zinc-700 bg-zinc-100 border border-zinc-200 rounded-lg px-2.5 py-1.5">
+                        <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/35 rounded-lg px-2.5 py-1.5">
                           Upload a second video in your Library to stack two different videos.
                         </p>
                       )}
@@ -3790,7 +3979,7 @@ export function StudioWorkspace({
 
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-medium text-zinc-700">Cam / Gameplay Ratio</span>
+                      <span className="font-medium text-slate-300">Cam / Gameplay Ratio</span>
                       <div className="flex items-center gap-1.5">
                         <CompactNumberInput
                           ariaLabel="Streamer split ratio"
@@ -3808,7 +3997,7 @@ export function StudioWorkspace({
                             })
                           }
                         />
-                        <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                        <span className="font-mono text-[10px] text-slate-400 tabular-nums">
                           / {Math.round((1 - splitRatio) * 100)}%
                         </span>
                       </div>
@@ -3826,7 +4015,7 @@ export function StudioWorkspace({
                           splitRatio: Number(e.target.value),
                         })
                       }
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                   </div>
                 </div>
@@ -3841,8 +4030,8 @@ export function StudioWorkspace({
               />
 
               {/* 1-Click Streamer Edit Templates */}
-              <div className="space-y-2 pt-4 border-t border-zinc-200">
-                <label className="block text-xs font-semibold text-zinc-900">
+              <div className="space-y-2 pt-4 border-t border-slate-800">
+                <label className="block text-xs font-semibold text-slate-100">
                   Streamer Edit Templates
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -3949,12 +4138,12 @@ export function StudioWorkspace({
                           onSyncCaptions({ ...activeClip, ...tpl.patch }, activeSubtitleLang);
                         }
                       }}
-                      className="text-left rounded-lg border border-zinc-200 bg-white hover:bg-zinc-950 hover:border-zinc-950 group/tpl p-2.5 transition-colors cursor-pointer space-y-0.5"
+                      className="ui-card-hover text-left rounded-lg border border-slate-800 bg-[#182032] hover:bg-indigo-600 hover:border-indigo-500 group/tpl p-2.5 transition-all cursor-pointer space-y-0.5"
                     >
-                      <p className="text-xs font-semibold text-zinc-950 group-hover/tpl:text-white leading-tight">
+                      <p className="text-xs font-semibold text-slate-100 group-hover/tpl:text-white leading-tight">
                         {tpl.title}
                       </p>
-                      <p className="text-[10px] text-zinc-500 group-hover/tpl:text-zinc-300 leading-tight">
+                      <p className="text-[10px] text-slate-400 group-hover/tpl:text-indigo-100 leading-tight">
                         {tpl.desc}
                       </p>
                     </button>
@@ -3963,10 +4152,10 @@ export function StudioWorkspace({
               </div>
 
               {/* Streamer Color, Impact FX, Captions & Ending */}
-              <div className="space-y-3.5 pt-4 border-t border-zinc-200">
+              <div className="space-y-3.5 pt-4 border-t border-slate-800">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                     <span>Streamer FX &amp; Ending</span>
                   </span>
                   <button
@@ -3980,7 +4169,7 @@ export function StudioWorkspace({
                         captionAnimation: 'blur-slam',
                       })
                     }
-                    className="text-[11px] font-medium text-zinc-700 hover:text-zinc-950 underline cursor-pointer"
+                    className="text-[11px] font-medium text-indigo-300 hover:text-indigo-200 underline cursor-pointer"
                   >
                     Center Seam Captions
                   </button>
@@ -3989,15 +4178,15 @@ export function StudioWorkspace({
                 {/* Color Grade & CC Presets */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-zinc-700">CC Preset</span>
+                    <span className="text-[11px] font-medium text-slate-300">CC Preset</span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, HIGH_QUALITY_CC_PATCH)}
-                        className={`px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                        className={`px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-all ${
                           activeClip.colorGrade === 'ultra-4k' && (activeClip.sharpnessEdge ?? 0) >= 50
-                            ? 'bg-zinc-950 text-white border-zinc-950'
-                            : 'bg-zinc-100 text-zinc-900 border-zinc-300 hover:bg-zinc-200'
+                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/50'
                         }`}
                       >
                         4K HQ CC
@@ -4014,7 +4203,7 @@ export function StudioWorkspace({
                             ccSaturation: 0,
                           })
                         }
-                        className="text-[10px] font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                        className="text-[10px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
                       >
                         Reset CC
                       </button>
@@ -4028,10 +4217,10 @@ export function StudioWorkspace({
                         key={g.id}
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { colorGrade: g.id })}
-                        className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer border ${
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer border ${
                           (activeClip.colorGrade || 'none') === g.id
-                            ? 'bg-zinc-950 text-white border-zinc-950'
-                            : 'bg-zinc-50 text-zinc-900 border-zinc-300 hover:border-zinc-500'
+                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/50 hover:text-white'
                         }`}
                       >
                         {g.label}
@@ -4046,10 +4235,10 @@ export function StudioWorkspace({
                         key={g.id}
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { colorGrade: g.id })}
-                        className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                        className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                           (activeClip.colorGrade || 'none') === g.id
-                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                            ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                         }`}
                       >
                         {g.label}
@@ -4059,10 +4248,10 @@ export function StudioWorkspace({
                 </div>
 
                 {/* Sharpness, Sharpness Edge & Fine CC Sliders */}
-                <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2.5">
+                <div className="space-y-2 rounded-lg border border-slate-800 bg-[#121826] p-2.5">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-medium text-zinc-700">Sharpness</span>
+                      <span className="font-medium text-slate-300">Sharpness</span>
                       <CompactNumberInput
                         ariaLabel="Sharpness"
                         value={activeClip.sharpness ?? 0}
@@ -4084,12 +4273,12 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { sharpness: Number(e.target.value) })
                       }
                       aria-label="Sharpness"
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-medium text-zinc-700">Sharpness Edge</span>
+                      <span className="font-medium text-slate-300">Sharpness Edge</span>
                       <CompactNumberInput
                         ariaLabel="Sharpness Edge"
                         value={activeClip.sharpnessEdge ?? 0}
@@ -4111,13 +4300,13 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { sharpnessEdge: Number(e.target.value) })
                       }
                       aria-label="Sharpness Edge"
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[10px]">
-                        <span className="text-zinc-600">Bright</span>
+                        <span className="text-slate-400">Bright</span>
                         <CompactNumberInput
                           ariaLabel="CC Brightness"
                           value={activeClip.ccBrightness ?? 0}
@@ -4138,12 +4327,12 @@ export function StudioWorkspace({
                           onUpdateClip(activeClip.id, { ccBrightness: Number(e.target.value) })
                         }
                         aria-label="CC Brightness"
-                        className="w-full accent-zinc-950 cursor-pointer"
+                        className="w-full accent-indigo-500 cursor-pointer"
                       />
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[10px]">
-                        <span className="text-zinc-600">Contrast</span>
+                        <span className="text-slate-400">Contrast</span>
                         <CompactNumberInput
                           ariaLabel="CC Contrast"
                           value={activeClip.ccContrast ?? 0}
@@ -4164,12 +4353,12 @@ export function StudioWorkspace({
                           onUpdateClip(activeClip.id, { ccContrast: Number(e.target.value) })
                         }
                         aria-label="CC Contrast"
-                        className="w-full accent-zinc-950 cursor-pointer"
+                        className="w-full accent-indigo-500 cursor-pointer"
                       />
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[10px]">
-                        <span className="text-zinc-600">Color</span>
+                        <span className="text-slate-400">Color</span>
                         <CompactNumberInput
                           ariaLabel="CC Saturation"
                           value={activeClip.ccSaturation ?? 0}
@@ -4190,7 +4379,7 @@ export function StudioWorkspace({
                           onUpdateClip(activeClip.id, { ccSaturation: Number(e.target.value) })
                         }
                         aria-label="CC Saturation"
-                        className="w-full accent-zinc-950 cursor-pointer"
+                        className="w-full accent-indigo-500 cursor-pointer"
                       />
                     </div>
                   </div>
@@ -4203,10 +4392,10 @@ export function StudioWorkspace({
                     onClick={() =>
                       onUpdateClip(activeClip.id, { beatPulse: !activeClip.beatPulse })
                     }
-                    className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                    className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                       activeClip.beatPulse
-                        ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                        : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                        ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                     }`}
                   >
                     Beat Zoom
@@ -4216,10 +4405,10 @@ export function StudioWorkspace({
                     onClick={() =>
                       onUpdateClip(activeClip.id, { impactShake: !activeClip.impactShake })
                     }
-                    className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                    className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                       activeClip.impactShake
-                        ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                        : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                        ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                     }`}
                   >
                     Impact Shake
@@ -4229,10 +4418,10 @@ export function StudioWorkspace({
                     onClick={() =>
                       onUpdateClip(activeClip.id, { impactFlash: !activeClip.impactFlash })
                     }
-                    className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                    className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                       activeClip.impactFlash
-                        ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                        : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                        ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                     }`}
                   >
                     Rage Flash
@@ -4240,7 +4429,7 @@ export function StudioWorkspace({
                 </div>
 
                 {activeClip.impactFlash && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  <div className="animate-ui-list grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {(
                       [
                         { id: 'auto', label: 'Auto Gold/Red' },
@@ -4259,16 +4448,16 @@ export function StudioWorkspace({
                             ...(fm.id === 'white' ? { impactShake: false } : {}),
                           })
                         }
-                        className={`py-1.5 px-1.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer border whitespace-nowrap ${
+                        className={`py-1.5 px-1.5 rounded-lg text-[10px] font-semibold transition-all cursor-pointer border whitespace-nowrap ${
                           (activeClip.impactFlashMode || 'auto') === fm.id
                             ? fm.id === 'green'
-                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              ? 'bg-emerald-600 text-white border-emerald-500'
                               : fm.id === 'red'
-                              ? 'bg-red-600 text-white border-red-600'
+                              ? 'bg-red-600 text-white border-red-500'
                               : fm.id === 'police'
-                              ? 'bg-blue-700 text-white border-blue-700'
-                              : 'bg-zinc-950 text-white border-zinc-950'
-                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-blue-700 text-white border-blue-600'
+                              : 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                         }`}
                       >
                         {fm.label}
@@ -4280,14 +4469,14 @@ export function StudioWorkspace({
                 {/* Game / Streamer Tag */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label htmlFor="streamer-tag-input" className="text-xs font-medium text-zinc-700">
+                    <label htmlFor="streamer-tag-input" className="text-xs font-medium text-slate-300">
                       Game / Stream Tag
                     </label>
                     {activeClip.pinnedTag && (
                       <button
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { pinnedTag: '' })}
-                        className="text-[11px] text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                        className="text-[11px] text-slate-400 hover:text-slate-100 cursor-pointer"
                       >
                         Clear
                       </button>
@@ -4300,7 +4489,7 @@ export function StudioWorkspace({
                     value={activeClip.pinnedTag || ''}
                     onChange={(e) => onUpdateClip(activeClip.id, { pinnedTag: e.target.value })}
                     placeholder="e.g. GTA 6, VALORANT, LIVE CLIP"
-                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
+                    className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                   />
                   <div className="flex flex-wrap gap-1.5">
                     {['GTA 6', 'VALORANT', 'CLUTCH', 'LIVE CLIP'].map((tag) => (
@@ -4308,7 +4497,7 @@ export function StudioWorkspace({
                         key={tag}
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { pinnedTag: tag })}
-                        className="px-2 py-0.5 rounded bg-white border border-zinc-200 hover:bg-zinc-950 hover:text-white hover:border-zinc-950 text-[10px] font-medium text-zinc-700 cursor-pointer transition-colors"
+                        className="ui-card-hover px-2 py-0.5 rounded bg-[#182032] border border-slate-700/80 hover:bg-indigo-600 hover:text-white hover:border-indigo-500 text-[10px] font-medium text-slate-300 cursor-pointer transition-all"
                       >
                         {tag}
                       </button>
@@ -4318,7 +4507,7 @@ export function StudioWorkspace({
 
                 {/* Ending Stamp */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-zinc-700">
+                  <label className="block text-xs font-medium text-slate-300">
                     Ending Freeze Stamp
                   </label>
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
@@ -4335,10 +4524,10 @@ export function StudioWorkspace({
                         key={ef.id}
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { endingEffect: ef.id })}
-                        className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                        className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                           (activeClip.endingEffect || 'none') === ef.id
-                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                            ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                         }`}
                       >
                         {ef.label}
@@ -4350,17 +4539,17 @@ export function StudioWorkspace({
                     <div className="space-y-2 pt-0.5">
                       {activeClip.endingEffect !== 'skull' && (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-zinc-500 shrink-0">Emoji</span>
+                          <span className="text-[11px] text-slate-400 shrink-0">Emoji</span>
                           <div className="flex items-center gap-1">
                             {['', '😂', '💀', '🔥', '🤯'].map((em) => (
                               <button
                                 key={em || 'none'}
                                 type="button"
                                 onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
-                                className={`px-2 py-1 rounded text-xs cursor-pointer border ${
+                                className={`px-2 py-1 rounded text-xs cursor-pointer border transition-all ${
                                   (activeClip.endingEmoji || '') === em
-                                    ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
-                                    : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
+                                    ? 'bg-indigo-600 border-indigo-500 text-white font-semibold shadow-xs shadow-indigo-950/60'
+                                    : 'bg-[#182032] border-slate-700/80 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                                 }`}
                               >
                                 {em || 'None'}
@@ -4378,7 +4567,7 @@ export function StudioWorkspace({
           )}
 
           {inspectorTab === 'sfx' && (
-            <div className="space-y-5">
+            <div className="animate-ui-enter space-y-5">
               {/* Phonk Background Music Sync (joyful - chess · 0:46 -> 1:53) */}
               {(() => {
                 const clipDur = Math.max(0.5, activeClip.endTime - activeClip.startTime);
@@ -4431,30 +4620,30 @@ export function StudioWorkspace({
                             backgroundMusicEndSec: activeClip.backgroundMusicEndSec ?? 113,
                           })
                         }
-                        className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer shrink-0 border ${
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer shrink-0 border transition-all ${
                           musicOn
-                            ? 'bg-zinc-950 text-white border-zinc-950'
-                            : 'bg-white border-zinc-300 text-zinc-600'
+                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] border-slate-700/80 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                         }`}
                       >
                         {musicOn ? 'Music: ON' : 'Music: OFF'}
                       </button>
                     }
                   >
-                    <p className="text-[11px] text-zinc-500 leading-snug">
+                    <p className="text-[11px] text-slate-400 leading-snug">
                       {activeClip.endingEffect === 'skull'
                         ? 'joyful — chess (super slowed) · detected 1:50–1:53 drop locked to skull'
                         : 'joyful — chess (super slowed) · ends right at 1:53 drop'}
                     </p>
 
                     {musicOn && plan && (
-                      <div className="space-y-2 pt-1 border-t border-zinc-200">
-                        <div className="flex items-center justify-between text-[11px] font-mono text-zinc-700 bg-white border border-zinc-200 rounded-md px-2.5 py-1.5">
+                      <div className="space-y-2 pt-1 border-t border-slate-800">
+                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-200 bg-[#0E1420] border border-slate-800 rounded-md px-2.5 py-1.5">
                           <span>
                             Track Slice: {formatMusicClock(plan.effectiveStartSec)} →{' '}
                             {formatMusicClock(plan.effectiveEndSec)}
                           </span>
-                          <span className="text-zinc-500">
+                          <span className="text-slate-400">
                             {activeClip.endingEffect === 'skull'
                               ? `Drop: ${formatMusicClock(plan.hitTrackSec)}–1:53`
                               : 'Drop: 1:48–1:53'}
@@ -4462,8 +4651,8 @@ export function StudioWorkspace({
                         </div>
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-medium text-zinc-700">Music Volume</span>
-                            <span className="font-mono text-zinc-900 tabular-nums">
+                            <span className="font-medium text-slate-300">Music Volume</span>
+                            <span className="font-mono text-slate-100 tabular-nums">
                               {Math.round((activeClip.backgroundMusicVolume ?? 0.42) * 100)}%
                             </span>
                           </div>
@@ -4479,7 +4668,7 @@ export function StudioWorkspace({
                                 backgroundMusicVolume: Number(e.target.value),
                               })
                             }
-                            className="w-full accent-zinc-950 cursor-pointer"
+                            className="w-full accent-indigo-500 cursor-pointer"
                           />
                         </div>
                       </div>
@@ -4494,17 +4683,17 @@ export function StudioWorkspace({
                 data-tool-anchor="tool-normal-sfx"
                 className={`space-y-3 rounded-xl transition-all duration-150 ${
                   highlightedToolAnchor === 'tool-normal-sfx'
-                    ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                    ? 'border border-indigo-500 ring-2 ring-indigo-500/30 p-2 -m-2 bg-[#121826]'
                     : ''
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
-                      <Volume2 className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                    <h3 className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                      <Volume2 className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                       <span>AI Voiceover SFX Analyzer</span>
                     </h3>
-                    <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+                    <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                       Listens to voiceover tone, punchlines &amp; pauses to place matching SFX.
                     </p>
                   </div>
@@ -4513,10 +4702,10 @@ export function StudioWorkspace({
                     onClick={() =>
                       onUpdateClip(activeClip.id, { sfxEnabled: !activeClip.sfxEnabled })
                     }
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer shrink-0 border ${
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer shrink-0 border transition-all ${
                       activeClip.sfxEnabled
-                        ? 'bg-zinc-950 text-white border-zinc-950'
-                        : 'bg-white border-zinc-300 text-zinc-600'
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] border-slate-700/80 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                     }`}
                   >
                     {activeClip.sfxEnabled ? 'SFX: ON' : 'SFX: OFF'}
@@ -4535,10 +4724,10 @@ export function StudioWorkspace({
                       key={mode.id}
                       type="button"
                       onClick={() => setSfxIntensity(mode.id)}
-                      className={`py-1.5 px-2 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border ${
+                      className={`py-1.5 px-2 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border transition-all ${
                         sfxIntensity === mode.id
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] border-slate-700/80 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {mode.label}
@@ -4547,10 +4736,10 @@ export function StudioWorkspace({
                 </div>
 
                 {/* Single Master SFX Volume Slider */}
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 space-y-1.5">
+                <div className="rounded-lg border border-slate-800 bg-[#121826] px-3 py-2.5 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-zinc-900 flex items-center gap-1.5">
-                      <Volume2 className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                    <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+                      <Volume2 className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                       <span>SFX Master Volume</span>
                     </span>
                     <div className="flex items-center gap-2">
@@ -4569,7 +4758,7 @@ export function StudioWorkspace({
                         <button
                           type="button"
                           onClick={() => onUpdateClip(activeClip.id, { sfxVolume: 1 })}
-                          className="text-[10px] text-zinc-500 hover:text-zinc-950 underline cursor-pointer"
+                          className="text-[10px] text-indigo-300 hover:text-indigo-200 underline cursor-pointer"
                         >
                           Reset
                         </button>
@@ -4586,7 +4775,7 @@ export function StudioWorkspace({
                     onChange={(e) =>
                       onUpdateClip(activeClip.id, { sfxVolume: Number(e.target.value) })
                     }
-                    className="w-full accent-zinc-950 cursor-pointer"
+                    className="w-full accent-indigo-500 cursor-pointer"
                   />
                 </div>
 
@@ -4594,7 +4783,7 @@ export function StudioWorkspace({
                   type="button"
                   disabled={isGeneratingSfx}
                   onClick={handleAutoSfxWithFeedback}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[40px] sm:min-h-0 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  className="ui-btn-primary w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
@@ -4608,15 +4797,15 @@ export function StudioWorkspace({
 
                 {/* Placed SFX Cues with Voiceover Trigger Reasons */}
                 {(activeClip.sfxCues?.length || 0) > 0 && (
-                  <div className="space-y-1.5 pt-3 border-t border-zinc-200">
+                  <div className="animate-ui-list space-y-1.5 pt-3 border-t border-slate-800">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-zinc-800">
+                      <span className="font-semibold text-slate-200">
                         Voiceover SFX Cues ({activeClip.sfxCues?.length || 0})
                       </span>
                       <button
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { sfxCues: [] })}
-                        className="text-zinc-500 hover:text-red-600 cursor-pointer"
+                        className="text-slate-400 hover:text-red-400 cursor-pointer"
                       >
                         Clear All
                       </button>
@@ -4625,7 +4814,7 @@ export function StudioWorkspace({
                       {(activeClip.sfxCues || []).map((cue) => (
                         <div
                           key={cue.id}
-                          className="rounded-lg border border-zinc-200 bg-white p-2 space-y-1.5"
+                          className="rounded-lg border border-slate-800 bg-[#121826] p-2 space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <select
@@ -4636,7 +4825,7 @@ export function StudioWorkspace({
                                 previewSfx(nextId);
                                 updateSfxCue(cue.id, { sfxId: nextId });
                               }}
-                              className="flex-1 min-w-0 rounded border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-[11px] font-semibold text-zinc-950 focus:outline-none focus:border-zinc-950"
+                              className="flex-1 min-w-0 rounded border border-slate-700/80 bg-[#0E1420] px-1.5 py-1 text-[11px] font-semibold text-slate-100 focus:outline-none focus:border-indigo-500"
                             >
                               {SFX_CATALOG.map((s) => (
                                 <option key={s.id} value={s.id}>
@@ -4647,7 +4836,7 @@ export function StudioWorkspace({
                             <button
                               type="button"
                               onClick={() => onSeekTo(cue.time)}
-                              className="px-1.5 py-1 rounded bg-zinc-100 hover:bg-zinc-200 text-[10px] font-mono text-zinc-900 tabular-nums cursor-pointer shrink-0"
+                              className="px-1.5 py-1 rounded bg-[#182032] border border-slate-700/80 hover:border-indigo-400/50 text-[10px] font-mono text-slate-200 tabular-nums cursor-pointer shrink-0"
                             >
                               {formatTimecode(cue.time, true)}
                             </button>
@@ -4655,7 +4844,7 @@ export function StudioWorkspace({
                               type="button"
                               aria-label="Remove SFX cue"
                               onClick={() => removeSfxCue(cue.id)}
-                              className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer shrink-0"
+                              className="p-1 text-slate-400 hover:text-red-400 cursor-pointer shrink-0"
                             >
                               <Trash2 className="w-3 h-3" aria-hidden="true" />
                             </button>
@@ -4663,7 +4852,7 @@ export function StudioWorkspace({
 
                           {cue.reason && (
                             <p
-                              className="text-[10px] text-zinc-600 truncate"
+                              className="text-[10px] text-slate-400 truncate"
                               title={cue.reason}
                             >
                               Trigger: {cue.reason}
@@ -4671,7 +4860,7 @@ export function StudioWorkspace({
                           )}
 
                           <div className="flex items-center justify-between gap-2 text-[10px]">
-                            <span className="text-zinc-500">Nudge timing</span>
+                            <span className="text-slate-400">Nudge timing</span>
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
@@ -4682,7 +4871,7 @@ export function StudioWorkspace({
                                     ),
                                   })
                                 }
-                                className="px-1.5 py-0.5 rounded bg-white border border-zinc-200 hover:bg-zinc-100 font-mono text-zinc-700 cursor-pointer"
+                                className="ui-btn-secondary border px-1.5 py-0.5 rounded font-mono cursor-pointer"
                               >
                                 -0.15s
                               </button>
@@ -4695,7 +4884,7 @@ export function StudioWorkspace({
                                     ),
                                   })
                                 }
-                                className="px-1.5 py-0.5 rounded bg-white border border-zinc-200 hover:bg-zinc-100 font-mono text-zinc-700 cursor-pointer"
+                                className="ui-btn-secondary border px-1.5 py-0.5 rounded font-mono cursor-pointer"
                               >
                                 +0.15s
                               </button>
@@ -4703,7 +4892,7 @@ export function StudioWorkspace({
                           </div>
 
                           <div className="flex items-center justify-between gap-2 text-[10px]">
-                            <span className="text-zinc-500">Screen flash</span>
+                            <span className="text-slate-400">Screen flash</span>
                             <div className="grid grid-cols-5 gap-1">
                               {(
                                 [
@@ -4720,16 +4909,16 @@ export function StudioWorkspace({
                                     key={fc.id}
                                     type="button"
                                     onClick={() => updateSfxCue(cue.id, { flashColor: fc.id })}
-                                    className={`px-1.5 py-0.5 rounded font-semibold border cursor-pointer transition-colors ${
+                                    className={`px-1.5 py-0.5 rounded font-semibold border cursor-pointer transition-all ${
                                       activeFc === fc.id
                                         ? fc.id === 'green'
-                                          ? 'bg-emerald-600 text-white border-emerald-600'
+                                          ? 'bg-emerald-600 text-white border-emerald-500'
                                           : fc.id === 'red'
-                                          ? 'bg-red-600 text-white border-red-600'
+                                          ? 'bg-red-600 text-white border-red-500'
                                           : fc.id === 'police'
-                                          ? 'bg-blue-700 text-white border-blue-700'
-                                          : 'bg-zinc-950 text-white border-zinc-950'
-                                        : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                                          ? 'bg-blue-700 text-white border-blue-600'
+                                          : 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                                        : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                                     }`}
                                   >
                                     {fc.label}
@@ -4745,61 +4934,61 @@ export function StudioWorkspace({
                 )}
 
                 {/* Quick Flash + Sound Combos (Add at Playhead) */}
-                <div className="space-y-1.5 pt-3 border-t border-zinc-200">
-                  <div className="flex items-center justify-between text-[11px] text-zinc-600">
-                    <span className="font-semibold text-zinc-800">Flash + Sound Combos</span>
-                    <span className="text-[10px] text-zinc-500">Drops at playhead</span>
+                <div className="space-y-1.5 pt-3 border-t border-slate-800">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span className="font-semibold text-slate-200">Flash + Sound Combos</span>
+                    <span className="text-[10px] text-slate-400">Drops at playhead</span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => addSfxAtPlayhead('ding', 'green')}
-                      className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 text-[11px] font-semibold transition-colors cursor-pointer"
+                      className="ui-card-hover flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold transition-all cursor-pointer"
                     >
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                       <span className="truncate">Green + Ding</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => addSfxAtPlayhead('boom', 'red')}
-                      className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-950 text-[11px] font-semibold transition-colors cursor-pointer"
+                      className="ui-card-hover flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-[11px] font-semibold transition-all cursor-pointer"
                     >
-                      <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                      <span className="w-2 h-2 rounded-full bg-red-400 shrink-0" />
                       <span className="truncate">Red + Boom</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => addSfxAtPlayhead('bone-crack', 'red')}
-                      className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-950 text-[11px] font-semibold transition-colors cursor-pointer"
+                      className="ui-card-hover flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-[11px] font-semibold transition-all cursor-pointer"
                     >
-                      <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                      <span className="w-2 h-2 rounded-full bg-red-400 shrink-0" />
                       <span className="truncate">Red + Crack</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => addSfxAtPlayhead('core', 'red')}
-                      className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-950 text-[11px] font-semibold transition-colors cursor-pointer"
+                      className="ui-card-hover flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-[11px] font-semibold transition-all cursor-pointer"
                     >
-                      <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                      <span className="w-2 h-2 rounded-full bg-red-400 shrink-0" />
                       <span className="truncate">Red + Core</span>
                     </button>
                   </div>
                 </div>
 
                 {/* Quick Drop & Audition Soundboard */}
-                <div className="space-y-2 pt-3 border-t border-zinc-200">
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <div className="space-y-2 pt-3 border-t border-slate-800">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
                     <span>Soundboard (add at playhead)</span>
                     <span className="font-mono tabular-nums">{SFX_CATALOG.length} sounds</span>
                   </div>
                   <div className="relative">
-                    <Search className="w-3 h-3 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                    <Search className="w-3 h-3 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                     <input
                       type="text"
                       value={sfxSearch}
                       onChange={(e) => setSfxSearch(e.target.value)}
                       placeholder="Filter sounds (e.g. undertaker, choir, explosion)..."
-                      className="w-full rounded-lg border border-zinc-200 bg-white pl-7 pr-2.5 py-1 text-[11px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950"
+                      className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] pl-7 pr-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
@@ -4814,13 +5003,13 @@ export function StudioWorkspace({
                     }).map((sfx) => (
                       <div
                         key={sfx.id}
-                        className="flex items-center rounded-lg border border-zinc-200 bg-white overflow-hidden"
+                        className="flex items-center rounded-lg border border-slate-800 bg-[#182032] overflow-hidden hover:border-indigo-400/50 transition-colors"
                       >
                         <button
                           type="button"
                           aria-label={`Preview ${sfx.label}`}
                           onClick={() => previewSfx(sfx.id)}
-                          className="p-1.5 text-zinc-900 hover:bg-zinc-100 border-r border-zinc-200 cursor-pointer shrink-0"
+                          className="p-1.5 text-indigo-300 hover:bg-indigo-600 hover:text-white border-r border-slate-800 cursor-pointer shrink-0 transition-colors"
                         >
                           <Play className="w-3 h-3" aria-hidden="true" />
                         </button>
@@ -4828,7 +5017,7 @@ export function StudioWorkspace({
                           type="button"
                           onClick={() => addSfxAtPlayhead(sfx.id)}
                           title={`${sfx.label} — ${sfx.vibe}`}
-                          className="flex-1 text-left px-2 py-1.5 text-[11px] font-medium text-zinc-800 hover:bg-zinc-100 truncate cursor-pointer"
+                          className="flex-1 text-left px-2 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-[#1E293B] truncate cursor-pointer transition-colors"
                         >
                           + {sfx.label}
                         </button>
@@ -4839,22 +5028,22 @@ export function StudioWorkspace({
               </div>
 
               {/* AI Auto Subtitles */}
-              <div className="pt-4 border-t border-zinc-200 space-y-2.5">
+              <div className="pt-4 border-t border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-950 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                     <span>AI Auto Subtitles</span>
-                    <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                    <span className="text-[10px] font-mono text-slate-400 tabular-nums">
                       ({activeClip.captions.length})
                     </span>
                   </span>
                   <button
                     type="button"
                     onClick={toggleCaptionsEnabled}
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border transition-all ${
                       activeClip.captionStyle !== 'none'
-                        ? 'bg-zinc-950 text-white border-zinc-950'
-                        : 'bg-white border-zinc-300 text-zinc-600'
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] border-slate-700/80 text-slate-300 hover:border-indigo-400/50'
                     }`}
                   >
                     {activeClip.captionStyle !== 'none' ? 'Captions: ON' : 'Captions: OFF'}
@@ -4878,10 +5067,10 @@ export function StudioWorkspace({
                         setSubtitleLang(lang.id);
                         onUpdateClip(activeClip.id, { subtitleLanguage: lang.id });
                       }}
-                      className={`px-2 py-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border ${
+                      className={`px-2 py-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border transition-all ${
                         activeSubtitleLang === lang.id
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] border-slate-700/80 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {lang.label}
@@ -4893,9 +5082,9 @@ export function StudioWorkspace({
                   type="button"
                   disabled={isSyncingCaptions}
                   onClick={() => handleSyncCaptions()}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] sm:min-h-0 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-950 hover:text-white hover:border-zinc-950 text-zinc-900 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                   <span>
                     {isSyncingCaptions
                       ? 'Generating AI Subtitles...'
@@ -4909,11 +5098,11 @@ export function StudioWorkspace({
           )}
 
           {inspectorTab === 'ai' && (
-            <div className="space-y-5">
+            <div className="animate-ui-enter space-y-5">
               {aiMode === 'offline' && (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-[11px] text-zinc-700 space-y-1.5">
+                <div className="rounded-lg border border-slate-800 bg-[#121826] px-3 py-2.5 text-[11px] text-slate-300 space-y-1.5">
                   <p className="leading-snug">
-                    <span className="font-semibold text-zinc-950">Offline Mode Active:</span>{' '}
+                    <span className="font-semibold text-slate-100">Offline Mode Active:</span>{' '}
                     Auto-Edit styles, Smart Trim, Hook Rewriter, Captions, On-Screen Text, and
                     Auto SFX run locally without AI APIs. Custom prompt editing requires Normal or
                     Pro mode.
@@ -4922,7 +5111,7 @@ export function StudioWorkspace({
                     <button
                       type="button"
                       onClick={() => onAiModeChange('normal')}
-                      className="px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-[10px] font-semibold text-zinc-900 cursor-pointer"
+                      className="ui-btn-secondary border px-2 py-1 rounded text-[10px] font-semibold cursor-pointer"
                     >
                       Switch to Normal Mode
                     </button>
@@ -4934,19 +5123,19 @@ export function StudioWorkspace({
                 <div
                   id="tool-ai-auto-edit"
                   data-tool-anchor="tool-ai-auto-edit"
-                  className={`rounded-xl border bg-zinc-50/70 p-3 space-y-3 transition-all duration-150 ${
+                  className={`rounded-xl border bg-[#121826] p-3 space-y-3 transition-all duration-150 ${
                     highlightedToolAnchor === 'tool-ai-auto-edit'
-                      ? 'border-zinc-950 ring-2 ring-zinc-950/20'
-                      : 'border-zinc-200'
+                      ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+                      : 'border-slate-800'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
-                      <h3 className="text-xs font-semibold text-zinc-950">AI Auto Edit Studio</h3>
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
+                      <h3 className="text-xs font-semibold text-slate-100">AI Auto Edit Studio</h3>
                     </div>
                     {activeClip.aiEditDecisions && activeClip.aiEditDecisions.length > 0 && (
-                      <span className="text-[10px] font-mono text-zinc-600 tabular-nums">
+                      <span className="text-[10px] font-mono text-slate-400 tabular-nums">
                         {activeClip.aiEditDecisions.filter((d) => d.enabled !== false).length} decisions
                       </span>
                     )}
@@ -4987,10 +5176,10 @@ export function StudioWorkspace({
                               onUpdateClip(activeClip.id, nextPatch);
                             }
                           }}
-                          className={`w-full text-left rounded-lg border p-2.5 transition-colors cursor-pointer ${
+                          className={`ui-card-hover w-full text-left rounded-lg border p-2.5 transition-all cursor-pointer ${
                             active
-                              ? 'bg-zinc-950 border-zinc-950 text-white'
-                              : 'bg-white border-zinc-200 text-zinc-900 hover:border-zinc-400'
+                              ? 'bg-indigo-600 border-indigo-500 text-white shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] border-slate-700/80 text-slate-100 hover:border-indigo-400/50'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -4998,7 +5187,7 @@ export function StudioWorkspace({
                             {activeClip.aiEditStyle === styleMeta.id && (
                               <span
                                 className={`text-[10px] font-mono ${
-                                  active ? 'text-zinc-300' : 'text-zinc-500'
+                                  active ? 'text-indigo-200' : 'text-emerald-400'
                                 }`}
                               >
                                 Applied
@@ -5007,7 +5196,7 @@ export function StudioWorkspace({
                           </div>
                           <p
                             className={`text-[11px] mt-1 leading-snug ${
-                              active ? 'text-zinc-300' : 'text-zinc-500'
+                              active ? 'text-indigo-100' : 'text-slate-400'
                             }`}
                           >
                             {styleMeta.summary}
@@ -5020,9 +5209,9 @@ export function StudioWorkspace({
                   {(selectedAutoEditStyle === 'phonk-skull' ||
                     activeClip.aiEditStyle === 'phonk-skull' ||
                     activeClip.endingEffect === 'skull') && (
-                    <div className="space-y-2">
-                      <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-2">
-                        <span className="block text-[10px] font-medium text-zinc-500">
+                    <div className="animate-ui-list space-y-2">
+                      <div className="rounded-lg border border-slate-800 bg-[#0E1420] p-2.5 space-y-2">
+                        <span className="block text-[10px] font-medium text-slate-400">
                           Skull Edit Framing
                         </span>
                         <div className="grid grid-cols-3 gap-1">
@@ -5054,10 +5243,10 @@ export function StudioWorkspace({
                                   }
                                   onUpdateClip(activeClip.id, patch);
                                 }}
-                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-colors ${
+                                className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                                   curFr === fr.id
-                                    ? 'bg-zinc-950 text-white border-zinc-950'
-                                    : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                                    : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                                 }`}
                               >
                                 {fr.label}
@@ -5097,11 +5286,11 @@ export function StudioWorkspace({
                         hitClipSec
                       );
                       return (
-                        <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-2">
+                        <div className="rounded-lg border border-slate-800 bg-[#0E1420] p-2.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <Music className="w-3.5 h-3.5 text-zinc-900 shrink-0" aria-hidden="true" />
-                              <span className="text-[11px] font-semibold text-zinc-950 truncate">
+                              <Music className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
+                              <span className="text-[11px] font-semibold text-slate-100 truncate">
                                 Chess Phonk (0:46–1:53 Hit)
                               </span>
                             </div>
@@ -5116,10 +5305,10 @@ export function StudioWorkspace({
                                   backgroundMusicEndSec: 113,
                                 })
                               }
-                              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer shrink-0 ${
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer shrink-0 transition-all ${
                                 musicOn
-                                  ? 'bg-zinc-950 text-white border-zinc-950'
-                                  : 'bg-white text-zinc-600 border-zinc-300'
+                                  ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                                  : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50'
                               }`}
                             >
                               {musicOn ? 'Music ON' : 'Music OFF'}
@@ -5127,13 +5316,13 @@ export function StudioWorkspace({
                           </div>
                           {musicOn && plan && (
                             <>
-                              <p className="text-[10px] font-mono text-zinc-600">
+                              <p className="text-[10px] font-mono text-slate-400">
                                 Plays {formatMusicClock(plan.effectiveStartSec)} →{' '}
                                 {formatMusicClock(plan.effectiveEndSec)} (calm buildup, 1:50–1:53
                                 drop locked to skull)
                               </p>
                               <div className="flex items-center gap-2">
-                                <span className="text-[10px] text-zinc-500 shrink-0">Vol</span>
+                                <span className="text-[10px] text-slate-400 shrink-0">Vol</span>
                                 <input
                                   type="range"
                                   aria-label="Phonk music volume"
@@ -5146,9 +5335,9 @@ export function StudioWorkspace({
                                       backgroundMusicVolume: Number(e.target.value),
                                     })
                                   }
-                                  className="w-full accent-zinc-950 cursor-pointer"
+                                  className="w-full accent-indigo-500 cursor-pointer"
                                 />
-                                <span className="text-[10px] font-mono text-zinc-800 tabular-nums shrink-0">
+                                <span className="text-[10px] font-mono text-slate-200 tabular-nums shrink-0">
                                   {Math.round((activeClip.backgroundMusicVolume ?? 0.42) * 100)}%
                                 </span>
                               </div>
@@ -5162,7 +5351,7 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isRunningAutoEdit}
                     onClick={() => handleRunAutoEdit()}
-                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[40px] sm:min-h-0 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="ui-btn-primary w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
@@ -5173,17 +5362,17 @@ export function StudioWorkspace({
                   </button>
 
                   {autoEditStatusNote && (
-                    <p className="text-[11px] text-zinc-800 bg-white border border-zinc-200 rounded-lg px-2.5 py-2 leading-snug">
+                    <p className="animate-ui-list text-[11px] text-slate-200 bg-[#0E1420] border border-slate-800 rounded-lg px-2.5 py-2 leading-snug">
                       {autoEditStatusNote}
                     </p>
                   )}
 
                   {activeClip.aiVideoUnderstanding && (
-                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-1.5 text-[11px]">
-                      <p className="font-medium text-zinc-900 leading-snug">
+                    <div className="animate-ui-list rounded-lg border border-slate-800 bg-[#0E1420] p-2.5 space-y-1.5 text-[11px]">
+                      <p className="font-medium text-slate-100 leading-snug">
                         {activeClip.aiVideoUnderstanding.summary}
                       </p>
-                      <div className="grid grid-cols-2 gap-1 font-mono text-[10px] text-zinc-600 tabular-nums pt-0.5">
+                      <div className="grid grid-cols-2 gap-1 font-mono text-[10px] text-slate-400 tabular-nums pt-0.5">
                         <span>
                           Facecam: {activeClip.aiVideoUnderstanding.hasFacecam ? 'Yes' : 'No'}
                         </span>
@@ -5200,21 +5389,57 @@ export function StudioWorkspace({
                 </div>
               )}
 
+              {/* Quick 2-Second Hook Detector Shortcut */}
+              <div className="rounded-xl border border-slate-800 bg-[#121826] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Zap
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        activeHookTone.isPriority ? 'text-emerald-400' : 'text-indigo-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs font-semibold text-slate-100 truncate">
+                      2-Second Hook Detector
+                    </span>
+                  </div>
+                  <span className={`text-xs font-mono font-bold tabular-nums ${activeHookTone.textClass}`}>
+                    {activeHookScore}/100
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <span className="truncate">
+                    {activeClip.hookType || activeClip.category} ·{' '}
+                    <span className="font-mono tabular-nums">
+                      {formatTimecode(activeHookWindow.hookTimestampStart, true)}–
+                      {formatTimecode(activeHookWindow.hookTimestampEnd, true)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setInspectorTab('score')}
+                    className="text-indigo-300 hover:text-indigo-200 font-semibold shrink-0 cursor-pointer"
+                  >
+                    Open Report
+                  </button>
+                </div>
+              </div>
+
               {videoMode === 'streamer' && (
-                <div className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2">
+                <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#121826] px-3 py-2">
                   <div>
-                    <p className="text-[11px] text-zinc-500">Virality Potential</p>
+                    <p className="text-[11px] text-slate-400">Virality Potential</p>
                     <p className={`text-xs font-semibold ${scoreTone.textClass}`}>{scoreTone.label}</p>
                   </div>
-                  <span className="text-xl font-mono font-bold text-zinc-950 tabular-nums">
+                  <span className="text-xl font-mono font-bold text-slate-100 tabular-nums">
                     {activeClip.viralityScore}
-                    <span className="text-xs text-zinc-400 font-normal">/100</span>
+                    <span className="text-xs text-slate-400 font-normal">/100</span>
                   </span>
                 </div>
               )}
               {/* Quick 1-Click AI Actions */}
               <div className="space-y-2.5">
-                <label className="block text-xs font-medium text-zinc-700">
+                <label className="block text-xs font-medium text-slate-300">
                   One-Click AI Enhancers
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
@@ -5222,9 +5447,9 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isAiTrimming}
                     onClick={handleAiSmartTrim}
-                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    <Scissors className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                    <Scissors className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                     <span>{isAiTrimming ? 'Trimming Silence...' : 'AI Smart Trim Dead Air'}</span>
                   </button>
 
@@ -5232,7 +5457,7 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isAiEditing}
                     onClick={() => handleAiEditAction('polish')}
-                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    className="ui-btn-primary w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
@@ -5243,9 +5468,9 @@ export function StudioWorkspace({
                   <button
                     type="button"
                     onClick={applyViralReactionPreset}
-                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg border border-zinc-300 bg-zinc-100 hover:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-colors cursor-pointer"
+                    className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer"
                   >
-                    <Columns2 className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                    <Columns2 className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                     <span>Viral Reaction Split (HDR + Pop + Busted)</span>
                   </button>
 
@@ -5253,9 +5478,9 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isSyncingCaptions}
                     onClick={() => handleSyncCaptions()}
-                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                     <span>
                       {isSyncingCaptions ? 'Aligning Subtitles...' : 'Generate / Re-Sync AI Auto Subtitles'}
                     </span>
@@ -5263,20 +5488,20 @@ export function StudioWorkspace({
                 </div>
 
                 {aiTrimNote && (
-                  <p className="text-[11px] text-zinc-800 bg-zinc-100 border border-zinc-200 rounded-lg px-2.5 py-2">
+                  <p className="animate-ui-list text-[11px] text-slate-200 bg-[#121826] border border-slate-800 rounded-lg px-2.5 py-2">
                     {aiTrimNote}
                   </p>
                 )}
                 {aiEditNote && (
-                  <p className="text-[11px] text-zinc-900 bg-zinc-100 border border-zinc-300 rounded-lg px-2.5 py-2">
+                  <p className="animate-ui-list text-[11px] text-slate-100 bg-[#121826] border border-indigo-500/40 rounded-lg px-2.5 py-2">
                     {aiEditNote}
                   </p>
                 )}
               </div>
 
               {/* Custom AI Clip Editor */}
-              <div className="space-y-2.5 pt-4 border-t border-zinc-200">
-                <label htmlFor="ai-edit-prompt" className="block text-xs font-medium text-zinc-700">
+              <div className="space-y-2.5 pt-4 border-t border-slate-800">
+                <label htmlFor="ai-edit-prompt" className="block text-xs font-medium text-slate-300">
                   Ask AI to Edit This Clip
                 </label>
                 <textarea
@@ -5285,7 +5510,7 @@ export function StudioWorkspace({
                   value={aiEditPrompt}
                   onChange={(e) => setAiEditPrompt(e.target.value)}
                   placeholder="e.g. Switch to single-word amber captions, center frame, and add a bold question hook"
-                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white resize-none"
+                  className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 resize-none"
                 />
                 <div className="flex flex-wrap gap-1.5">
                   {[
@@ -5299,7 +5524,7 @@ export function StudioWorkspace({
                       type="button"
                       disabled={isAiEditing}
                       onClick={() => handleAiEditAction('custom', preset)}
-                      className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-[11px] text-zinc-700 cursor-pointer transition-colors"
+                      className="ui-card-hover px-2.5 py-1 rounded-md border border-slate-700/80 bg-[#182032] hover:border-indigo-400/50 hover:text-white text-[11px] text-slate-300 cursor-pointer transition-all"
                     >
                       {preset}
                     </button>
@@ -5309,7 +5534,7 @@ export function StudioWorkspace({
                   type="button"
                   disabled={isAiEditing || !aiEditPrompt.trim()}
                   onClick={() => handleAiEditAction('custom')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  className="ui-btn-primary w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{isAiEditing ? 'Applying AI Edits...' : 'Apply Custom AI Edit'}</span>
@@ -5317,8 +5542,8 @@ export function StudioWorkspace({
               </div>
 
               {/* AI Hook & Title Rewriter */}
-              <div className="space-y-2.5 pt-4 border-t border-zinc-200">
-                <label className="block text-xs font-medium text-zinc-700">
+              <div className="space-y-2.5 pt-4 border-t border-slate-800">
+                <label className="block text-xs font-medium text-slate-300">
                   AI Viral Title &amp; Hook Rewriter
                 </label>
                 <div className="grid grid-cols-4 gap-1">
@@ -5334,10 +5559,10 @@ export function StudioWorkspace({
                       key={t.id}
                       type="button"
                       onClick={() => setAiRewriteTone(t.id)}
-                      className={`py-1.5 px-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border ${
+                      className={`py-1.5 px-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border transition-all ${
                         aiRewriteTone === t.id
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-600 border-zinc-200 hover:text-zinc-950'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {t.label}
@@ -5348,94 +5573,108 @@ export function StudioWorkspace({
                   type="button"
                   disabled={isAiRewriting}
                   onClick={handleAiRewrite}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-zinc-900" aria-hidden="true" />
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                   <span>
                     {isAiRewriting ? 'Generating Rewrites...' : 'Generate 3 Hook Variations'}
                   </span>
                 </button>
 
                 {aiRewriteOptions.length > 0 && (
-                  <div className="space-y-2">
-                    {aiRewriteOptions.map((opt, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-600">
-                          <span>{opt.angle}</span>
-                          <span>Option {idx + 1}</span>
+                  <div className="animate-ui-list space-y-2">
+                    {aiRewriteOptions.map((opt, idx) => {
+                      const effectiveOnScreen = pickFullOnScreenText(
+                        opt.onScreenBanner,
+                        opt.title,
+                        opt.hook
+                      );
+                      return (
+                        <div
+                          key={idx}
+                          className="rounded-lg border border-slate-800 bg-[#121826] p-2.5 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+                            <span>{opt.angle}</span>
+                            <span>Option {idx + 1}</span>
+                          </div>
+                          <p className="text-xs font-semibold text-slate-100 leading-snug">
+                            {opt.title}
+                          </p>
+                          <p className="text-[11px] text-slate-200 leading-snug bg-[#0E1420] border border-slate-800 rounded px-2 py-1">
+                            <span className="font-semibold text-indigo-300 uppercase text-[9px] mr-1">
+                              On-Screen:
+                            </span>
+                            {effectiveOnScreen}
+                          </p>
+                          <p className="text-[11px] text-slate-400 leading-snug">{opt.hook}</p>
+                          <div className="flex items-center gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateClip(activeClip.id, { title: opt.title, hook: opt.hook })
+                              }
+                              className="ui-btn-secondary border flex-1 py-1.5 px-2 rounded text-[11px] font-medium cursor-pointer"
+                            >
+                              Use Title
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateClip(activeClip.id, {
+                                  title: opt.title,
+                                  hook: opt.hook,
+                                  onScreenTextEnabled: true,
+                                  ...(typeof activeClip.onScreenTextSize === 'number'
+                                    ? {}
+                                    : { onScreenTextSize: 1.15 }),
+                                  onScreenTexts: [
+                                    {
+                                      id: `ost_rw_${Date.now().toString(36)}`,
+                                      text: effectiveOnScreen,
+                                      start: activeClip.startTime,
+                                      end: Number(activeClip.endTime.toFixed(2)),
+                                    },
+                                  ],
+                                })
+                              }
+                              className="ui-btn-primary flex-1 py-1.5 px-2 rounded text-[11px] font-semibold cursor-pointer"
+                            >
+                              + Hook Banner
+                            </button>
+                          </div>
                         </div>
-                        <p className="text-xs font-semibold text-zinc-950 leading-snug">
-                          {opt.title}
-                        </p>
-                        <p className="text-[11px] text-zinc-600 leading-snug">{opt.hook}</p>
-                        <div className="flex items-center gap-1.5 pt-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateClip(activeClip.id, { title: opt.title, hook: opt.hook })
-                            }
-                            className="flex-1 py-1.5 px-2 rounded bg-white border border-zinc-200 hover:bg-zinc-100 text-[11px] font-medium text-zinc-800 cursor-pointer"
-                          >
-                            Use Title
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateClip(activeClip.id, {
-                                title: opt.title,
-                                hook: opt.hook,
-                                onScreenTextEnabled: true,
-                                onScreenTexts: [
-                                  {
-                                    id: `ost_rw_${Date.now().toString(36)}`,
-                                    text: opt.onScreenBanner,
-                                    start: activeClip.startTime,
-                                    end: Number(
-                                      Math.min(activeClip.endTime, activeClip.startTime + 4.5).toFixed(2)
-                                    ),
-                                  },
-                                ],
-                              })
-                            }
-                            className="flex-1 py-1.5 px-2 rounded bg-zinc-950 hover:bg-zinc-800 text-[11px] font-semibold text-white cursor-pointer"
-                          >
-                            + Hook Banner
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
             </div>
           )}
           {inspectorTab === 'framing' && (
-            <div className="space-y-3.5">
+            <div className="animate-ui-enter space-y-3.5">
               {/* Card: Aspect Ratio & Reframe Mode */}
               <div
                 id="tool-normal-framing"
                 data-tool-anchor="tool-normal-framing"
-                className={`rounded-xl border bg-white p-3 space-y-3 transition-all duration-150 ${
+                className={`rounded-xl border bg-[#121826] p-3 space-y-3 transition-all duration-150 ${
                   highlightedToolAnchor === 'tool-normal-framing'
-                    ? 'border-zinc-950 ring-2 ring-zinc-950/20'
-                    : 'border-zinc-200'
+                    ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+                    : 'border-slate-800'
                 }`}
               >
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-zinc-900">Aspect Ratio</label>
+                  <label className="block text-xs font-semibold text-slate-100">Aspect Ratio</label>
                   <div className="grid grid-cols-3 gap-1.5">
                     {aspectChoices.map((opt) => (
                       <button
                         key={opt.id}
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { aspectRatio: opt.id })}
-                        className={`py-1.5 rounded-lg text-xs font-mono font-medium transition-colors cursor-pointer border ${
+                        className={`py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer border ${
                           activeClip.aspectRatio === opt.id
-                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                            ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                         }`}
                       >
                         {opt.label}
@@ -5444,8 +5683,8 @@ export function StudioWorkspace({
                   </div>
                 </div>
 
-                <div className="space-y-1.5 pt-2 border-t border-zinc-100">
-                  <label className="block text-xs font-semibold text-zinc-900">Reframe Mode</label>
+                <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                  <label className="block text-xs font-semibold text-slate-100">Reframe Mode</label>
                   <div className="grid grid-cols-3 gap-1.5">
                     {cropChoices.map((opt) => (
                       <button
@@ -5473,10 +5712,10 @@ export function StudioWorkspace({
                             onUpdateClip(activeClip.id, { cropMode: opt.id });
                           }
                         }}
-                        className={`py-1.5 px-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                        className={`py-1.5 px-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
                           activeClip.cropMode === opt.id
-                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                            ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                         }`}
                       >
                         {opt.label}
@@ -5495,9 +5734,9 @@ export function StudioWorkspace({
                   Math.abs(activeClip.focusX - 0.5) > 0.01 ||
                   Math.abs(focusY - 0.5) > 0.01;
                 return (
-                  <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3">
+                  <div className="rounded-xl border border-slate-800 bg-[#121826] p-3 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-zinc-950">
+                      <span className="text-xs font-semibold text-slate-100">
                         Video Zoom &amp; Framing
                       </span>
                       {isModified && (
@@ -5510,7 +5749,7 @@ export function StudioWorkspace({
                               focusY: 0.5,
                             })
                           }
-                          className="text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 underline cursor-pointer whitespace-nowrap"
+                          className="text-[11px] font-semibold text-indigo-300 hover:text-indigo-200 underline cursor-pointer whitespace-nowrap"
                         >
                           Reset All
                         </button>
@@ -5518,12 +5757,12 @@ export function StudioWorkspace({
                     </div>
 
                     {/* Whole Video Visibility Presets */}
-                    <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 space-y-1.5">
+                    <div className="rounded-lg border border-slate-800 bg-[#0E1420] p-2 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium text-zinc-700">
+                        <span className="text-[11px] font-medium text-slate-300">
                           Whole Video Visible (Uncropped)
                         </span>
-                        <span className="text-[10px] text-zinc-500">Full width &amp; height</span>
+                        <span className="text-[10px] text-slate-400">Full width &amp; height</span>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
                         <button
@@ -5536,10 +5775,10 @@ export function StudioWorkspace({
                               focusY: 0.5,
                             })
                           }
-                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium border transition-all whitespace-nowrap cursor-pointer ${
                             activeClip.cropMode === 'fit' && Math.abs(vidZoom - 1) <= 0.02
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           Blur Backdrop
@@ -5554,10 +5793,10 @@ export function StudioWorkspace({
                               focusY: 0.5,
                             })
                           }
-                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium border transition-all whitespace-nowrap cursor-pointer ${
                             activeClip.cropMode === 'fill' && vidZoom <= 0.82
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           Black Frame (0.8x)
@@ -5568,7 +5807,7 @@ export function StudioWorkspace({
                     {/* Full Zoom Slider + Quick Multipliers */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-zinc-700">Zoom Level</span>
+                        <span className="font-medium text-slate-300">Zoom Level</span>
                         <div className="flex items-center gap-1.5">
                           <CompactNumberInput
                             ariaLabel="Zoom level"
@@ -5580,7 +5819,7 @@ export function StudioWorkspace({
                             suffix="x"
                             onChange={(v) => onUpdateClip(activeClip.id, { videoZoom: v })}
                           />
-                          <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                          <span className="font-mono text-[10px] text-slate-400 tabular-nums">
                             ({Math.round(vidZoom * 100)}%)
                           </span>
                         </div>
@@ -5595,7 +5834,7 @@ export function StudioWorkspace({
                         onChange={(e) =>
                           onUpdateClip(activeClip.id, { videoZoom: Number(e.target.value) })
                         }
-                        className="w-full accent-zinc-950 cursor-pointer"
+                        className="w-full accent-indigo-500 cursor-pointer"
                       />
                       <div className="grid grid-cols-5 gap-1 text-[10px] font-mono">
                         {[0.8, 1, 1.25, 1.5, 2].map((zOpt) => (
@@ -5603,10 +5842,10 @@ export function StudioWorkspace({
                             key={zOpt}
                             type="button"
                             onClick={() => onUpdateClip(activeClip.id, { videoZoom: zOpt })}
-                            className={`py-1 rounded border cursor-pointer transition-colors whitespace-nowrap ${
+                            className={`py-1 rounded border cursor-pointer transition-all whitespace-nowrap ${
                               Math.abs(vidZoom - zOpt) < 0.015
-                                ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                                : 'bg-zinc-50 border-zinc-200 hover:border-zinc-400 text-zinc-700'
+                                ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                                : 'bg-[#182032] border-slate-700/80 hover:border-indigo-400/50 text-slate-300 hover:text-slate-100'
                             }`}
                           >
                             {zOpt === 0.8 ? 'Full' : zOpt === 1 ? '1.0x' : `${zOpt}x`}
@@ -5616,9 +5855,9 @@ export function StudioWorkspace({
                     </div>
 
                     {/* Horizontal Focus X */}
-                    <div className="space-y-1.5 pt-2 border-t border-zinc-100">
+                    <div className="space-y-1.5 pt-2 border-t border-slate-800">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-zinc-700">Horizontal Focus (Pan X)</span>
+                        <span className="font-medium text-slate-300">Horizontal Focus (Pan X)</span>
                         <CompactNumberInput
                           ariaLabel="Horizontal focus percentage"
                           value={activeClip.focusX}
@@ -5641,7 +5880,7 @@ export function StudioWorkspace({
                         onChange={(e) =>
                           onUpdateClip(activeClip.id, { focusX: Number(e.target.value) })
                         }
-                        className="w-full accent-zinc-950 cursor-pointer"
+                        className="w-full accent-indigo-500 cursor-pointer"
                       />
                       <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                         {[
@@ -5653,10 +5892,10 @@ export function StudioWorkspace({
                             key={preset.label}
                             type="button"
                             onClick={() => onUpdateClip(activeClip.id, { focusX: preset.val })}
-                            className={`py-1 rounded border cursor-pointer transition-colors ${
+                            className={`py-1 rounded border cursor-pointer transition-all ${
                               Math.abs(activeClip.focusX - preset.val) < 0.02
-                                ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                                : 'bg-zinc-50 border-zinc-200 hover:border-zinc-400 text-zinc-700'
+                                ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                                : 'bg-[#182032] border-slate-700/80 hover:border-indigo-400/50 text-slate-300 hover:text-slate-100'
                             }`}
                           >
                             {preset.label}
@@ -5666,9 +5905,9 @@ export function StudioWorkspace({
                     </div>
 
                     {/* Vertical Focus Y */}
-                    <div className="space-y-1.5 pt-2 border-t border-zinc-100">
+                    <div className="space-y-1.5 pt-2 border-t border-slate-800">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-zinc-700">Vertical Focus (Pan Y)</span>
+                        <span className="font-medium text-slate-300">Vertical Focus (Pan Y)</span>
                         <CompactNumberInput
                           ariaLabel="Vertical focus percentage"
                           value={focusY}
@@ -5691,7 +5930,7 @@ export function StudioWorkspace({
                         onChange={(e) =>
                           onUpdateClip(activeClip.id, { focusY: Number(e.target.value) })
                         }
-                        className="w-full accent-zinc-950 cursor-pointer"
+                        className="w-full accent-indigo-500 cursor-pointer"
                       />
                       <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                         {[
@@ -5703,10 +5942,10 @@ export function StudioWorkspace({
                             key={preset.label}
                             type="button"
                             onClick={() => onUpdateClip(activeClip.id, { focusY: preset.val })}
-                            className={`py-1 rounded border cursor-pointer transition-colors ${
+                            className={`py-1 rounded border cursor-pointer transition-all ${
                               Math.abs(focusY - preset.val) < 0.02
-                                ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                                : 'bg-zinc-50 border-zinc-200 hover:border-zinc-400 text-zinc-700'
+                                ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                                : 'bg-[#182032] border-slate-700/80 hover:border-indigo-400/50 text-slate-300 hover:text-slate-100'
                             }`}
                           >
                             {preset.label}
@@ -5720,14 +5959,14 @@ export function StudioWorkspace({
 
               {/* Split-Screen Framing Controls */}
               {activeClip.cropMode === 'split' && (
-                <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3.5">
+                <div className="rounded-xl border border-slate-800 bg-[#121826] p-3 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-zinc-950">Split-Screen Framing</span>
+                    <span className="text-xs font-semibold text-slate-100">Split-Screen Framing</span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={handleTurnOffSplitScreen}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-100 border border-zinc-300 hover:bg-zinc-200 text-[11px] font-semibold text-zinc-900 cursor-pointer whitespace-nowrap"
+                        className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <span>Split Screen Off</span>
                       </button>
@@ -5739,7 +5978,7 @@ export function StudioWorkspace({
                             splitBottomCrop: topCrop,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] font-medium text-zinc-900 cursor-pointer whitespace-nowrap"
+                        className="ui-btn-secondary border inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer whitespace-nowrap"
                       >
                         <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                         <span>Swap Panes</span>
@@ -5750,7 +5989,7 @@ export function StudioWorkspace({
                   <button
                     type="button"
                     onClick={() => setCropModalTarget('top')}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="ui-btn-primary w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer"
                   >
                     <Crop className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Crop &amp; Select Facecam Area Visually</span>
@@ -5758,7 +5997,7 @@ export function StudioWorkspace({
 
                   {/* Split Source Toggle */}
                   <div className="space-y-1.5">
-                    <label className="block text-[11px] font-medium text-zinc-600">
+                    <label className="block text-[11px] font-medium text-slate-400">
                       Bottom Video Source
                     </label>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -5783,10 +6022,10 @@ export function StudioWorkspace({
                                     : activeClip.splitSecondaryProjectId,
                               })
                             }
-                            className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                            className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                               isSelected
-                                ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                                : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                                ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                                : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-slate-100'
                             }`}
                           >
                             {srcOpt.label}
@@ -5808,7 +6047,7 @@ export function StudioWorkspace({
                                 splitSecondaryProjectId: e.target.value,
                               })
                             }
-                            className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950"
+                            className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
                           >
                             {otherLibraryProjects.map((p) => (
                               <option key={p.id} value={p.id}>
@@ -5817,7 +6056,7 @@ export function StudioWorkspace({
                             ))}
                           </select>
                         ) : (
-                          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                          <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/35 rounded-lg px-2.5 py-1.5">
                             Upload a second video in your Library to stack two different videos.
                           </p>
                         )}
@@ -5827,7 +6066,7 @@ export function StudioWorkspace({
 
                   {/* Top Cam Quick Presets */}
                   <div className="space-y-1.5">
-                    <span className="block text-[11px] font-medium text-zinc-600">
+                    <span className="block text-[11px] font-medium text-slate-400">
                       Top Cam Preset
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -5842,7 +6081,7 @@ export function StudioWorkspace({
                           key={p.label}
                           type="button"
                           onClick={() => onUpdateClip(activeClip.id, { splitTopCrop: p.cfg })}
-                          className="px-2 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] text-zinc-700 font-medium cursor-pointer whitespace-nowrap"
+                          className="ui-card-hover px-2 py-1 rounded bg-[#182032] border border-slate-700/80 hover:border-indigo-400/50 hover:text-white text-[11px] text-slate-300 font-medium cursor-pointer whitespace-nowrap transition-all"
                         >
                           {p.label}
                         </button>
@@ -5851,9 +6090,9 @@ export function StudioWorkspace({
                   </div>
 
                   {/* Split Ratio + Divider Toggle */}
-                  <div className="space-y-1.5 pt-2 border-t border-zinc-200">
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-medium text-zinc-700">Split Ratio (Top / Bottom)</span>
+                      <span className="font-medium text-slate-300">Split Ratio (Top / Bottom)</span>
                       <div className="flex items-center gap-1.5">
                         <CompactNumberInput
                           ariaLabel="Split ratio percentage"
@@ -5866,7 +6105,7 @@ export function StudioWorkspace({
                           suffix="%"
                           onChange={(v) => onUpdateClip(activeClip.id, { splitRatio: v })}
                         />
-                        <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                        <span className="font-mono text-[10px] text-slate-400 tabular-nums">
                           / {Math.round((1 - splitRatio) * 100)}%
                         </span>
                       </div>
@@ -5881,10 +6120,10 @@ export function StudioWorkspace({
                       onChange={(e) =>
                         onUpdateClip(activeClip.id, { splitRatio: Number(e.target.value) })
                       }
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                     <div className="flex items-center justify-between pt-0.5">
-                      <span className="text-[11px] font-medium text-zinc-700">
+                      <span className="text-[11px] font-medium text-slate-300">
                         Sleek Divider Line
                       </span>
                       <button
@@ -5898,8 +6137,8 @@ export function StudioWorkspace({
                         }
                         className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
                           activeClip.splitDivider !== false
-                            ? 'bg-zinc-950 border-zinc-950'
-                            : 'bg-zinc-200 border-zinc-300'
+                            ? 'bg-indigo-600 border-indigo-500'
+                            : 'bg-slate-700 border-slate-600'
                         }`}
                       >
                         <span
@@ -5912,11 +6151,11 @@ export function StudioWorkspace({
                   </div>
 
                   {/* Top Cam Fine Sliders */}
-                  <div className="space-y-2 pt-2 border-t border-zinc-200">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-900">
+                  <div className="space-y-2 pt-2 border-t border-slate-800">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-100">
                       <span>Top Cam Crop</span>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-[10px] text-zinc-600">
+                    <div className="grid grid-cols-3 gap-2 text-[10px] text-slate-400">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-1">
                           <span>Pan X</span>
@@ -5947,7 +6186,7 @@ export function StudioWorkspace({
                               splitTopCrop: { ...topCrop, x: Number(e.target.value) },
                             })
                           }
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                       </div>
                       <div className="space-y-1">
@@ -5980,7 +6219,7 @@ export function StudioWorkspace({
                               splitTopCrop: { ...topCrop, y: Number(e.target.value) },
                             })
                           }
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                       </div>
                       <div className="space-y-1">
@@ -6012,18 +6251,18 @@ export function StudioWorkspace({
                               splitTopCrop: { ...topCrop, zoom: Number(e.target.value) },
                             })
                           }
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                       </div>
                     </div>
                   </div>
 
                   {/* Bottom View Fine Sliders */}
-                  <div className="space-y-2 pt-2 border-t border-zinc-200">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-900">
+                  <div className="space-y-2 pt-2 border-t border-slate-800">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-100">
                       <span>Bottom View Crop</span>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-[10px] text-zinc-600">
+                    <div className="grid grid-cols-3 gap-2 text-[10px] text-slate-400">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-1">
                           <span>Pan X</span>
@@ -6054,7 +6293,7 @@ export function StudioWorkspace({
                               splitBottomCrop: { ...bottomCrop, x: Number(e.target.value) },
                             })
                           }
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                       </div>
                       <div className="space-y-1">
@@ -6087,7 +6326,7 @@ export function StudioWorkspace({
                               splitBottomCrop: { ...bottomCrop, y: Number(e.target.value) },
                             })
                           }
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                       </div>
                       <div className="space-y-1">
@@ -6119,7 +6358,7 @@ export function StudioWorkspace({
                               splitBottomCrop: { ...bottomCrop, zoom: Number(e.target.value) },
                             })
                           }
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                       </div>
                     </div>
@@ -6128,27 +6367,27 @@ export function StudioWorkspace({
               )}
 
               {/* Card: Kinetic Caption Style, Layout & Animation */}
-              <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3">
+              <div className="rounded-xl border border-slate-800 bg-[#121826] p-3 space-y-3">
               {/* Caption Style Presets */}
               <div className="space-y-2">
-                <label className="block text-xs font-semibold text-zinc-900">Kinetic Caption Style</label>
+                <label className="block text-xs font-semibold text-slate-100">Kinetic Caption Style</label>
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={selectNewColorCombosMix}
-                      className={`flex-1 py-2 px-2.5 rounded-lg text-xs text-center transition-colors cursor-pointer border flex items-center justify-center gap-2 ${
+                      className={`flex-1 py-2 px-2.5 rounded-lg text-xs text-center transition-all cursor-pointer border flex items-center justify-center gap-2 ${
                         isNewColorCombosActive
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-zinc-50 text-zinc-900 border-zinc-300 hover:border-zinc-950 font-semibold'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white font-semibold'
                       }`}
                     >
                       <span className="inline-flex items-center -space-x-1 shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FDE047]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#22D3EE]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#86EFAC]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FF6B6B]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FFA94D]" />
                       </span>
                       <span>New 5-Color Glow Subtitles</span>
                     </button>
@@ -6156,7 +6395,7 @@ export function StudioWorkspace({
                       <button
                         type="button"
                         onClick={shuffleCinematicGlowColors}
-                        className="py-2 px-2.5 rounded-lg text-[11px] font-semibold border border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400 cursor-pointer shrink-0"
+                        className="ui-btn-secondary border py-2 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer shrink-0"
                       >
                         New Colors
                       </button>
@@ -6165,16 +6404,16 @@ export function StudioWorkspace({
                   <button
                     type="button"
                     onClick={selectCinematicGlowMixAll}
-                    className={`w-full py-2 px-2.5 rounded-lg text-xs text-center transition-colors cursor-pointer border flex items-center justify-center gap-2 ${
+                    className={`w-full py-2 px-2.5 rounded-lg text-xs text-center transition-all cursor-pointer border flex items-center justify-center gap-2 ${
                       isCinematicGlowMixActive
-                        ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                        : 'bg-zinc-50 text-zinc-900 border-zinc-300 hover:border-zinc-950 font-semibold'
+                        ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white font-semibold'
                     }`}
                   >
                     <span className="inline-flex items-center -space-x-1 shrink-0">
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#6EE7B7]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#A855F7]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#6EE7B7]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#22D3EE]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#A855F7]" />
                     </span>
                     <span>Mix 3 Cinematic Glow Subtitles</span>
                   </button>
@@ -6185,10 +6424,10 @@ export function StudioWorkspace({
                       key={st.id}
                       type="button"
                       onClick={() => onUpdateClip(activeClip.id, { captionStyle: st.id })}
-                      className={`py-2 px-3 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer border ${
+                      className={`py-2 px-3 rounded-lg text-xs font-medium text-left transition-all cursor-pointer border ${
                         activeClip.captionStyle === st.id
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {st.label}
@@ -6209,7 +6448,7 @@ export function StudioWorkspace({
               {/* Subtitle Animation */}
               {activeClip.captionStyle !== 'none' && (
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-zinc-800">
+                  <label className="block text-xs font-semibold text-slate-200">
                     Subtitle Animation
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -6226,7 +6465,7 @@ export function StudioWorkspace({
                           key={anim.id}
                           type="button"
                           onClick={() => selectCaptionAnimation(anim.id)}
-                          className={`py-2 px-2 rounded-lg text-xs font-medium text-center transition-colors cursor-pointer whitespace-nowrap border ${
+                          className={`py-2 px-2 rounded-lg text-xs font-medium text-center transition-all cursor-pointer whitespace-nowrap border ${
                             anim.id === 'neon-outline' ||
                             anim.id === 'cinematic-neon' ||
                             anim.id === 'cinematic-glow'
@@ -6234,8 +6473,8 @@ export function StudioWorkspace({
                               : ''
                           } ${
                             isSel
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {anim.label}
@@ -6245,34 +6484,34 @@ export function StudioWorkspace({
                     <button
                       type="button"
                       onClick={selectNewColorCombosMix}
-                      className={`col-span-2 sm:col-span-3 py-2 px-2.5 rounded-lg text-xs text-center transition-colors cursor-pointer whitespace-nowrap border flex items-center justify-center gap-2 ${
+                      className={`col-span-2 sm:col-span-3 py-2 px-2.5 rounded-lg text-xs text-center transition-all cursor-pointer whitespace-nowrap border flex items-center justify-center gap-2 ${
                         isNewColorCombosActive
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-800 border-zinc-200 hover:border-zinc-400 font-medium'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-200 border-slate-800 hover:border-indigo-400/50 hover:text-white font-medium'
                       }`}
                     >
                       <span className="inline-flex items-center -space-x-1 shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FDE047]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#22D3EE]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#86EFAC]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FF6B6B]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FFA94D]" />
                       </span>
                       <span>New 5-Color Glow (Gold/Cyan/Mint/Crimson/Amber)</span>
                     </button>
                     <button
                       type="button"
                       onClick={selectCinematicGlowMixAll}
-                      className={`col-span-2 sm:col-span-3 py-2 px-2.5 rounded-lg text-xs text-center transition-colors cursor-pointer whitespace-nowrap border flex items-center justify-center gap-2 ${
+                      className={`col-span-2 sm:col-span-3 py-2 px-2.5 rounded-lg text-xs text-center transition-all cursor-pointer whitespace-nowrap border flex items-center justify-center gap-2 ${
                         isCinematicGlowMixActive
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-800 border-zinc-200 hover:border-zinc-400 font-medium'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-200 border-slate-800 hover:border-indigo-400/50 hover:text-white font-medium'
                       }`}
                     >
                       <span className="inline-flex items-center -space-x-1 shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#6EE7B7]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#A855F7]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#6EE7B7]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#22D3EE]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#A855F7]" />
                       </span>
                       <span>Cinematic Glow: Mix All 3 (Auto Varying Colors)</span>
                     </button>
@@ -6297,17 +6536,17 @@ export function StudioWorkspace({
                   />
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-zinc-800">Text Size</label>
+                    <label className="block text-xs font-semibold text-slate-200">Text Size</label>
                     <div className="grid grid-cols-3 gap-1">
                       {(['sm', 'md', 'lg'] as CaptionSize[]).map((sz) => (
                         <button
                           key={sz}
                           type="button"
                           onClick={() => onUpdateClip(activeClip.id, { captionSize: sz })}
-                          className={`py-1.5 rounded text-[11px] uppercase cursor-pointer border ${
+                          className={`py-1.5 rounded text-[11px] uppercase cursor-pointer border transition-all ${
                             activeClip.captionSize === sz
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {sz}
@@ -6324,31 +6563,31 @@ export function StudioWorkspace({
               <div
                 id="tool-normal-color"
                 data-tool-anchor="tool-normal-color"
-                className={`rounded-xl border bg-white p-3 space-y-3.5 transition-all duration-150 ${
+                className={`rounded-xl border bg-[#121826] p-3 space-y-3.5 transition-all duration-150 ${
                   highlightedToolAnchor === 'tool-normal-color'
-                    ? 'border-zinc-950 ring-2 ring-zinc-950/20'
-                    : 'border-zinc-200'
+                    ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+                    : 'border-slate-800'
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-950">
-                  <Zap className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                  <Zap className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                   <span>Viral Color &amp; FX</span>
                 </div>
 
                 {/* Color Grade & CC */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="block text-xs font-medium text-zinc-700">
+                    <label className="block text-xs font-medium text-slate-300">
                       Color Correction (CC)
                     </label>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, HIGH_QUALITY_CC_PATCH)}
-                        className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                        className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-all ${
                           activeClip.colorGrade === 'ultra-4k' && (activeClip.sharpnessEdge ?? 0) >= 50
-                            ? 'bg-zinc-950 text-white border-zinc-950'
-                            : 'bg-zinc-100 text-zinc-900 border-zinc-300 hover:bg-zinc-200'
+                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white'
                         }`}
                       >
                         4K HQ CC
@@ -6365,7 +6604,7 @@ export function StudioWorkspace({
                             ccSaturation: 0,
                           })
                         }
-                        className="text-[11px] font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                        className="text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
                       >
                         Reset CC
                       </button>
@@ -6381,10 +6620,10 @@ export function StudioWorkspace({
                           key={g.id}
                           type="button"
                           onClick={() => onUpdateClip(activeClip.id, { colorGrade: g.id })}
-                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer border ${
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer border ${
                             activeGrade === g.id
-                              ? 'bg-zinc-950 text-white border-zinc-950'
-                              : 'bg-zinc-50 text-zinc-900 border-zinc-300 hover:border-zinc-500'
+                              ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white'
                           }`}
                         >
                           {g.label}
@@ -6402,10 +6641,10 @@ export function StudioWorkspace({
                           key={g.id}
                           type="button"
                           onClick={() => onUpdateClip(activeClip.id, { colorGrade: g.id })}
-                          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                             activeGrade === g.id
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {g.label}
@@ -6416,10 +6655,10 @@ export function StudioWorkspace({
                 </div>
 
                 {/* Sharpness, Sharpness Edge & CC Sliders */}
-                <div className="space-y-2.5 pt-2 border-t border-zinc-200">
+                <div className="space-y-2.5 pt-2 border-t border-slate-800">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-zinc-700">Sharpness</span>
+                      <span className="font-medium text-slate-300">Sharpness</span>
                       <CompactNumberInput
                         ariaLabel="Sharpness"
                         value={activeClip.sharpness ?? 0}
@@ -6441,12 +6680,12 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { sharpness: Number(e.target.value) })
                       }
                       aria-label="Sharpness"
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-zinc-700">Sharpness Edge</span>
+                      <span className="font-medium text-slate-300">Sharpness Edge</span>
                       <CompactNumberInput
                         ariaLabel="Sharpness Edge"
                         value={activeClip.sharpnessEdge ?? 0}
@@ -6468,12 +6707,12 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { sharpnessEdge: Number(e.target.value) })
                       }
                       aria-label="Sharpness Edge"
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-zinc-700">Brightness</span>
+                      <span className="font-medium text-slate-300">Brightness</span>
                       <CompactNumberInput
                         ariaLabel="Brightness"
                         value={activeClip.ccBrightness ?? 0}
@@ -6494,12 +6733,12 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { ccBrightness: Number(e.target.value) })
                       }
                       aria-label="Brightness"
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-zinc-700">Contrast</span>
+                      <span className="font-medium text-slate-300">Contrast</span>
                       <CompactNumberInput
                         ariaLabel="Contrast"
                         value={activeClip.ccContrast ?? 0}
@@ -6520,12 +6759,12 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { ccContrast: Number(e.target.value) })
                       }
                       aria-label="Contrast"
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-zinc-700">Saturation</span>
+                      <span className="font-medium text-slate-300">Saturation</span>
                       <CompactNumberInput
                         ariaLabel="Saturation"
                         value={activeClip.ccSaturation ?? 0}
@@ -6546,7 +6785,7 @@ export function StudioWorkspace({
                         onUpdateClip(activeClip.id, { ccSaturation: Number(e.target.value) })
                       }
                       aria-label="Saturation"
-                      className="w-full accent-zinc-950 cursor-pointer"
+                      className="w-full accent-indigo-500 cursor-pointer"
                     />
                   </div>
                 </div>
@@ -6557,11 +6796,11 @@ export function StudioWorkspace({
                   data-tool-anchor="tool-normal-fx"
                   className={`space-y-1.5 rounded-lg transition-all duration-150 ${
                     highlightedToolAnchor === 'tool-normal-fx'
-                      ? 'ring-2 ring-zinc-950/20 p-1.5 -m-1.5 bg-zinc-50'
+                      ? 'ring-2 ring-indigo-500/30 p-1.5 -m-1.5 bg-[#0E1420]'
                       : ''
                   }`}
                 >
-                  <label className="block text-xs font-medium text-zinc-700">
+                  <label className="block text-xs font-medium text-slate-300">
                     Motion Beat Effects
                   </label>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -6570,10 +6809,10 @@ export function StudioWorkspace({
                       onClick={() =>
                         onUpdateClip(activeClip.id, { beatPulse: !activeClip.beatPulse })
                       }
-                      className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                      className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                         activeClip.beatPulse
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       Beat Zoom
@@ -6583,10 +6822,10 @@ export function StudioWorkspace({
                       onClick={() =>
                         onUpdateClip(activeClip.id, { impactShake: !activeClip.impactShake })
                       }
-                      className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                      className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                         activeClip.impactShake
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       Impact Shake
@@ -6596,10 +6835,10 @@ export function StudioWorkspace({
                       onClick={() =>
                         onUpdateClip(activeClip.id, { impactFlash: !activeClip.impactFlash })
                       }
-                      className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                      className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                         activeClip.impactFlash
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       Rage Flash
@@ -6607,7 +6846,7 @@ export function StudioWorkspace({
                   </div>
 
                   {activeClip.impactFlash && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    <div className="animate-ui-list grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       {(
                         [
                           { id: 'auto', label: 'Auto Gold/Red' },
@@ -6626,16 +6865,16 @@ export function StudioWorkspace({
                               ...(fm.id === 'white' ? { impactShake: false } : {}),
                             })
                           }
-                          className={`py-1.5 px-1.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer border whitespace-nowrap ${
+                          className={`py-1.5 px-1.5 rounded-lg text-[10px] font-semibold transition-all cursor-pointer border whitespace-nowrap ${
                             (activeClip.impactFlashMode || 'auto') === fm.id
                               ? fm.id === 'green'
-                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                ? 'bg-emerald-600 text-white border-emerald-500'
                                 : fm.id === 'red'
-                                ? 'bg-red-600 text-white border-red-600'
+                                ? 'bg-red-600 text-white border-red-500'
                                 : fm.id === 'police'
-                                ? 'bg-blue-700 text-white border-blue-700'
-                                : 'bg-zinc-950 text-white border-zinc-950'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                                ? 'bg-blue-700 text-white border-blue-600'
+                                : 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {fm.label}
@@ -6648,14 +6887,14 @@ export function StudioWorkspace({
                 {/* Pinned Bottom Tag */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label htmlFor="pinned-tag-input" className="text-xs font-medium text-zinc-700">
+                    <label htmlFor="pinned-tag-input" className="text-xs font-medium text-slate-300">
                       Pinned Bottom Tag
                     </label>
                     {activeClip.pinnedTag && (
                       <button
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { pinnedTag: '' })}
-                        className="text-[11px] text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                        className="text-[11px] text-slate-400 hover:text-slate-100 cursor-pointer"
                       >
                         Clear
                       </button>
@@ -6668,13 +6907,13 @@ export function StudioWorkspace({
                     value={activeClip.pinnedTag || ''}
                     onChange={(e) => onUpdateClip(activeClip.id, { pinnedTag: e.target.value })}
                     placeholder="e.g. GTA 6, Episode 12, Live Clip"
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950"
+                    className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
 
                 {/* Ending Stamp */}
                 <div className="space-y-2">
-                  <label className="block text-xs font-medium text-zinc-700">
+                  <label className="block text-xs font-medium text-slate-300">
                     Ending Freeze Stamp
                   </label>
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
@@ -6693,10 +6932,10 @@ export function StudioWorkspace({
                           key={ef.id}
                           type="button"
                           onClick={() => onUpdateClip(activeClip.id, { endingEffect: ef.id })}
-                          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                             activeEff === ef.id
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {ef.label}
@@ -6706,10 +6945,10 @@ export function StudioWorkspace({
                   </div>
 
                   {(activeClip.endingEffect && activeClip.endingEffect !== 'none') && (
-                    <div className="space-y-2 pt-0.5">
+                    <div className="animate-ui-list space-y-2 pt-0.5">
                       {activeClip.endingEffect !== 'skull' && (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-zinc-600 shrink-0">Stamp Emoji</span>
+                          <span className="text-[11px] text-slate-400 shrink-0">Stamp Emoji</span>
                           <div className="flex items-center gap-1">
                             {['', '😂', '💀', '🔥', '🤯'].map((em) => {
                               const selected = (activeClip.endingEmoji || '') === em;
@@ -6718,10 +6957,10 @@ export function StudioWorkspace({
                                   key={em || 'none'}
                                   type="button"
                                   onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
-                                  className={`px-2 py-1 rounded text-xs cursor-pointer border ${
+                                  className={`px-2 py-1 rounded text-xs cursor-pointer border transition-all ${
                                     selected
-                                      ? 'bg-zinc-950 border-zinc-950 text-white font-semibold'
-                                      : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                                      ? 'bg-indigo-600 border-indigo-500 text-white font-semibold'
+                                      : 'bg-[#182032] border-slate-800 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                                   }`}
                                 >
                                   {em || 'None'}
@@ -6810,19 +7049,19 @@ export function StudioWorkspace({
                   { id: 'br', label: 'Bot R', pos: 'bottom-right', x: 100, y: 100 },
                 ];
                 return (
-                  <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3">
+                  <div className="rounded-xl border border-slate-800 bg-[#121826] p-3 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-950">
-                        <ImageIcon className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                        <ImageIcon className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                         <span>Watermark / Brand Logo</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => updateWm({ enabled: !wm.enabled })}
-                        className={`px-2.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
+                        className={`px-2.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer border transition-all ${
                           wm.enabled
-                            ? 'bg-zinc-950 text-white border-zinc-950'
-                            : 'bg-white border-zinc-200 text-zinc-600'
+                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] border-slate-700 text-slate-400 hover:text-slate-200'
                         }`}
                       >
                         {wm.enabled ? 'ON' : 'OFF'}
@@ -6841,10 +7080,10 @@ export function StudioWorkspace({
                           key={tOpt.id}
                           type="button"
                           onClick={() => updateWm({ type: tOpt.id, enabled: true })}
-                          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer border ${
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all cursor-pointer border ${
                             wm.type === tOpt.id
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {tOpt.label}
@@ -6886,14 +7125,14 @@ export function StudioWorkspace({
                           }}
                           className={`rounded-lg border border-dashed p-3 text-center cursor-pointer transition-colors ${
                             watermarkDragOver
-                              ? 'border-zinc-950 bg-zinc-100'
-                              : 'border-zinc-300 bg-zinc-50 hover:border-zinc-500'
+                              ? 'border-indigo-500 bg-indigo-500/15'
+                              : 'border-slate-700/80 bg-[#0E1420] hover:border-indigo-400/60'
                           }`}
                         >
                           {wm.imageDataUrl ? (
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
-                                <div className="w-10 h-10 rounded bg-zinc-900/90 p-1 flex items-center justify-center shrink-0">
+                                <div className="w-10 h-10 rounded bg-[#182032] border border-slate-700/80 p-1 flex items-center justify-center shrink-0">
                                   <img
                                     src={wm.imageDataUrl}
                                     alt="Watermark preview"
@@ -6901,10 +7140,10 @@ export function StudioWorkspace({
                                   />
                                 </div>
                                 <div className="text-left min-w-0">
-                                  <p className="text-[11px] font-semibold text-zinc-900 truncate">
+                                  <p className="text-[11px] font-semibold text-slate-100 truncate">
                                     Logo uploaded
                                   </p>
-                                  <p className="text-[10px] text-zinc-500">
+                                  <p className="text-[10px] text-slate-400">
                                     Drop new image or click to replace
                                   </p>
                                 </div>
@@ -6915,25 +7154,25 @@ export function StudioWorkspace({
                                   e.stopPropagation();
                                   updateWm({ imageDataUrl: undefined, enabled: false });
                                 }}
-                                className="px-2 py-1 rounded text-[10px] font-medium text-zinc-600 hover:text-red-600 hover:bg-white border border-zinc-200 cursor-pointer shrink-0"
+                                className="px-2 py-1 rounded text-[10px] font-medium text-slate-300 hover:text-red-400 hover:bg-[#182032] border border-slate-700 cursor-pointer shrink-0 transition-colors"
                               >
                                 Remove
                               </button>
                             </div>
                           ) : (
                             <div className="flex flex-col items-center gap-1 py-1">
-                              <Upload className="w-4 h-4 text-zinc-500" aria-hidden="true" />
-                              <p className="text-[11px] font-medium text-zinc-800">
+                              <Upload className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                              <p className="text-[11px] font-medium text-slate-200">
                                 Drop logo image here or click to upload
                               </p>
-                              <p className="text-[10px] text-zinc-500">
+                              <p className="text-[10px] text-slate-500">
                                 Transparent PNG, JPG, WebP, or SVG
                               </p>
                             </div>
                           )}
                         </div>
                         {watermarkError && (
-                          <p className="text-[11px] text-red-600">{watermarkError}</p>
+                          <p className="text-[11px] text-red-400">{watermarkError}</p>
                         )}
                       </div>
                     ) : (
@@ -6950,21 +7189,21 @@ export function StudioWorkspace({
                             })
                           }
                           placeholder="e.g. @yourchannel or BrandName"
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950"
+                          className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                         />
                       </div>
                     )}
 
                     {/* Quick Snap Presets + Direct X/Y Number Coordinates */}
-                    <div className="space-y-2 pt-2 border-t border-zinc-100">
+                    <div className="space-y-2 pt-2 border-t border-slate-800">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold text-zinc-800">
+                        <span className="font-semibold text-slate-200">
                           Position (Drag or Type X / Y)
                         </span>
                         <button
                           type="button"
                           onClick={() => updateWm({ position: 'bottom-right', x: 100, y: 100 })}
-                          className="text-[10px] font-medium text-zinc-500 hover:text-zinc-950 underline cursor-pointer"
+                          className="text-[10px] font-medium text-slate-400 hover:text-slate-100 underline cursor-pointer"
                         >
                           Reset
                         </button>
@@ -6981,10 +7220,10 @@ export function StudioWorkspace({
                               onClick={() =>
                                 updateWm({ position: snap.pos, x: snap.x, y: snap.y })
                               }
-                              className={`py-1 px-1 rounded text-[10px] font-medium transition-colors cursor-pointer border whitespace-nowrap ${
+                              className={`py-1 px-1 rounded text-[10px] font-medium transition-all cursor-pointer border whitespace-nowrap ${
                                 isSelected
-                                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                                  : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                                  : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                               }`}
                             >
                               {snap.label}
@@ -6995,7 +7234,7 @@ export function StudioWorkspace({
 
                       <div className="grid grid-cols-2 gap-2.5 pt-1">
                         <div className="space-y-1">
-                          <span className="block text-[10px] font-medium text-zinc-600">
+                          <span className="block text-[10px] font-medium text-slate-400">
                             X Position (0–100%)
                           </span>
                           <CompactNumberInput
@@ -7007,7 +7246,7 @@ export function StudioWorkspace({
                             decimals={1}
                             suffix="%"
                             className="w-full"
-                            inputClassName="flex-1 min-w-0 h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-left font-mono text-xs font-semibold text-zinc-950 tabular-nums focus:bg-white focus:border-zinc-950 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            inputClassName="flex-1 min-w-0 h-8 rounded-lg border border-slate-700/80 bg-[#0E1420] px-2.5 text-left font-mono text-xs font-semibold text-slate-100 tabular-nums focus:bg-[#121826] focus:border-indigo-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                             onChange={(nextX) =>
                               updateWm({
                                 position: 'custom',
@@ -7018,7 +7257,7 @@ export function StudioWorkspace({
                           />
                         </div>
                         <div className="space-y-1">
-                          <span className="block text-[10px] font-medium text-zinc-600">
+                          <span className="block text-[10px] font-medium text-slate-400">
                             Y Position (0–100%)
                           </span>
                           <CompactNumberInput
@@ -7030,7 +7269,7 @@ export function StudioWorkspace({
                             decimals={1}
                             suffix="%"
                             className="w-full"
-                            inputClassName="flex-1 min-w-0 h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-left font-mono text-xs font-semibold text-zinc-950 tabular-nums focus:bg-white focus:border-zinc-950 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            inputClassName="flex-1 min-w-0 h-8 rounded-lg border border-slate-700/80 bg-[#0E1420] px-2.5 text-left font-mono text-xs font-semibold text-slate-100 tabular-nums focus:bg-[#121826] focus:border-indigo-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                             onChange={(nextY) =>
                               updateWm({
                                 position: 'custom',
@@ -7041,16 +7280,16 @@ export function StudioWorkspace({
                           />
                         </div>
                       </div>
-                      <p className="text-[10px] text-zinc-500">
+                      <p className="text-[10px] text-slate-500">
                         0% = top/left edge, 100% = bottom/right edge. Or drag directly on preview.
                       </p>
                     </div>
 
                     {/* Full Size (20%–350%) & Opacity Sliders */}
-                    <div className="space-y-2 pt-2 border-t border-zinc-100">
+                    <div className="space-y-2 pt-2 border-t border-slate-800">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-zinc-800">Size</span>
+                          <span className="font-semibold text-slate-200">Size</span>
                           <CompactNumberInput
                             ariaLabel="Watermark size"
                             value={wm.scale ?? 1}
@@ -7071,7 +7310,7 @@ export function StudioWorkspace({
                           step={0.05}
                           value={wm.scale ?? 1}
                           onChange={(e) => updateWm({ scale: Number(e.target.value) })}
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                         <div className="grid grid-cols-4 gap-1 text-[10px] font-mono">
                           {[0.5, 1, 1.75, 2.5].map((sOpt) => (
@@ -7079,10 +7318,10 @@ export function StudioWorkspace({
                               key={sOpt}
                               type="button"
                               onClick={() => updateWm({ scale: sOpt })}
-                              className={`py-0.5 rounded border cursor-pointer transition-colors ${
+                              className={`py-0.5 rounded border cursor-pointer transition-all ${
                                 Math.abs((wm.scale ?? 1) - sOpt) < 0.04
-                                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                                  : 'bg-zinc-50 border-zinc-200 hover:border-zinc-400 text-zinc-700'
+                                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                                  : 'bg-[#182032] border-slate-800 hover:border-indigo-400/50 text-slate-300 hover:text-slate-100'
                               }`}
                             >
                               {Math.round(sOpt * 100)}%
@@ -7093,7 +7332,7 @@ export function StudioWorkspace({
 
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-zinc-800">Opacity</span>
+                          <span className="font-semibold text-slate-200">Opacity</span>
                           <CompactNumberInput
                             ariaLabel="Watermark opacity"
                             value={wm.opacity ?? 0.75}
@@ -7114,7 +7353,7 @@ export function StudioWorkspace({
                           step={0.05}
                           value={wm.opacity ?? 0.75}
                           onChange={(e) => updateWm({ opacity: Number(e.target.value) })}
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                       </div>
                     </div>
@@ -7127,7 +7366,7 @@ export function StudioWorkspace({
                           setWatermarkAppliedNote(true);
                           window.setTimeout(() => setWatermarkAppliedNote(false), 1800);
                         }}
-                        className="w-full py-1.5 px-2.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 text-[11px] font-semibold transition-colors cursor-pointer border border-zinc-200"
+                        className="ui-btn-secondary border w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
                       >
                         {watermarkAppliedNote
                           ? 'Applied to all clips!'
@@ -7141,33 +7380,33 @@ export function StudioWorkspace({
           )}
 
           {inspectorTab === 'captions' && (
-            <div className="space-y-4">
+            <div className="animate-ui-enter space-y-4">
               {/* AI Auto Subtitles Card */}
               <div
                 id="tool-normal-captions"
                 data-tool-anchor="tool-normal-captions"
                 className={`space-y-2.5 rounded-xl transition-all duration-150 ${
                   highlightedToolAnchor === 'tool-normal-captions'
-                    ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                    ? 'ring-2 ring-indigo-500/30 p-2 -m-2 bg-[#121826]'
                     : ''
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-950 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                     <span>AI Auto Subtitles</span>
                   </span>
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-zinc-500 tabular-nums">
+                    <span className="text-[11px] text-slate-400 tabular-nums">
                       {activeClip.captions.length} beats
                     </span>
                     <button
                       type="button"
                       onClick={toggleCaptionsEnabled}
-                      className={`px-2.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
+                      className={`px-2.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer border transition-all ${
                         activeClip.captionStyle !== 'none'
-                          ? 'bg-zinc-950 text-white border-zinc-950'
-                          : 'bg-white border-zinc-200 text-zinc-600'
+                          ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] border-slate-700 text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       {activeClip.captionStyle !== 'none' ? 'ON' : 'OFF'}
@@ -7192,10 +7431,10 @@ export function StudioWorkspace({
                         setSubtitleLang(lang.id);
                         onUpdateClip(activeClip.id, { subtitleLanguage: lang.id });
                       }}
-                      className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border ${
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border transition-all ${
                         activeSubtitleLang === lang.id
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                          : 'bg-[#182032] border-slate-800 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {lang.label}
@@ -7208,7 +7447,7 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isSyncingCaptions}
                     onClick={() => handleSyncCaptions()}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="ui-btn-primary flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
@@ -7244,7 +7483,7 @@ export function StudioWorkspace({
                         captionStyle: resolveVisibleCaptionStyle(activeClip),
                       });
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-white border border-zinc-200 hover:border-zinc-400 text-xs font-medium text-zinc-900 cursor-pointer whitespace-nowrap"
+                    className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Add</span>
@@ -7256,7 +7495,7 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isAutoSubtitlingAll}
                     onClick={() => handleAutoSubtitleAllClips(true)}
-                    className="w-full py-1.5 px-2.5 rounded-lg border border-zinc-200 bg-white hover:border-zinc-400 text-[11px] font-medium text-zinc-900 transition-colors cursor-pointer disabled:opacity-50"
+                    className="ui-btn-secondary border w-full py-1.5 px-2.5 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50"
                   >
                     {isAutoSubtitlingAll
                       ? 'Auto-Subtitling All Clips...'
@@ -7266,23 +7505,23 @@ export function StudioWorkspace({
               </div>
 
               {/* Quick New 5-Color Glow & Mix 3 Cinematic Glow Subtitles */}
-              <div className="pt-4 border-t border-zinc-200 space-y-2">
+              <div className="pt-4 border-t border-slate-800 space-y-2">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={selectNewColorCombosMix}
-                    className={`flex-1 py-2 px-2.5 rounded-lg text-xs text-center transition-colors cursor-pointer border flex items-center justify-center gap-2 ${
+                    className={`flex-1 py-2 px-2.5 rounded-lg text-xs text-center transition-all cursor-pointer border flex items-center justify-center gap-2 ${
                       isNewColorCombosActive
-                        ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                        : 'bg-zinc-50 text-zinc-900 border-zinc-300 hover:border-zinc-950 font-semibold'
+                        ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                        : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white font-semibold'
                     }`}
                   >
                     <span className="inline-flex items-center -space-x-1 shrink-0">
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FDE047]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#22D3EE]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#86EFAC]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FF6B6B]" />
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FFA94D]" />
                     </span>
                     <span>New 5-Color Glow Subtitles</span>
                   </button>
@@ -7290,7 +7529,7 @@ export function StudioWorkspace({
                     <button
                       type="button"
                       onClick={shuffleCinematicGlowColors}
-                      className="py-2 px-2.5 rounded-lg text-[11px] font-semibold border border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400 cursor-pointer shrink-0"
+                      className="ui-btn-secondary border py-2 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer shrink-0"
                     >
                       New Colors
                     </button>
@@ -7299,16 +7538,16 @@ export function StudioWorkspace({
                 <button
                   type="button"
                   onClick={selectCinematicGlowMixAll}
-                  className={`w-full py-2 px-2.5 rounded-lg text-xs text-center transition-colors cursor-pointer border flex items-center justify-center gap-2 ${
+                  className={`w-full py-2 px-2.5 rounded-lg text-xs text-center transition-all cursor-pointer border flex items-center justify-center gap-2 ${
                     isCinematicGlowMixActive
-                      ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                      : 'bg-zinc-50 text-zinc-900 border-zinc-300 hover:border-zinc-950 font-semibold'
+                      ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                      : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white font-semibold'
                   }`}
                 >
                   <span className="inline-flex items-center -space-x-1 shrink-0">
-                    <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#6EE7B7]" />
-                    <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                    <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#A855F7]" />
+                    <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#6EE7B7]" />
+                    <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#22D3EE]" />
+                    <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#A855F7]" />
                   </span>
                   <span>Mix 3 Cinematic Glow Subtitles</span>
                 </button>
@@ -7316,9 +7555,9 @@ export function StudioWorkspace({
 
               {/* Subtitle Style & Text Animations (right inside Subtitles tab) */}
               {activeClip.captionStyle !== 'none' && (
-                <div className="pt-3 border-t border-zinc-200 space-y-3">
+                <div className="pt-3 border-t border-slate-800 space-y-3">
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-zinc-800">
+                    <label className="block text-xs font-semibold text-slate-200">
                       Subtitle Animation
                     </label>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -7335,7 +7574,7 @@ export function StudioWorkspace({
                             key={anim.id}
                             type="button"
                             onClick={() => selectCaptionAnimation(anim.id)}
-                            className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors cursor-pointer whitespace-nowrap border ${
+                            className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-all cursor-pointer whitespace-nowrap border ${
                               anim.id === 'neon-outline' ||
                               anim.id === 'cinematic-neon' ||
                               anim.id === 'cinematic-glow'
@@ -7343,8 +7582,8 @@ export function StudioWorkspace({
                                 : ''
                             } ${
                               isSel
-                                ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                                : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                                ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                                : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                             }`}
                           >
                             {anim.label}
@@ -7354,34 +7593,34 @@ export function StudioWorkspace({
                       <button
                         type="button"
                         onClick={selectNewColorCombosMix}
-                        className={`col-span-2 sm:col-span-3 py-1.5 px-2.5 rounded-lg text-xs text-center transition-colors cursor-pointer whitespace-nowrap border flex items-center justify-center gap-2 ${
+                        className={`col-span-2 sm:col-span-3 py-1.5 px-2.5 rounded-lg text-xs text-center transition-all cursor-pointer whitespace-nowrap border flex items-center justify-center gap-2 ${
                           isNewColorCombosActive
-                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                            : 'bg-white text-zinc-800 border-zinc-200 hover:border-zinc-400 font-medium'
+                            ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-200 border-slate-800 hover:border-indigo-400/50 hover:text-white font-medium'
                         }`}
                       >
                         <span className="inline-flex items-center -space-x-1 shrink-0">
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FDE047]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#22D3EE]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#86EFAC]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FF6B6B]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#FFA94D]" />
                         </span>
                         <span>New 5-Color Glow (Gold/Cyan/Mint/Crimson/Amber)</span>
                       </button>
                       <button
                         type="button"
                         onClick={selectCinematicGlowMixAll}
-                        className={`col-span-2 sm:col-span-3 py-1.5 px-2.5 rounded-lg text-xs text-center transition-colors cursor-pointer whitespace-nowrap border flex items-center justify-center gap-2 ${
+                        className={`col-span-2 sm:col-span-3 py-1.5 px-2.5 rounded-lg text-xs text-center transition-all cursor-pointer whitespace-nowrap border flex items-center justify-center gap-2 ${
                           isCinematicGlowMixActive
-                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                            : 'bg-white text-zinc-800 border-zinc-200 hover:border-zinc-400 font-medium'
+                            ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-200 border-slate-800 hover:border-indigo-400/50 hover:text-white font-medium'
                         }`}
                       >
                         <span className="inline-flex items-center -space-x-1 shrink-0">
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#6EE7B7]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                          <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#A855F7]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#6EE7B7]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#22D3EE]" />
+                          <span className="w-2.5 h-2.5 rounded-full border border-white/20 bg-[#A855F7]" />
                         </span>
                         <span>Cinematic Glow: Mix All 3 (Auto Varying Colors)</span>
                       </button>
@@ -7438,10 +7677,10 @@ export function StudioWorkspace({
                           );
                         }
                       }}
-                      className={`py-1 px-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border ${
+                      className={`py-1 px-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border transition-all ${
                         subtitleUploadTiming === mode.id
-                          ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                          : 'bg-white border-zinc-200 text-zinc-600 hover:border-zinc-400'
+                          ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                          : 'bg-[#182032] border-slate-800 text-slate-300 hover:border-indigo-400/50 hover:text-slate-100'
                       }`}
                     >
                       {mode.label}
@@ -7452,17 +7691,17 @@ export function StudioWorkspace({
                 <button
                   type="button"
                   onClick={() => subtitleUploadInputRef.current?.click()}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 bg-white hover:border-zinc-950 text-zinc-900 text-xs font-semibold transition-colors cursor-pointer"
+                  className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Choose Subtitle File (.srt / .vtt / .ass / .txt)</span>
                 </button>
 
                 {subtitleUploadStatus && (
-                  <p className="text-[11px] text-emerald-700 font-medium">{subtitleUploadStatus}</p>
+                  <p className="text-[11px] text-emerald-400 font-medium">{subtitleUploadStatus}</p>
                 )}
                 {subtitleUploadError && (
-                  <p className="text-[11px] text-red-600 font-medium">{subtitleUploadError}</p>
+                  <p className="text-[11px] text-red-400 font-medium">{subtitleUploadError}</p>
                 )}
               </CollapsibleToolGroup>
 
@@ -7524,16 +7763,16 @@ export function StudioWorkspace({
                       });
                     }
                   }}
-                  className="w-full py-1.5 px-3 rounded-lg border border-zinc-200 bg-white hover:border-zinc-400 text-xs font-medium text-zinc-900 transition-colors cursor-pointer"
+                  className="ui-btn-secondary border w-full py-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer"
                 >
                   Fill Beats from Transcript (Instant)
                 </button>
               )}
 
               {/* Audio Sync Offset */}
-              <div className="pt-4 border-t border-zinc-200 space-y-2">
+              <div className="pt-4 border-t border-slate-800 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-zinc-800">Audio Sync Offset</span>
+                  <span className="font-semibold text-slate-200">Audio Sync Offset</span>
                   <CompactNumberInput
                     ariaLabel="Audio sync offset in seconds"
                     value={activeClip.captionOffset || 0}
@@ -7555,7 +7794,7 @@ export function StudioWorkspace({
                   onChange={(e) =>
                     onUpdateClip(activeClip.id, { captionOffset: Number(e.target.value) })
                   }
-                  className="w-full accent-zinc-950 cursor-pointer"
+                  className="w-full accent-indigo-500 cursor-pointer"
                 />
                 <div className="flex items-center justify-between gap-1 text-[11px]">
                   <button
@@ -7567,7 +7806,7 @@ export function StudioWorkspace({
                         ),
                       })
                     }
-                    className="px-1.5 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
+                    className="px-1.5 py-1 rounded bg-[#182032] border border-slate-800 hover:border-indigo-400/50 font-mono text-slate-300 hover:text-slate-100 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     -0.5s
                   </button>
@@ -7580,14 +7819,14 @@ export function StudioWorkspace({
                         ),
                       })
                     }
-                    className="px-1.5 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
+                    className="px-1.5 py-1 rounded bg-[#182032] border border-slate-800 hover:border-indigo-400/50 font-mono text-slate-300 hover:text-slate-100 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     -0.05s
                   </button>
                   <button
                     type="button"
                     onClick={() => onUpdateClip(activeClip.id, { captionOffset: 0 })}
-                    className="px-2 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 text-zinc-500 hover:text-zinc-950 cursor-pointer whitespace-nowrap"
+                    className="px-2 py-1 rounded bg-[#182032] border border-slate-800 hover:border-indigo-400/50 text-slate-400 hover:text-slate-100 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     Reset
                   </button>
@@ -7600,7 +7839,7 @@ export function StudioWorkspace({
                         ),
                       })
                     }
-                    className="px-1.5 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
+                    className="px-1.5 py-1 rounded bg-[#182032] border border-slate-800 hover:border-indigo-400/50 font-mono text-slate-300 hover:text-slate-100 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     +0.05s
                   </button>
@@ -7613,7 +7852,7 @@ export function StudioWorkspace({
                         ),
                       })
                     }
-                    className="px-1.5 py-1 rounded bg-white border border-zinc-200 hover:border-zinc-400 font-mono text-zinc-700 cursor-pointer whitespace-nowrap"
+                    className="px-1.5 py-1 rounded bg-[#182032] border border-slate-800 hover:border-indigo-400/50 font-mono text-slate-300 hover:text-slate-100 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     +0.5s
                   </button>
@@ -7621,14 +7860,14 @@ export function StudioWorkspace({
               </div>
 
               {activeClip.captions.length === 0 ? (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-center space-y-2">
-                  <p className="text-xs text-zinc-500">No caption beats for this range yet.</p>
+                <div className="rounded-lg border border-slate-800 bg-[#121826] p-4 text-center space-y-2">
+                  <p className="text-xs text-slate-400">No caption beats for this range yet.</p>
                   <div className="flex items-center justify-center gap-2">
                     <button
                       type="button"
                       disabled={isSyncingCaptions}
                       onClick={() => handleSyncCaptions()}
-                      className="px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer"
+                      className="ui-btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
                     >
                       Generate AI Captions
                     </button>
@@ -7651,14 +7890,14 @@ export function StudioWorkspace({
                           ],
                         });
                       }}
-                      className="px-3 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400 text-xs font-medium cursor-pointer"
+                      className="ui-btn-secondary border px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
                     >
                       Add Manually
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="space-y-2 pt-2 border-t border-zinc-200">
+                <div className="animate-ui-list space-y-2 pt-2 border-t border-slate-800">
                   {activeClip.captions.map((beat, idx) => {
                     const adjTime = currentTime - (activeClip.captionOffset || 0);
                     const isCurrent = adjTime >= beat.start && adjTime <= beat.end;
@@ -7672,20 +7911,20 @@ export function StudioWorkspace({
                         key={beat.id}
                         className={`rounded-lg border p-2.5 space-y-1.5 transition-colors ${
                           isCurrent
-                            ? 'border-zinc-950 bg-zinc-100'
-                            : 'border-zinc-200 bg-white'
+                            ? 'border-indigo-500/70 bg-indigo-500/12'
+                            : 'border-slate-800 bg-[#121826]'
                         }`}
                       >
-                        <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500 tabular-nums">
+                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 tabular-nums">
                           <button
                             type="button"
                             onClick={() => onSeekTo(beat.start)}
-                            className="hover:text-zinc-950 cursor-pointer"
+                            className="hover:text-indigo-300 cursor-pointer transition-colors"
                           >
                             {formatTimecode(beat.start, true)} → {formatTimecode(beat.end, true)}
                           </button>
                           <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-sans text-zinc-500">
+                            <span className="text-[10px] font-sans text-slate-500">
                               {beat.words && beat.words.length > 0 ? 'Word-locked' : 'Weighted'}
                             </span>
                             <span>#{idx + 1}</span>
@@ -7696,7 +7935,7 @@ export function StudioWorkspace({
                                 const updated = activeClip.captions.filter((c) => c.id !== beat.id);
                                 onUpdateClip(activeClip.id, { captions: updated });
                               }}
-                              className="text-zinc-400 hover:text-red-600 transition-colors cursor-pointer"
+                              className="text-slate-500 hover:text-red-400 transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -7724,7 +7963,7 @@ export function StudioWorkspace({
                             });
                             onUpdateClip(activeClip.id, { captions: updated });
                           }}
-                          className="w-full bg-white border border-zinc-200 rounded px-2 py-1 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950"
+                          className="w-full bg-[#0E1420] border border-slate-700/80 rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
                         />
                         {(activeClip.captionAnimation === 'neon-outline' ||
                           activeClip.captionAnimation === 'cinematic-neon' ||
@@ -7758,7 +7997,7 @@ export function StudioWorkspace({
                                   );
                                   onUpdateClip(activeClip.id, { captions: updated });
                                 }}
-                                className="w-full bg-zinc-50 border border-zinc-200 rounded px-2 py-1 text-[11px] font-medium text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950"
+                                className="w-full bg-[#0E1420] border border-slate-700/80 rounded px-2 py-1 text-[11px] font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                               />
                               <input
                                 type="text"
@@ -7782,13 +8021,13 @@ export function StudioWorkspace({
                                   );
                                   onUpdateClip(activeClip.id, { captions: updated });
                                 }}
-                                className="w-full bg-zinc-50 border border-zinc-200 rounded px-2 py-1 text-[11px] font-medium text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950"
+                                className="w-full bg-[#0E1420] border border-slate-700/80 rounded px-2 py-1 text-[11px] font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                               />
                             </div>
                           );
                         })()}
                         <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <label className="flex items-center justify-between gap-1.5 bg-zinc-50 border border-zinc-200 rounded px-2 py-0.5 text-zinc-500">
+                          <label className="flex items-center justify-between gap-1.5 bg-[#0E1420] border border-slate-700/80 rounded px-2 py-0.5 text-slate-400">
                             <span>In (s)</span>
                             <input
                               type="number"
@@ -7812,10 +8051,10 @@ export function StudioWorkspace({
                                 });
                                 onUpdateClip(activeClip.id, { captions: updated });
                               }}
-                              className="w-12 bg-transparent text-right font-mono text-zinc-950 tabular-nums focus:outline-none"
+                              className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
                             />
                           </label>
-                          <label className="flex items-center justify-between gap-1.5 bg-zinc-50 border border-zinc-200 rounded px-2 py-0.5 text-zinc-500">
+                          <label className="flex items-center justify-between gap-1.5 bg-[#0E1420] border border-slate-700/80 rounded px-2 py-0.5 text-slate-400">
                             <span>Out (s)</span>
                             <input
                               type="number"
@@ -7839,12 +8078,12 @@ export function StudioWorkspace({
                                 });
                                 onUpdateClip(activeClip.id, { captions: updated });
                               }}
-                              className="w-12 bg-transparent text-right font-mono text-zinc-950 tabular-nums focus:outline-none"
+                              className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
                             />
                           </label>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-zinc-500 shrink-0">Highlight:</span>
+                          <span className="text-[11px] text-slate-400 shrink-0">Highlight:</span>
                           <input
                             type="text"
                             value={beat.emphasisWord || ''}
@@ -7855,7 +8094,7 @@ export function StudioWorkspace({
                               );
                               onUpdateClip(activeClip.id, { captions: updated });
                             }}
-                            className="flex-1 bg-transparent border-b border-zinc-200 text-[11px] text-zinc-950 font-medium focus:outline-none focus:border-zinc-950 py-0.5"
+                            className="flex-1 bg-transparent border-b border-slate-700/80 text-[11px] text-slate-100 placeholder:text-slate-500 font-medium focus:outline-none focus:border-indigo-500 py-0.5"
                           />
                         </div>
                       </div>
@@ -7870,17 +8109,17 @@ export function StudioWorkspace({
             <div
               id="tool-normal-onscreen"
               data-tool-anchor="tool-normal-onscreen"
-              className={`space-y-4 rounded-xl transition-all duration-150 ${
+              className={`animate-ui-enter space-y-4 rounded-xl transition-all duration-150 ${
                 highlightedToolAnchor === 'tool-normal-onscreen'
-                  ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                  ? 'ring-2 ring-indigo-500/30 p-2 -m-2 bg-[#121826]'
                   : ''
               }`}
             >
               {/* Toggle Switch */}
-              <div className="flex items-center justify-between pb-3 border-b border-zinc-200">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
                 <div>
-                  <p className="text-xs font-semibold text-zinc-950">Show On-Screen Text</p>
-                  <p className="text-[11px] text-zinc-500">Hook headline & visual callouts</p>
+                  <p className="text-xs font-semibold text-slate-100">Show On-Screen Text</p>
+                  <p className="text-[11px] text-slate-400">Hook headline & visual callouts</p>
                 </div>
                 <button
                   type="button"
@@ -7893,8 +8132,8 @@ export function StudioWorkspace({
                   }
                   className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
                     activeClip.onScreenTextEnabled
-                      ? 'bg-zinc-950 border-zinc-950'
-                      : 'bg-zinc-200 border-zinc-300'
+                      ? 'bg-indigo-600 border-indigo-500'
+                      : 'bg-slate-700 border-slate-600'
                   }`}
                 >
                   <span
@@ -7908,7 +8147,7 @@ export function StudioWorkspace({
               {/* AI On-Screen Text Generator */}
               <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-zinc-800">
+                  <label className="block text-xs font-semibold text-slate-200">
                     AI Text Mode
                   </label>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -7923,10 +8162,10 @@ export function StudioWorkspace({
                         key={m.id}
                         type="button"
                         onClick={() => setOnScreenAiMode(m.id)}
-                        className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                        className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
                           onScreenAiMode === m.id
-                            ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                            ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                            : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                         }`}
                       >
                         {m.label}
@@ -7936,7 +8175,7 @@ export function StudioWorkspace({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="onscreen-ai-prompt" className="block text-xs font-medium text-zinc-700">
+                  <label htmlFor="onscreen-ai-prompt" className="block text-xs font-medium text-slate-300">
                     Topic / Angle (Optional)
                   </label>
                   <input
@@ -7945,7 +8184,7 @@ export function StudioWorkspace({
                     value={onScreenPrompt}
                     onChange={(e) => setOnScreenPrompt(e.target.value)}
                     placeholder="e.g. Highlight the #1 mistake"
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950"
+                    className="w-full rounded-lg border border-slate-700/80 bg-[#0E1420] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
 
@@ -7954,7 +8193,7 @@ export function StudioWorkspace({
                     type="button"
                     disabled={isGeneratingOnScreen}
                     onClick={handleGenerateOnScreen}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    className="ui-btn-primary w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
@@ -7982,7 +8221,7 @@ export function StudioWorkspace({
                           ],
                         });
                       }}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:border-zinc-400 text-zinc-900 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                      className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap"
                     >
                       <Type className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Use Score Opening Hook Line</span>
@@ -7992,9 +8231,9 @@ export function StudioWorkspace({
               </div>
 
               {/* Style & Position Controls */}
-              <div className="space-y-3 pt-4 border-t border-zinc-200">
+              <div className="space-y-3 pt-4 border-t border-slate-800">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-zinc-800">Overlay Style</label>
+                  <label className="block text-xs font-semibold text-slate-200">Overlay Style</label>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
@@ -8016,10 +8255,10 @@ export function StudioWorkspace({
                           onClick={() =>
                             onUpdateClip(activeClip.id, { onScreenTextStyle: st.id })
                           }
-                          className={`py-1.5 px-2.5 rounded-lg text-xs font-medium text-left transition-colors whitespace-nowrap cursor-pointer border ${
+                          className={`py-1.5 px-2.5 rounded-lg text-xs font-medium text-left transition-all whitespace-nowrap cursor-pointer border ${
                             activeStyle === st.id
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {st.label}
@@ -8031,10 +8270,10 @@ export function StudioWorkspace({
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-zinc-800">
+                    <label className="block text-xs font-semibold text-slate-200">
                       Overlay Animation
                     </label>
-                    <span className="text-[10px] text-zinc-500">Default: Static</span>
+                    <span className="text-[10px] text-slate-500">Default: Static</span>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {onScreenAnimationChoices.map((anim) => {
@@ -8046,10 +8285,10 @@ export function StudioWorkspace({
                           onClick={() =>
                             onUpdateClip(activeClip.id, { onScreenTextAnimation: anim.id })
                           }
-                          className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors whitespace-nowrap cursor-pointer border ${
+                          className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-all whitespace-nowrap cursor-pointer border ${
                             activeAnim === anim.id
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {anim.label}
@@ -8075,10 +8314,10 @@ export function StudioWorkspace({
                       ? Math.round(activeClip.onScreenTextBoxHeight)
                       : 0;
                   return (
-                    <div className="space-y-3 pt-2 border-t border-zinc-100">
+                    <div className="space-y-3 pt-2 border-t border-slate-800">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <label className="font-semibold text-zinc-800">On-Screen Text Size</label>
+                          <label className="font-semibold text-slate-200">On-Screen Text Size</label>
                           <div className="flex items-center gap-1.5">
                             <CompactNumberInput
                               ariaLabel="On-screen text size percentage"
@@ -8099,7 +8338,7 @@ export function StudioWorkspace({
                                 onClick={() =>
                                   onUpdateClip(activeClip.id, { onScreenTextSize: 1 })
                                 }
-                                className="text-[10px] text-zinc-500 hover:text-zinc-950 cursor-pointer whitespace-nowrap"
+                                className="text-[10px] text-slate-400 hover:text-slate-100 cursor-pointer whitespace-nowrap"
                               >
                                 Reset
                               </button>
@@ -8118,7 +8357,7 @@ export function StudioWorkspace({
                               onScreenTextSize: Number(e.target.value),
                             })
                           }
-                          className="w-full accent-zinc-950 cursor-pointer"
+                          className="w-full accent-indigo-500 cursor-pointer"
                         />
                         <div className="grid grid-cols-5 gap-1 text-[10px] font-mono">
                           {[0.75, 1, 1.25, 1.5, 2].map((sOpt) => (
@@ -8128,10 +8367,10 @@ export function StudioWorkspace({
                               onClick={() =>
                                 onUpdateClip(activeClip.id, { onScreenTextSize: sOpt })
                               }
-                              className={`py-1 rounded border cursor-pointer transition-colors whitespace-nowrap ${
+                              className={`py-1 rounded border cursor-pointer transition-all whitespace-nowrap ${
                                 Math.abs(curSize - sOpt) < 0.03
-                                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                                  : 'bg-zinc-50 border-zinc-200 hover:border-zinc-400 text-zinc-700'
+                                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                                  : 'bg-[#182032] border-slate-800 hover:border-indigo-400/50 text-slate-300 hover:text-slate-100'
                               }`}
                             >
                               {Math.round(sOpt * 100)}%
@@ -8140,13 +8379,13 @@ export function StudioWorkspace({
                         </div>
                       </div>
 
-                      <div className="space-y-2 pt-1.5 border-t border-zinc-100">
+                      <div className="space-y-2 pt-1.5 border-t border-slate-800">
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <span className="text-xs font-semibold text-zinc-800 block">
+                            <span className="text-xs font-semibold text-slate-200 block">
                               Label Box Size
                             </span>
-                            <span className="text-[10px] text-zinc-500 block">
+                            <span className="text-[10px] text-slate-400 block">
                               Changes label box only (text stays unchanged)
                             </span>
                           </div>
@@ -8159,7 +8398,7 @@ export function StudioWorkspace({
                                   onScreenTextBoxHeight: undefined,
                                 })
                               }
-                              className="text-[10px] font-medium text-zinc-600 hover:text-zinc-950 underline cursor-pointer whitespace-nowrap"
+                              className="text-[10px] font-medium text-slate-400 hover:text-slate-100 underline cursor-pointer whitespace-nowrap"
                             >
                               Auto Both
                             </button>
@@ -8168,7 +8407,7 @@ export function StudioWorkspace({
                         <div className="grid grid-cols-2 gap-2.5">
                           <div className="space-y-1">
                             <div className="flex items-center justify-between text-[11px]">
-                              <span className="font-medium text-zinc-700">Width</span>
+                              <span className="font-medium text-slate-300">Width</span>
                               <div className="flex items-center gap-1.5">
                                 {curBoxW > 0 ? (
                                   <>
@@ -8176,7 +8415,7 @@ export function StudioWorkspace({
                                       ariaLabel="Label box width percentage"
                                       value={curBoxW}
                                       min={1}
-                                      max={1000}
+                                      max={Infinity}
                                       step={1}
                                       decimals={0}
                                       suffix="%"
@@ -8193,13 +8432,13 @@ export function StudioWorkspace({
                                           onScreenTextBoxWidth: undefined,
                                         })
                                       }
-                                      className="text-[10px] text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                                      className="text-[10px] text-slate-400 hover:text-slate-100 cursor-pointer"
                                     >
                                       Auto
                                     </button>
                                   </>
                                 ) : (
-                                  <span className="font-mono text-[10px] text-zinc-500">Auto</span>
+                                  <span className="font-mono text-[10px] text-slate-500">Auto</span>
                                 )}
                               </div>
                             </div>
@@ -8215,13 +8454,13 @@ export function StudioWorkspace({
                                   onScreenTextBoxWidth: Number(e.target.value),
                                 })
                               }
-                              className="w-full accent-zinc-950 cursor-pointer"
+                              className="w-full accent-indigo-500 cursor-pointer"
                             />
                           </div>
 
                           <div className="space-y-1">
                             <div className="flex items-center justify-between text-[11px]">
-                              <span className="font-medium text-zinc-700">Height</span>
+                              <span className="font-medium text-slate-300">Height</span>
                               <div className="flex items-center gap-1.5">
                                 {curBoxH > 0 ? (
                                   <>
@@ -8229,7 +8468,7 @@ export function StudioWorkspace({
                                       ariaLabel="Label box height percentage"
                                       value={curBoxH}
                                       min={1}
-                                      max={1000}
+                                      max={Infinity}
                                       step={1}
                                       decimals={0}
                                       suffix="%"
@@ -8246,13 +8485,13 @@ export function StudioWorkspace({
                                           onScreenTextBoxHeight: undefined,
                                         })
                                       }
-                                      className="text-[10px] text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                                      className="text-[10px] text-slate-400 hover:text-slate-100 cursor-pointer"
                                     >
                                       Auto
                                     </button>
                                   </>
                                 ) : (
-                                  <span className="font-mono text-[10px] text-zinc-500">Auto</span>
+                                  <span className="font-mono text-[10px] text-slate-500">Auto</span>
                                 )}
                               </div>
                             </div>
@@ -8268,7 +8507,7 @@ export function StudioWorkspace({
                                   onScreenTextBoxHeight: Number(e.target.value),
                                 })
                               }
-                              className="w-full accent-zinc-950 cursor-pointer"
+                              className="w-full accent-indigo-500 cursor-pointer"
                             />
                           </div>
                         </div>
@@ -8279,8 +8518,8 @@ export function StudioWorkspace({
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-zinc-800">Position</label>
-                    <span className="text-[10px] text-zinc-500">Drag on video or adjust sliders</span>
+                    <label className="block text-xs font-semibold text-slate-200">Position</label>
+                    <span className="text-[10px] text-slate-500">Drag on video or adjust sliders</span>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
@@ -8307,10 +8546,10 @@ export function StudioWorkspace({
                               onScreenTextY: pos.y,
                             })
                           }
-                          className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors whitespace-nowrap cursor-pointer border ${
+                          className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-all whitespace-nowrap cursor-pointer border ${
                             isPresetMatched || (activePos === pos.id && activeClip.onScreenTextY === pos.y && (activeClip.onScreenTextX ?? 50) === 50)
-                              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                              : 'bg-[#182032] text-slate-300 border-slate-800 hover:border-indigo-400/50 hover:text-slate-100'
                           }`}
                         >
                           {pos.label}
@@ -8334,7 +8573,7 @@ export function StudioWorkspace({
                       <div className="pt-2 space-y-2">
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-medium text-zinc-700">Vertical Position (Y)</span>
+                            <span className="font-medium text-slate-300">Vertical Position (Y)</span>
                             <CompactNumberInput
                               ariaLabel="On-screen text vertical position"
                               value={curY}
@@ -8360,13 +8599,13 @@ export function StudioWorkspace({
                                 onScreenTextY: Number(e.target.value),
                               })
                             }
-                            className="w-full accent-zinc-950 cursor-pointer"
+                            className="w-full accent-indigo-500 cursor-pointer"
                           />
                         </div>
 
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-medium text-zinc-700">Horizontal Position (X)</span>
+                            <span className="font-medium text-slate-300">Horizontal Position (X)</span>
                             <div className="flex items-center gap-2">
                               <CompactNumberInput
                                 ariaLabel="On-screen text horizontal position"
@@ -8386,7 +8625,7 @@ export function StudioWorkspace({
                                   onClick={() =>
                                     onUpdateClip(activeClip.id, { onScreenTextX: 50 })
                                   }
-                                  className="text-[10px] text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                                  className="text-[10px] text-slate-400 hover:text-slate-100 cursor-pointer"
                                 >
                                   Center
                                 </button>
@@ -8405,7 +8644,7 @@ export function StudioWorkspace({
                                 onScreenTextX: Number(e.target.value),
                               })
                             }
-                            className="w-full accent-zinc-950 cursor-pointer"
+                            className="w-full accent-indigo-500 cursor-pointer"
                           />
                         </div>
                       </div>
@@ -8415,9 +8654,9 @@ export function StudioWorkspace({
               </div>
 
               {/* Manual Add & Editable Overlay List */}
-              <div className="space-y-2.5 pt-4 border-t border-zinc-200">
+              <div className="space-y-2.5 pt-4 border-t border-slate-800">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-800">
+                  <span className="text-xs font-semibold text-slate-200">
                     Text Overlays ({activeClip.onScreenTexts?.length || 0})
                   </span>
                   <button
@@ -8444,7 +8683,7 @@ export function StudioWorkspace({
                         onScreenTexts: [...(activeClip.onScreenTexts || []), newItem],
                       });
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-zinc-200 hover:border-zinc-400 text-xs font-medium text-zinc-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Add Text Overlay</span>
@@ -8452,11 +8691,11 @@ export function StudioWorkspace({
                 </div>
 
                 {(!activeClip.onScreenTexts || activeClip.onScreenTexts.length === 0) ? (
-                  <p className="text-xs text-zinc-500 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-center">
+                  <p className="text-xs text-slate-400 rounded-lg border border-slate-800 bg-[#121826] p-3 text-center">
                     Generate an AI hook/callout above or add a manual overlay.
                   </p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="animate-ui-list space-y-2">
                     {activeClip.onScreenTexts.map((item, idx) => {
                       const isCurrent = currentTime >= item.start && currentTime <= item.end;
                       const relStart = Number(Math.max(0, item.start - activeClip.startTime).toFixed(1));
@@ -8470,15 +8709,15 @@ export function StudioWorkspace({
                           key={item.id}
                           className={`rounded-lg border p-2.5 space-y-2 transition-colors ${
                             isCurrent
-                              ? 'border-zinc-950 bg-zinc-100'
-                              : 'border-zinc-200 bg-white'
+                              ? 'border-indigo-500/70 bg-indigo-500/12'
+                              : 'border-slate-800 bg-[#121826]'
                           }`}
                         >
-                          <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500 tabular-nums">
+                          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 tabular-nums">
                             <button
                               type="button"
                               onClick={() => onSeekTo(item.start)}
-                              className="hover:text-zinc-950 cursor-pointer"
+                              className="hover:text-indigo-300 cursor-pointer transition-colors"
                             >
                               {formatTimecode(item.start, true)} → {formatTimecode(item.end, true)}
                             </button>
@@ -8493,7 +8732,7 @@ export function StudioWorkspace({
                                   );
                                   onUpdateClip(activeClip.id, { onScreenTexts: next });
                                 }}
-                                className="text-zinc-400 hover:text-red-600 transition-colors cursor-pointer"
+                                className="text-slate-500 hover:text-red-400 transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
@@ -8510,11 +8749,11 @@ export function StudioWorkspace({
                               );
                               onUpdateClip(activeClip.id, { onScreenTexts: next });
                             }}
-                            className="w-full bg-white border border-zinc-200 rounded px-2 py-1 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950"
+                            className="w-full bg-[#0E1420] border border-slate-700/80 rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
                           />
 
                           <div className="grid grid-cols-2 gap-2 text-[11px]">
-                            <label className="flex items-center justify-between gap-1.5 bg-zinc-50 border border-zinc-200 rounded px-2 py-1 text-zinc-500">
+                            <label className="flex items-center justify-between gap-1.5 bg-[#0E1420] border border-slate-700/80 rounded px-2 py-1 text-slate-400">
                               <span>In (s)</span>
                               <input
                                 type="number"
@@ -8530,10 +8769,10 @@ export function StudioWorkspace({
                                   );
                                   onUpdateClip(activeClip.id, { onScreenTexts: next });
                                 }}
-                                className="w-12 bg-transparent text-right font-mono text-zinc-950 tabular-nums focus:outline-none"
+                                className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
                               />
                             </label>
-                            <label className="flex items-center justify-between gap-1.5 bg-zinc-50 border border-zinc-200 rounded px-2 py-1 text-zinc-500">
+                            <label className="flex items-center justify-between gap-1.5 bg-[#0E1420] border border-slate-700/80 rounded px-2 py-1 text-slate-400">
                               <span>Out (s)</span>
                               <input
                                 type="number"
@@ -8549,7 +8788,7 @@ export function StudioWorkspace({
                                   );
                                   onUpdateClip(activeClip.id, { onScreenTexts: next });
                                 }}
-                                className="w-12 bg-transparent text-right font-mono text-zinc-950 tabular-nums focus:outline-none"
+                                className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
                               />
                             </label>
                           </div>
@@ -8566,22 +8805,182 @@ export function StudioWorkspace({
             <div
               id="tool-ai-score"
               data-tool-anchor="tool-ai-score"
-              className={`space-y-5 rounded-xl transition-all duration-150 ${
+              className={`animate-ui-enter space-y-5 rounded-xl transition-all duration-150 ${
                 highlightedToolAnchor === 'tool-ai-score'
-                  ? 'ring-2 ring-zinc-950/20 p-2 -m-2 bg-white'
+                  ? 'ring-2 ring-indigo-500/30 p-2 -m-2 bg-[#121826]'
                   : ''
               }`}
             >
-              <div className="flex items-baseline justify-between border-b border-zinc-200 pb-4">
+              {/* AI 2-Second Hook Detector Card */}
+              <div
+                id="tool-ai-hook-detector"
+                data-tool-anchor="tool-ai-hook-detector"
+                className={`rounded-xl border bg-[#0E1420] p-3.5 space-y-3 transition-all duration-150 ${
+                  highlightedToolAnchor === 'tool-ai-hook-detector'
+                    ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+                    : 'border-slate-800'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Zap
+                        className={`w-4 h-4 shrink-0 ${
+                          activeHookTone.isPriority ? 'text-emerald-400' : 'text-indigo-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <h3 className="text-xs font-semibold text-slate-100">
+                        AI 2-Second Hook Detector
+                      </h3>
+                    </div>
+                    <p className={`text-xs font-semibold mt-1 ${activeHookTone.textClass}`}>
+                      {activeHookTone.label} · {activeClip.hookType || activeClip.hookAnalysis?.hookType || 'Unscanned'}
+                    </p>
+                    <p className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5">
+                      Hook Window: {formatTimecode(activeHookWindow.hookTimestampStart, true)} –{' '}
+                      {formatTimecode(activeHookWindow.hookTimestampEnd, true)}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className={`text-2xl font-mono font-bold tabular-nums ${activeHookTone.textClass}`}>
+                      {activeHookScore}
+                      <span className="text-xs text-slate-500 font-normal">/100</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSeekTo(activeHookWindow.hookTimestampStart)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-300 hover:text-indigo-200 cursor-pointer mt-0.5"
+                    >
+                      <Play className="w-3 h-3" aria-hidden="true" />
+                      <span>Play 2s Hook</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${activeHookTone.barClass}`}
+                    style={{ width: `${activeHookScore}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {onDetectClipHook && (
+                    <button
+                      type="button"
+                      disabled={isDetectingClipHook || Boolean(isDetectingProjectHooks)}
+                      onClick={handleRunSingleClipHookScan}
+                      className="ui-btn-primary inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {isDetectingClipHook ? 'Analyzing 2s...' : 'Analyze Clip 2s Hook'}
+                      </span>
+                    </button>
+                  )}
+                  {onDetectProjectHooks && (
+                    <button
+                      type="button"
+                      disabled={Boolean(isDetectingProjectHooks) || isDetectingClipHook}
+                      onClick={() => handleRunProjectHookScan('clips')}
+                      className="ui-btn-secondary border inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <ArrowUpDown className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
+                      <span>
+                        {isDetectingProjectHooks === 'clips'
+                          ? 'Scanning All...'
+                          : 'Scan & Rank All'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {onDetectProjectHooks && (
+                  <button
+                    type="button"
+                    disabled={Boolean(isDetectingProjectHooks) || isDetectingClipHook}
+                    onClick={() => handleRunProjectHookScan('discover')}
+                    className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
+                    <span>
+                      {isDetectingProjectHooks === 'discover'
+                        ? 'Discovering High-Hook Moments Across Video...'
+                        : 'Discover New >80 Hook Clips in Video'}
+                    </span>
+                  </button>
+                )}
+
+                {hookDetectorError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300 leading-snug"
+                  >
+                    {hookDetectorError}
+                  </p>
+                )}
+
+                {hookDetectorNote && !hookDetectorError && (
+                  <p className="animate-ui-list rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-200 leading-snug">
+                    {hookDetectorNote}
+                  </p>
+                )}
+
+                {activeClip.hookAnalysis ? (
+                  <div className="space-y-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                    {activeClip.hookAnalysis.openingTranscript && (
+                      <div className="space-y-0.5">
+                        <span className="font-semibold text-slate-300">First 2s Transcript:</span>
+                        <p className="text-slate-100 leading-snug">
+                          “{activeClip.hookAnalysis.openingTranscript}”
+                        </p>
+                      </div>
+                    )}
+                    {activeClip.hookAnalysis.audioSignal && (
+                      <div className="space-y-0.5">
+                        <span className="font-semibold text-slate-300">Audio Signal:</span>
+                        <p className="text-slate-400 leading-snug">
+                          {activeClip.hookAnalysis.audioSignal}
+                        </p>
+                      </div>
+                    )}
+                    {activeClip.hookAnalysis.visualSignal && (
+                      <div className="space-y-0.5">
+                        <span className="font-semibold text-slate-300">Visual Signal:</span>
+                        <p className="text-slate-400 leading-snug">
+                          {activeClip.hookAnalysis.visualSignal}
+                        </p>
+                      </div>
+                    )}
+                    {activeClip.hookAnalysis.reason && (
+                      <div className="space-y-0.5">
+                        <span className="font-semibold text-slate-300">Hook Verdict:</span>
+                        <p className="text-slate-300 leading-snug">
+                          {activeClip.hookAnalysis.reason}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400 leading-snug pt-1">
+                    Click “Analyze Clip 2s Hook” to inspect the first 2 seconds with real AI audio,
+                    opening frames, and transcript analysis. Clips scoring above {HOOK_PRIORITY_THRESHOLD} are
+                    automatically prioritized.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-baseline justify-between border-b border-slate-800 pb-4">
                 <div>
-                  <p className="text-xs text-zinc-500">Virality Potential</p>
+                  <p className="text-xs text-slate-400">Virality Potential</p>
                   <p className={`text-sm font-semibold mt-0.5 ${scoreTone.textClass}`}>
                     {scoreTone.label}
                   </p>
                 </div>
-                <div className="text-3xl font-mono font-bold text-zinc-950 tabular-nums">
+                <div className="text-3xl font-mono font-bold text-slate-100 tabular-nums">
                   {activeClip.viralityScore}
-                  <span className="text-sm text-zinc-400 font-normal">/100</span>
+                  <span className="text-sm text-slate-500 font-normal">/100</span>
                 </div>
               </div>
 
@@ -8596,12 +8995,12 @@ export function StudioWorkspace({
                 ).map((metric) => (
                   <div key={metric.key} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-700">{metric.label}</span>
-                      <span className="font-mono text-zinc-950 tabular-nums">{metric.val}/100</span>
+                      <span className="text-slate-300">{metric.label}</span>
+                      <span className="font-mono text-slate-100 tabular-nums">{metric.val}/100</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                       <div
-                        className="h-full bg-zinc-950 rounded-full"
+                        className="h-full bg-indigo-500 rounded-full"
                         style={{ width: `${metric.val}%` }}
                       />
                     </div>
@@ -8610,9 +9009,9 @@ export function StudioWorkspace({
               </div>
 
               {activeClip.hook && (
-                <div className="space-y-2 pt-3 border-t border-zinc-200">
+                <div className="space-y-2 pt-3 border-t border-slate-800">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <p className="text-xs font-semibold text-zinc-800">Opening Hook Line</p>
+                    <p className="text-xs font-semibold text-slate-200">Opening Hook Line</p>
                     {(() => {
                       const hookStr = activeClip.hook.trim();
                       const formattedHook = formatHookLinesFromText(hookStr);
@@ -8644,10 +9043,10 @@ export function StudioWorkspace({
                                 ],
                               });
                             }}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                               isActiveOnScreen
-                                ? 'bg-zinc-950 text-white border-zinc-950'
-                                : 'bg-white text-zinc-900 border-zinc-200 hover:border-zinc-400'
+                                ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                                : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white'
                             }`}
                           >
                             <Type className="w-3 h-3" aria-hidden="true" />
@@ -8669,10 +9068,10 @@ export function StudioWorkspace({
                                 },
                               });
                             }}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                               isInHookBar
-                                ? 'bg-zinc-950 text-white border-zinc-950'
-                                : 'bg-white text-zinc-900 border-zinc-200 hover:border-zinc-400'
+                                ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                                : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white'
                             }`}
                           >
                             <Gamepad2 className="w-3 h-3" aria-hidden="true" />
@@ -8682,22 +9081,22 @@ export function StudioWorkspace({
                       );
                     })()}
                   </div>
-                  <p className="text-xs text-zinc-800 leading-relaxed bg-zinc-50 border border-zinc-200 rounded-lg p-3">
+                  <p className="text-xs text-slate-200 leading-relaxed bg-[#121826] border border-slate-800 rounded-lg p-3">
                     “{activeClip.hook}”
                   </p>
                 </div>
               )}
 
               {activeClip.onScreenTexts?.some((t) => t.text.trim()) && (
-                <div className="space-y-2 pt-3 border-t border-zinc-200">
+                <div className="space-y-2 pt-3 border-t border-slate-800">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-zinc-800">
+                    <p className="text-xs font-semibold text-slate-200">
                       On-Screen Text → Hook Bar
                     </p>
                     <button
                       type="button"
                       onClick={() => setInspectorTab('hook')}
-                      className="text-[11px] font-medium text-zinc-600 hover:text-zinc-950 underline cursor-pointer"
+                      className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 underline cursor-pointer"
                     >
                       Open Hook Bar
                     </button>
@@ -8713,9 +9112,9 @@ export function StudioWorkspace({
                         return (
                           <div
                             key={item.id}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-2"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#121826] px-2.5 py-2"
                           >
-                            <span className="text-xs text-zinc-800 truncate">{item.text}</span>
+                            <span className="text-xs text-slate-200 truncate">{item.text}</span>
                             <button
                               type="button"
                               onClick={() => {
@@ -8730,10 +9129,10 @@ export function StudioWorkspace({
                                   },
                                 });
                               }}
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                                 isActiveInHookBar
-                                  ? 'bg-zinc-950 text-white border-zinc-950'
-                                  : 'bg-white text-zinc-900 border-zinc-200 hover:border-zinc-400'
+                                  ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                                  : 'bg-[#182032] text-slate-200 border-slate-700/80 hover:border-indigo-400/60 hover:text-white'
                               }`}
                             >
                               <Gamepad2 className="w-3 h-3" aria-hidden="true" />
@@ -8748,8 +9147,8 @@ export function StudioWorkspace({
 
               {activeClip.reason && (
                 <div className="space-y-1.5">
-                  <p className="text-xs font-semibold text-zinc-800">Why It Works</p>
-                  <p className="text-xs text-zinc-600 leading-relaxed">{activeClip.reason}</p>
+                  <p className="text-xs font-semibold text-slate-200">Why It Works</p>
+                  <p className="text-xs text-slate-400 leading-relaxed">{activeClip.reason}</p>
                 </div>
               )}
 
@@ -8767,24 +9166,24 @@ export function StudioWorkspace({
         <div
           id="tool-normal-export"
           data-tool-anchor="tool-normal-export"
-          className={`p-3.5 sm:p-4 border-t border-zinc-200 bg-zinc-50 space-y-3 shrink-0 transition-all duration-150 ${
+          className={`p-3.5 sm:p-4 border-t border-slate-800 bg-[#0E1420] space-y-3 shrink-0 transition-all duration-150 ${
             highlightedToolAnchor === 'tool-normal-export'
-              ? 'ring-2 ring-inset ring-zinc-950'
+              ? 'ring-2 ring-inset ring-indigo-500/40'
               : ''
           }`}
         >
           <div className="flex items-center justify-between text-xs">
-            <span className="text-zinc-600 font-medium">Render Quality</span>
-            <div className="flex items-center gap-1 rounded-md bg-white p-0.5 border border-zinc-200">
+            <span className="text-slate-400 font-medium">Render Quality</span>
+            <div className="flex items-center gap-1 rounded-md bg-[#182032] p-0.5 border border-slate-800">
               {(['720p', '1080p'] as ExportQuality[]).map((q) => (
                 <button
                   key={q}
                   type="button"
                   onClick={() => setExportQuality(q)}
-                  className={`px-2.5 py-1 sm:py-0.5 rounded font-mono text-[11px] cursor-pointer ${
+                  className={`px-2.5 py-1 sm:py-0.5 rounded font-mono text-[11px] cursor-pointer transition-all ${
                     exportQuality === q
-                      ? 'bg-zinc-950 text-white font-semibold'
-                      : 'text-zinc-600 hover:text-zinc-950'
+                      ? 'bg-indigo-600 text-white font-semibold'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {q}
@@ -8796,7 +9195,7 @@ export function StudioWorkspace({
           {exportError && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800"
+              className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-300"
             >
               {exportError}
             </div>
@@ -8807,7 +9206,7 @@ export function StudioWorkspace({
               type="button"
               disabled={isExporting}
               onClick={handleExport}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 sm:py-2.5 min-h-[44px] sm:min-h-0 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="ui-btn-primary flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 sm:py-2.5 min-h-[44px] sm:min-h-0 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
               <span>{isExporting ? exportStage || 'Rendering MP4...' : 'Export MP4 Clip'}</span>
@@ -8817,7 +9216,7 @@ export function StudioWorkspace({
               type="button"
               title="Download SRT subtitle file"
               onClick={() => downloadSrtFile(activeClip)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-3 sm:py-2.5 min-h-[44px] sm:min-h-0 rounded-lg border border-zinc-200 bg-white hover:border-zinc-400 text-zinc-900 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              className="ui-btn-secondary border inline-flex items-center justify-center gap-1.5 px-3.5 py-3 sm:py-2.5 min-h-[44px] sm:min-h-0 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap"
             >
               <FileText className="w-3.5 h-3.5" aria-hidden="true" />
               <span>SRT</span>
@@ -8827,17 +9226,14 @@ export function StudioWorkspace({
           {latestExportForActive && !isExporting && (() => {
             const rec = latestExportForActive.record;
             const directHref =
-              (exportDownloadBlobUrl?.exportId === rec.id ? exportDownloadBlobUrl.url : null) ||
-              (rec.sizeBytes > 0 && rec.sizeBytes <= DIRECT_DOWNLOAD_MAX_BYTES
-                ? mediaUrl(rec.downloadUrl)
-                : null);
+              exportDownloadBlobUrl?.exportId === rec.id ? exportDownloadBlobUrl.url : null;
 
             if (directHref) {
               return (
                 <a
                   href={directHref}
                   download={rec.filename}
-                  className="w-full flex items-center justify-between rounded-lg border border-zinc-950 bg-zinc-100 px-3 py-2.5 sm:py-2 text-xs text-zinc-950 hover:bg-zinc-200 transition-colors cursor-pointer text-left"
+                  className="animate-ui-list w-full flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-3 py-2.5 sm:py-2 text-xs text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer text-left"
                 >
                   <span className="truncate font-medium">
                     {latestExportForActive.isOutdated ? 'Previous: ' : 'Ready: '}
@@ -8853,7 +9249,7 @@ export function StudioWorkspace({
                 type="button"
                 disabled={isDownloadingExport}
                 onClick={() => handleDownloadRecord(rec)}
-                className="w-full flex items-center justify-between rounded-lg border border-zinc-950 bg-zinc-100 px-3 py-2.5 sm:py-2 text-xs text-zinc-950 hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-60 text-left"
+                className="animate-ui-list w-full flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-3 py-2.5 sm:py-2 text-xs text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer disabled:opacity-60 text-left"
               >
                 <span className="truncate font-medium">
                   {latestExportForActive.isOutdated ? 'Previous: ' : 'Ready: '}

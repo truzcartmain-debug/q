@@ -109,21 +109,21 @@ export function TopBar({
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-zinc-200/90 bg-white/95 backdrop-blur-sm px-2 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-3 md:gap-4 shrink-0">
-        {/* Zone 1: Monochrome Wordmark */}
+      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-slate-800/90 bg-[#0E1420]/95 backdrop-blur-md px-2 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-3 md:gap-4 shrink-0">
+        {/* Zone 1: Brand Wordmark */}
         <button
           type="button"
           onClick={() => onTabChange('library')}
           title="Return to KlipCut Library"
-          className="flex items-center gap-1.5 sm:gap-2 text-sm sm:text-base md:text-lg font-bold tracking-tight text-zinc-950 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 rounded-md px-0.5 cursor-pointer"
+          className="group flex items-center gap-1.5 sm:gap-2 text-sm sm:text-base md:text-lg font-bold tracking-tight text-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-md px-0.5 cursor-pointer"
         >
-          <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-zinc-950 text-white flex items-center justify-center shrink-0 shadow-xs">
+          <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-[0_4px_12px_-2px_rgba(79,70,229,0.65)] group-hover:scale-105 transition-transform duration-150">
             <Scissors className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
           </span>
           <span className="font-display">KlipCut</span>
         </button>
 
-        {/* Zone 2: Clean single-line nav links with subtle workspace icons (Desktop) */}
+        {/* Zone 2: Clean single-line nav links (Desktop) */}
         <nav aria-label="Primary Workspace" className="hidden md:flex items-center gap-0.5 lg:gap-1.5 overflow-x-auto min-w-0">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -135,17 +135,21 @@ export function TopBar({
                 disabled={item.disabled}
                 title={item.title}
                 onClick={() => onTabChange(item.id)}
-                className={`relative h-12 md:h-14 px-2 lg:px-2.5 inline-flex items-center gap-1.5 text-xs lg:text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 tabular-nums ${
+                className={`relative h-12 md:h-14 px-2.5 lg:px-3 inline-flex items-center gap-1.5 text-xs lg:text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 tabular-nums ${
                   item.disabled
-                    ? 'text-zinc-300 cursor-not-allowed'
+                    ? 'text-slate-600 cursor-not-allowed'
                     : isActive
-                    ? 'text-zinc-950 font-semibold cursor-pointer'
-                    : 'text-zinc-500 hover:text-zinc-950 cursor-pointer'
+                    ? 'text-white font-semibold cursor-pointer'
+                    : 'text-slate-400 hover:text-slate-100 cursor-pointer'
                 }`}
               >
                 <Icon
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    item.disabled ? 'text-zinc-300' : isActive ? 'text-zinc-950' : 'text-zinc-400'
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                    item.disabled
+                      ? 'text-slate-600'
+                      : isActive
+                      ? 'text-indigo-400 scale-105'
+                      : 'text-slate-500'
                   }`}
                   aria-hidden="true"
                 />
@@ -153,7 +157,7 @@ export function TopBar({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-2 bottom-0 h-0.5 bg-zinc-950 rounded-t"
+                    className="absolute inset-x-2 bottom-0 h-0.5 bg-gradient-to-r from-indigo-500 via-indigo-400 to-sky-400 rounded-t animate-ui-enter"
                   />
                 )}
               </button>
@@ -161,17 +165,17 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: AI Usage + Account Sign-In / Profile + Primary Upload CTA */}
-        <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
+        {/* Zone 3: AI Usage + Account + Primary Upload CTA */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {onOpenAiUsage && (
             <button
               type="button"
               onClick={onOpenAiUsage}
               title="Open AI Usage & Quota Dashboard"
               aria-label="Open AI Usage & Quota Dashboard"
-              className="inline-flex items-center justify-center gap-1.5 px-1.5 sm:px-2.5 py-1.5 md:py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-800 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
+              className="ui-btn-secondary inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 md:py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
             >
-              <Activity className="w-3.5 h-3.5 text-zinc-700" aria-hidden="true" />
+              <Activity className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
               <span className="hidden lg:inline">AI Usage</span>
             </button>
           )}
@@ -181,21 +185,21 @@ export function TopBar({
                 type="button"
                 onClick={() => setAccountMenuOpen((v) => !v)}
                 title={`Signed in as ${user.name}`}
-                className="inline-flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-xs font-semibold text-zinc-900 transition-colors duration-150 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
+                className="ui-btn-secondary inline-flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
               >
-                <span className="w-5 h-5 rounded-md bg-zinc-950 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-md bg-indigo-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {userInitial}
                 </span>
                 <span className="hidden sm:inline max-w-[110px] truncate">{user.name}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
               </button>
 
               {accountMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-60 rounded-xl border border-zinc-200 bg-white shadow-lg p-3 z-50 space-y-2.5">
-                  <div className="space-y-0.5 border-b border-zinc-100 pb-2">
-                    <p className="text-xs font-semibold text-zinc-950 truncate">{user.name}</p>
-                    <p className="text-[11px] text-zinc-500 truncate">{user.email}</p>
-                    <p className="text-[10px] font-medium text-emerald-700 pt-0.5">
+                <div className="animate-ui-modal absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-700/80 bg-[#141C2B] shadow-2xl p-3 z-50 space-y-2.5">
+                  <div className="space-y-0.5 border-b border-slate-800 pb-2">
+                    <p className="text-xs font-semibold text-white truncate">{user.name}</p>
+                    <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                    <p className="text-[10px] font-medium text-emerald-400 pt-0.5">
                       Presets &amp; settings saved to account
                     </p>
                   </div>
@@ -205,7 +209,7 @@ export function TopBar({
                       setAccountMenuOpen(false);
                       onSignOut();
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-700 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-red-300 hover:bg-red-500/15 transition-colors cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Sign Out</span>
@@ -219,9 +223,9 @@ export function TopBar({
               onClick={onOpenAuth}
               title="Sign in to sync your saved presets and settings"
               aria-label="Sign In"
-              className="inline-flex items-center gap-1.5 px-1.5 sm:px-3 py-1.5 md:py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
+              className="ui-btn-secondary inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 md:py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
             >
-              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+              <LogIn className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
               <span className="hidden sm:inline">Sign In</span>
             </button>
           )}
@@ -230,7 +234,7 @@ export function TopBar({
             type="button"
             onClick={onUploadClick}
             title="Upload a new video from your device"
-            className="inline-flex items-center gap-1 sm:gap-1.5 md:gap-2 px-2 sm:px-3.5 md:px-4 py-1.5 md:py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 active:scale-[0.98] text-white text-[11px] sm:text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
+            className="ui-btn-primary inline-flex items-center gap-1 sm:gap-1.5 md:gap-2 px-2.5 sm:px-3.5 md:px-4 py-1.5 md:py-2 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
           >
             <Upload className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.3]" aria-hidden="true" />
             <span className="sm:hidden">Upload</span>
@@ -242,7 +246,7 @@ export function TopBar({
       {/* Mobile Bottom Thumb Navigation Bar */}
       <nav
         aria-label="Mobile Workspace Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 backdrop-blur-md border-t border-zinc-200 grid grid-cols-5 items-center px-1"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0E1420]/95 backdrop-blur-md border-t border-slate-800/90 grid grid-cols-5 items-center px-1"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -256,10 +260,10 @@ export function TopBar({
               onClick={() => onTabChange(item.id)}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 item.disabled
-                  ? 'text-zinc-300 cursor-not-allowed'
+                  ? 'text-slate-600 cursor-not-allowed'
                   : isActive
-                  ? 'text-zinc-950 font-semibold bg-zinc-100'
-                  : 'text-zinc-500 active:bg-zinc-100'
+                  ? 'text-white font-semibold bg-indigo-500/15 text-indigo-300'
+                  : 'text-slate-400 active:bg-slate-800/70'
               }`}
             >
               <Icon className="w-5 h-5" aria-hidden="true" />

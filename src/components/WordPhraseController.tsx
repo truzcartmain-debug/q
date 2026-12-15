@@ -46,10 +46,10 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
   };
 
   return (
-    <div className={compact ? 'space-y-2' : 'space-y-2.5 rounded-lg border border-zinc-200 bg-zinc-50/70 p-2.5'}>
+    <div className={compact ? 'space-y-2' : 'space-y-2.5 rounded-lg border border-slate-800 bg-[#182032]/75 p-2.5'}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-zinc-900">Word / Phrase Controller</span>
-        <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+        <span className="text-xs font-semibold text-slate-100">Word / Phrase Controller</span>
+        <span className="text-[10px] font-mono text-slate-400 tabular-nums">
           {effectiveMax === 1 ? '1 word/beat' : `Max ${effectiveMax}w`}
           {clip.captions.length > 0 ? ` · ${phraseCount} beats` : ''}
         </span>
@@ -67,10 +67,10 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
                   : 4,
             })
           }
-          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border ${
+          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap border ${
             currentMode === 'phrase'
-              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+              : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-white'
           }`}
         >
           Phrase (Max {currentMode === 'phrase' ? effectiveMax : clip.captionMaxWords && clip.captionMaxWords >= 2 ? clampCaptionMaxWords(clip.captionMaxWords) : 4} words)
@@ -83,10 +83,10 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
               captionMaxWords: 1,
             })
           }
-          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap border ${
+          className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap border ${
             currentMode === 'single-word'
-              ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+              : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-white'
           }`}
         >
           Single Word (1)
@@ -95,7 +95,7 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
 
       <div className="space-y-1.5 pt-0.5">
         <div className="flex items-center justify-between text-[11px]">
-          <span className="font-medium text-zinc-700">Max Words Per Phrase</span>
+          <span className="font-medium text-slate-300">Max Words Per Phrase</span>
           <CompactNumberInput
             ariaLabel="Maximum words per subtitle phrase"
             value={effectiveMax}
@@ -115,7 +115,7 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
           step={1}
           value={effectiveMax}
           onChange={(e) => setMaxWords(Number(e.target.value))}
-          className="w-full accent-zinc-950 cursor-pointer"
+          className="w-full accent-indigo-500 cursor-pointer"
         />
         <div className="grid grid-cols-7 gap-1">
           {QUICK_WORD_COUNTS.map((n) => {
@@ -126,10 +126,10 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
                 type="button"
                 aria-label={`Set max ${n} ${n === 1 ? 'word' : 'words'}`}
                 onClick={() => setMaxWords(n)}
-                className={`py-1 rounded text-[11px] font-mono transition-colors cursor-pointer border ${
+                className={`py-1 rounded text-[11px] font-mono transition-all cursor-pointer border ${
                   active
-                    ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                    : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                    ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                    : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-white'
                 }`}
               >
                 {n}

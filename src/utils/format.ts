@@ -28,12 +28,42 @@ export function formatBytes(bytes: number): string {
 
 export function getScoreLabel(score: number): { label: string; textClass: string; barClass: string } {
   if (score >= 88) {
-    return { label: 'High Viral', textClass: 'text-zinc-950', barClass: 'bg-zinc-950' };
+    return { label: 'High Viral', textClass: 'text-emerald-400', barClass: 'bg-emerald-500' };
   }
   if (score >= 75) {
-    return { label: 'Strong', textClass: 'text-zinc-700', barClass: 'bg-zinc-700' };
+    return { label: 'Strong', textClass: 'text-indigo-300', barClass: 'bg-indigo-500' };
   }
-  return { label: 'Solid', textClass: 'text-zinc-500', barClass: 'bg-zinc-400' };
+  return { label: 'Solid', textClass: 'text-slate-400', barClass: 'bg-slate-500' };
+}
+
+export function getHookScoreTone(score: number): {
+  label: string;
+  isPriority: boolean;
+  textClass: string;
+  barClass: string;
+} {
+  if (score > 80) {
+    return {
+      label: 'Priority 80+',
+      isPriority: true,
+      textClass: 'text-emerald-400',
+      barClass: 'bg-emerald-500',
+    };
+  }
+  if (score >= 65) {
+    return {
+      label: 'Moderate',
+      isPriority: false,
+      textClass: 'text-indigo-300',
+      barClass: 'bg-indigo-500',
+    };
+  }
+  return {
+    label: 'Weak Hook',
+    isPriority: false,
+    textClass: 'text-amber-400',
+    barClass: 'bg-amber-500',
+  };
 }
 
 function formatSrtTime(sec: number): string {

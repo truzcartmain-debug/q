@@ -53,6 +53,38 @@ async function fetchChunkWithRetry(
   throw lastErr instanceof Error ? lastErr : new Error('Network error while downloading MP4.');
 }
 
+const MP4_BOX_TYPES = new Set(['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip', 'styp', 'pdin']);
+
+export function assertValidBinaryBuffer(buf: ArrayBuffer, expectedMime: string): void {
+  if (buf.byteLength === 0) {
+    throw new Error('Downloaded file was empty.');
+  }
+  const headBytes = new Uint8Array(buf, 0, Math.min(buf.byteLength, 512));
+  const headText = new TextDecoder('utf-8', { fatal: false }).decode(headBytes).trimStart().toLowerCase();
+  if (
+    headText.startsWith('<!doctype') ||
+    headText.startsWith('<html') ||
+    headText.startsWith('<head') ||
+    headText.startsWith('<script') ||
+    headText.includes('verifycansetcookies')
+  ) {
+    throw new Error(
+      'Received an HTML security page instead of the MP4 file. Please refresh the preview frame and try downloading again.'
+    );
+  }
+  if (expectedMime.toLowerCase().includes('video/mp4') && buf.byteLength >= 8) {
+    const boxType = String.fromCharCode(
+      headBytes[4],
+      headBytes[5],
+      headBytes[6],
+      headBytes[7]
+    ).toLowerCase();
+    if (!MP4_BOX_TYPES.has(boxType)) {
+      throw new Error('Downloaded file is not a valid MP4 video stream.');
+    }
+  }
+}
+
 export function triggerAnchorDownload(href: string, filename: string): void {
   const a = document.createElement('a');
   a.href = href;
@@ -85,24 +117,17 @@ export async function fetchBinaryInChunks(
     serverMime && serverMime !== 'application/octet-stream' ? serverMime : fallbackMime;
 
   if (firstRes.status !== 206) {
-    const blob = await firstRes.blob();
-    if (blob.size === 0) {
-      throw new Error('Downloaded file was empty.');
-    }
-    if (blob.type.toLowerCase().includes('text/html')) {
-      throw new Error('Download returned HTML instead of MP4 video.');
-    }
+    const buf = await firstRes.arrayBuffer();
+    assertValidBinaryBuffer(buf, resolvedMime);
     onProgress?.(100);
-    return blob.type && blob.type !== 'application/octet-stream'
-      ? blob
-      : new Blob([blob], { type: resolvedMime });
+    return new Blob([buf], { type: resolvedMime });
   }
 
   const contentRange = firstRes.headers.get('content-range') || '';
   const match = contentRange.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
   const firstBuf = await firstRes.arrayBuffer();
+  assertValidBinaryBuffer(firstBuf, resolvedMime);
   if (!match || match[3] === '*') {
-    if (firstBuf.byteLength === 0) throw new Error('Downloaded file was empty.');
     onProgress?.(100);
     return new Blob([firstBuf], { type: resolvedMime });
   }
@@ -110,7 +135,6 @@ export async function fetchBinaryInChunks(
   const firstEnd = parseInt(match[2], 10);
   const totalBytes = parseInt(match[3], 10);
   if (!Number.isFinite(totalBytes) || firstEnd + 1 >= totalBytes) {
-    if (firstBuf.byteLength === 0) throw new Error('Downloaded file was empty.');
     onProgress?.(100);
     return new Blob([firstBuf], { type: resolvedMime });
   }

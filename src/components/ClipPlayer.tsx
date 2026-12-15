@@ -9,9 +9,15 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { CaptionBeat, ClipCandidate, SfxId, SplitRegionConfig, VideoProject } from '../types';
 import { formatTimecode } from '../utils/format';
+import {
+  getEffectiveHookScore,
+  getEffectiveHookWindow,
+  isPriorityHook,
+} from '../lib/hookRanking';
 import { apiFetch, apiUrl, mediaUrl } from '../lib/api';
 import { fetchBinaryInChunks } from '../lib/download';
 import { SFX_BY_ID } from '../data/sfxLibrary';
@@ -267,6 +273,8 @@ export function ClipPlayer({
   const loadGenerationRef = useRef(0);
   const lastParentSyncRef = useRef(0);
   const isBufferingRef = useRef(false);
+  const waitingSinceRef = useRef<number | null>(null);
+  const lastAdvanceCheckRef = useRef<{ time: number; at: number }>({ time: 0, at: 0 });
   const prevPlayheadTimeRef = useRef(currentTime);
   const lastMusicSeekAtRef = useRef(0);
   const pendingRestoreSeekRef = useRef<{ time: number; resume: boolean } | null>(null);
@@ -280,6 +288,8 @@ export function ClipPlayer({
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
   const musicGainNodeRef = useRef<GainNode | null>(null);
   const musicSourceElRef = useRef<HTMLAudioElement | null>(null);
+  const [musicBlobFallbackUrl, setMusicBlobFallbackUrl] = useState<string | null>(null);
+  const musicBlobLoadingRef = useRef(false);
   const mirrorDrawFnRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -361,7 +371,7 @@ export function ClipPlayer({
         if (sawNotReady) {
           proxyReadyForUpgradeRef.current = true;
           const vid = videoRef.current;
-          const bufferingOrPaused = !vid || vid.paused || vid.readyState < 3 || isBufferingRef.current;
+          const bufferingOrPaused = !vid || vid.paused || isBufferingRef.current;
           if (bufferingOrPaused) {
             pendingRestoreSeekRef.current = {
               time: vid ? vid.currentTime : liveTime,
@@ -812,7 +822,7 @@ export function ClipPlayer({
       sfxFetchingRef.current.add(url);
       void (async () => {
         try {
-          const res = await fetch(apiUrl(url));
+          const res = await apiFetch(url);
           if (!res.ok || cancelled) return;
           const raw = await res.arrayBuffer();
           if (cancelled) return;
@@ -821,7 +831,7 @@ export function ClipPlayer({
             sfxBufferCacheRef.current.set(url, decoded);
           }
         } catch {
-          // Fallback to HTMLAudioElement on play
+          // Fallback on play
         } finally {
           sfxFetchingRef.current.delete(url);
         }
@@ -833,6 +843,28 @@ export function ClipPlayer({
     };
   }, [clip.id, clip.sfxEnabled, clip.sfxCues]);
 
+  const playDecodedSfxBuffer = (ctx: AudioContext, buf: AudioBuffer, targetVol: number): boolean => {
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => undefined);
+    }
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      gain.gain.value = targetVol;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      activeSfxNodesRef.current.push(src);
+      src.onended = () => {
+        activeSfxNodesRef.current = activeSfxNodesRef.current.filter((n) => n !== src);
+      };
+      src.start(0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const playSfxCue = (sfxId: SfxId, cueVolume = 0.9) => {
     if (isMuted) return;
     const asset = SFX_BY_ID[sfxId];
@@ -843,31 +875,31 @@ export function ClipPlayer({
 
     const ctx = getOrCreateAudioContext();
     const cachedBuf = sfxBufferCacheRef.current.get(asset.url);
-    if (ctx && cachedBuf) {
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => undefined);
-      }
-      try {
-        const src = ctx.createBufferSource();
-        src.buffer = cachedBuf;
-        const gain = ctx.createGain();
-        gain.gain.value = targetVol;
-        src.connect(gain);
-        gain.connect(ctx.destination);
-        activeSfxNodesRef.current.push(src);
-        src.onended = () => {
-          activeSfxNodesRef.current = activeSfxNodesRef.current.filter((n) => n !== src);
-        };
-        src.start(0);
-        return;
-      } catch {
-        // Fallback to HTMLAudioElement below
-      }
+    if (ctx && cachedBuf && playDecodedSfxBuffer(ctx, cachedBuf, targetVol)) {
+      return;
     }
 
-    const audio = new Audio(apiUrl(asset.url));
-    audio.volume = Math.max(0, Math.min(1, targetVol));
-    audio.play().catch(() => undefined);
+    void (async () => {
+      try {
+        const res = await apiFetch(asset.url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const raw = await res.arrayBuffer();
+        if (ctx) {
+          const decoded = await ctx.decodeAudioData(raw.slice(0));
+          sfxBufferCacheRef.current.set(asset.url, decoded);
+          if (playDecodedSfxBuffer(ctx, decoded, targetVol)) return;
+        }
+        const blobUrl = URL.createObjectURL(new Blob([raw], { type: 'audio/mpeg' }));
+        const audio = new Audio(blobUrl);
+        audio.volume = Math.max(0, Math.min(1, targetVol));
+        audio.onended = () => URL.revokeObjectURL(blobUrl);
+        await audio.play();
+      } catch {
+        const audio = new Audio(mediaUrl(asset.url));
+        audio.volume = Math.max(0, Math.min(1, targetVol));
+        audio.play().catch(() => undefined);
+      }
+    })();
   };
 
   const playCensorBleep = (durationSec: number) => {
@@ -903,7 +935,8 @@ export function ClipPlayer({
         return musicGainNodeRef.current;
       }
       const ctx = unlockAudioContext();
-      if (!ctx) return null;
+      // Never hijack HTMLAudioElement via createMediaElementSource while suspended (it mutes output)
+      if (!ctx || ctx.state !== 'running') return null;
       const src = ctx.createMediaElementSource(ma);
       const gain = ctx.createGain();
       const limiter = ctx.createDynamicsCompressor();
@@ -934,7 +967,9 @@ export function ClipPlayer({
       return;
     }
     const vid = videoRef.current;
-    const videoWaiting = Boolean(shouldPlay && vid && !vid.paused && vid.readyState < 3);
+    const videoWaiting = Boolean(
+      shouldPlay && isBufferingRef.current && vid && !vid.paused && vid.readyState < 2
+    );
     if (videoWaiting) {
       if (!ma.paused) ma.pause();
       return;
@@ -1024,10 +1059,28 @@ export function ClipPlayer({
         return;
       }
 
-      const waiting = !vid.paused && vid.readyState < 3;
-      if (waiting !== isBufferingRef.current) {
-        isBufferingRef.current = waiting;
-        setIsBuffering(waiting);
+      const nowTime = vid.currentTime;
+      const clockAdvanced = Math.abs(nowTime - lastAdvanceCheckRef.current.time) > 0.004;
+      if (clockAdvanced) {
+        lastAdvanceCheckRef.current = { time: nowTime, at: now };
+        waitingSinceRef.current = null;
+      }
+
+      let nextWaiting = isBufferingRef.current;
+      if (vid.paused || vid.readyState >= 3 || clockAdvanced) {
+        waitingSinceRef.current = null;
+        nextWaiting = false;
+      } else {
+        if (waitingSinceRef.current === null) {
+          waitingSinceRef.current = now;
+        }
+        if (vid.readyState < 2 || now - waitingSinceRef.current > 280) {
+          nextWaiting = true;
+        }
+      }
+      if (nextWaiting !== isBufferingRef.current) {
+        isBufferingRef.current = nextWaiting;
+        setIsBuffering(nextWaiting);
       }
 
       if (!vid.paused) {
@@ -2738,7 +2791,7 @@ export function ClipPlayer({
         <div
           ref={stageBoxRef}
           onClick={togglePlay}
-          className={`relative ${stageBoxClass} rounded-xl overflow-hidden bg-black border border-zinc-300 shadow-md cursor-pointer select-none group`}
+          className={`relative ${stageBoxClass} rounded-xl overflow-hidden bg-black border border-slate-700/80 shadow-xl cursor-pointer select-none group`}
         >
           {/* Scene Content Wrapper (video + captions + graphics; receives Stage 2 vertical motion blur & stretch together) */}
           <div
@@ -2813,12 +2866,16 @@ export function ClipPlayer({
                   }}
                   onWaiting={() => {
                     if (videoRef.current && !videoRef.current.paused) {
-                      isBufferingRef.current = true;
-                      setIsBuffering(true);
+                      waitingSinceRef.current ??= performance.now();
+                      if (videoRef.current.readyState < 2) {
+                        isBufferingRef.current = true;
+                        setIsBuffering(true);
+                      }
                     }
                   }}
                   onStalled={() => {
-                    if (isPlaying && (videoRef.current?.readyState ?? 0) < 3) {
+                    if (isPlaying && (videoRef.current?.readyState ?? 0) < 2) {
+                      waitingSinceRef.current ??= performance.now();
                       isBufferingRef.current = true;
                       setIsBuffering(true);
                     }
@@ -2826,12 +2883,14 @@ export function ClipPlayer({
                   onProgress={markPrimaryVideoReady}
                   onPlay={() => setIsPlaying(true)}
                   onPause={() => {
+                    waitingSinceRef.current = null;
                     isBufferingRef.current = false;
                     setIsBuffering(false);
                     setIsPlaying(false);
                   }}
                   onPlaying={() => {
                     setIsPlaying(true);
+                    waitingSinceRef.current = null;
                     isBufferingRef.current = false;
                     setIsBuffering(false);
                     setVideoReady(true);
@@ -2840,6 +2899,7 @@ export function ClipPlayer({
                     drawMirroredCanvases();
                   }}
                   onSeeked={() => {
+                    waitingSinceRef.current = null;
                     isBufferingRef.current = false;
                     setIsBuffering(false);
                     markPrimaryVideoReady();
@@ -2852,7 +2912,8 @@ export function ClipPlayer({
                       setVideoReady(true);
                       setLoadingDetail(null);
                     }
-                    if (vid.readyState >= 3) {
+                    if (vid.readyState >= 2) {
+                      waitingSinceRef.current = null;
                       isBufferingRef.current = false;
                       setIsBuffering(false);
                     }
@@ -3463,13 +3524,13 @@ export function ClipPlayer({
               typeof clip.onScreenTextBoxWidth === 'number' &&
               Number.isFinite(clip.onScreenTextBoxWidth) &&
               clip.onScreenTextBoxWidth >= 1
-                ? Math.min(1000, Math.max(1, clip.onScreenTextBoxWidth))
+                ? Math.max(1, clip.onScreenTextBoxWidth)
                 : 0;
             const osBoxH =
               typeof clip.onScreenTextBoxHeight === 'number' &&
               Number.isFinite(clip.onScreenTextBoxHeight) &&
               clip.onScreenTextBoxHeight >= 1
-                ? Math.min(1000, Math.max(1, clip.onScreenTextBoxHeight))
+                ? Math.max(1, clip.onScreenTextBoxHeight)
                 : 0;
 
             const osStyle = normalizeAeStyle(clip.onScreenTextStyle || 'white-box');
@@ -3854,8 +3915,25 @@ export function ClipPlayer({
           {musicTrackUrl && (
             <audio
               ref={musicAudioRef}
-              src={apiUrl(musicTrackUrl)}
+              src={musicBlobFallbackUrl || mediaUrl(musicTrackUrl)}
+              crossOrigin="anonymous"
               preload="auto"
+              onError={() => {
+                if (musicBlobLoadingRef.current || musicBlobFallbackUrl) return;
+                musicBlobLoadingRef.current = true;
+                void fetchBinaryInChunks(musicTrackUrl, 'audio/mpeg')
+                  .then((blob) => {
+                    const objUrl = URL.createObjectURL(blob);
+                    setMusicBlobFallbackUrl((prev) => {
+                      if (prev) URL.revokeObjectURL(prev);
+                      return objUrl;
+                    });
+                  })
+                  .catch(() => undefined)
+                  .finally(() => {
+                    musicBlobLoadingRef.current = false;
+                  });
+              }}
               onLoadedMetadata={() =>
                 syncBackgroundMusicToVideoTime(
                   videoRef.current?.currentTime ?? liveTime,
@@ -3913,7 +3991,7 @@ export function ClipPlayer({
                   });
                   setVideoRetryNonce((n) => n + 1);
                 }}
-                className="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer"
+                className="ui-btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
               >
                 Reload Preview
               </button>
@@ -3951,7 +4029,7 @@ export function ClipPlayer({
       </div>
 
       {/* Transport + Precision Trim Scrubber */}
-      <div className="w-full space-y-2.5 rounded-xl border border-zinc-200 bg-white p-2.5 sm:p-3">
+      <div className="w-full space-y-2.5 rounded-xl border border-slate-800 bg-[#121826] p-2.5 sm:p-3">
         {/* Transport Row */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -3959,7 +4037,7 @@ export function ClipPlayer({
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? 'Pause clip' : 'Play clip'}
-              className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="ui-btn-primary w-10 h-10 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center cursor-pointer shrink-0"
             >
               {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
             </button>
@@ -3967,7 +4045,7 @@ export function ClipPlayer({
               type="button"
               onClick={() => seekTo(Math.max(clip.startTime, liveTime - 5))}
               title="Back 5 seconds"
-              className="px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-800 text-xs font-mono flex items-center gap-1 transition-colors cursor-pointer"
+              className="ui-btn-secondary px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg border text-xs font-mono flex items-center gap-1 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>5s</span>
@@ -3976,7 +4054,7 @@ export function ClipPlayer({
               type="button"
               onClick={() => seekTo(Math.min(clip.endTime, liveTime + 5))}
               title="Forward 5 seconds"
-              className="px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-800 text-xs font-mono flex items-center gap-1 transition-colors cursor-pointer"
+              className="ui-btn-secondary px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg border text-xs font-mono flex items-center gap-1 cursor-pointer"
             >
               <span>5s</span>
               <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -3988,18 +4066,18 @@ export function ClipPlayer({
                 unlockAudioContext();
                 setIsMuted(!isMuted);
               }}
-              className="p-2 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 rounded-lg bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-800 transition-colors cursor-pointer flex items-center justify-center"
+              className="ui-btn-secondary p-2 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 rounded-lg border cursor-pointer flex items-center justify-center"
             >
-              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
             </button>
             <button
               type="button"
               onClick={() => setLoopClip(!loopClip)}
               aria-pressed={loopClip}
-              className={`px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap border ${
+              className={`px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
                 loopClip
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:text-zinc-950 hover:bg-zinc-100'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                  : 'ui-btn-secondary'
               }`}
             >
               <Repeat className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4013,7 +4091,7 @@ export function ClipPlayer({
                 setPlaybackRate(next);
               }}
               title="Cycle playback speed"
-              className="px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-900 text-xs font-mono tabular-nums transition-colors cursor-pointer whitespace-nowrap"
+              className="ui-btn-secondary px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg border text-xs font-mono tabular-nums cursor-pointer whitespace-nowrap"
             >
               {playbackRate}x
             </button>
@@ -4022,22 +4100,44 @@ export function ClipPlayer({
               onClick={() => setShowSafeZone(!showSafeZone)}
               aria-pressed={showSafeZone}
               title="Toggle Shorts/Reels safe zone guide"
-              className={`px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap border ${
+              className={`px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
                 showSafeZone
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:text-zinc-950 hover:bg-zinc-100'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
+                  : 'ui-btn-secondary'
               }`}
             >
               <Frame className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Safe Zone</span>
             </button>
+            {(typeof clip.hookScore === 'number' || Boolean(clip.hookAnalysis)) && (() => {
+              const hw = getEffectiveHookWindow(clip);
+              const priority = isPriorityHook(clip);
+              const hScore = getEffectiveHookScore(clip);
+              return (
+                <button
+                  type="button"
+                  onClick={() => seekTo(hw.hookTimestampStart)}
+                  title={`Jump to 2-second hook (${formatTimecode(hw.hookTimestampStart, true)} – ${formatTimecode(hw.hookTimestampEnd, true)}) · Score ${hScore}/100`}
+                  className="ui-btn-secondary px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Zap
+                    className={`w-3.5 h-3.5 ${priority ? 'text-emerald-400' : 'text-indigo-400'}`}
+                    aria-hidden="true"
+                  />
+                  <span>2s Hook</span>
+                  <span className={`font-mono tabular-nums ${priority ? 'text-emerald-400 font-semibold' : 'text-indigo-300'}`}>
+                    {hScore}
+                  </span>
+                </button>
+              );
+            })()}
           </div>
 
-          <div className="text-xs font-mono tabular-nums text-zinc-600">
-            <span className="text-zinc-950 font-semibold">{formatTimecode(relCurrent, true)}</span>
-            <span className="text-zinc-400 mx-1.5">/</span>
+          <div className="text-xs font-mono tabular-nums text-slate-400">
+            <span className="text-slate-100 font-semibold">{formatTimecode(relCurrent, true)}</span>
+            <span className="text-slate-600 mx-1.5">/</span>
             <span>{formatTimecode(clipDuration, true)}</span>
-            <span className="text-zinc-500 ml-2.5">
+            <span className="text-slate-500 ml-2.5">
               ({formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)})
             </span>
           </div>
@@ -4052,7 +4152,7 @@ export function ClipPlayer({
             seekTo(ratio * project.duration);
             setDraggingHandle('playhead');
           }}
-          className="relative h-14 sm:h-12 rounded-lg overflow-hidden border border-zinc-300 bg-black select-none touch-none cursor-pointer"
+          className="relative h-14 sm:h-12 rounded-lg overflow-hidden border border-slate-700 bg-black select-none touch-none cursor-pointer"
         >
           {/* 8 Filmstrip frames */}
           <div className="grid grid-cols-8 h-full w-full opacity-75 pointer-events-none">
@@ -4085,6 +4185,27 @@ export function ClipPlayer({
             className="absolute inset-y-0 border-y-2 border-white bg-white/15 pointer-events-none"
             style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
           />
+
+          {/* 2-Second Opening Hook Window Marker */}
+          {(typeof clip.hookScore === 'number' || Boolean(clip.hookAnalysis)) && (() => {
+            const durDenom = Math.max(0.1, project.duration);
+            const hw = getEffectiveHookWindow(clip);
+            const leftPct = (hw.hookTimestampStart / durDenom) * 100;
+            const widthPct = Math.max(0.6, ((hw.hookTimestampEnd - hw.hookTimestampStart) / durDenom) * 100);
+            const priority = isPriorityHook(clip);
+            const hScore = getEffectiveHookScore(clip);
+            return (
+              <div
+                title={`2s Hook (${hScore}/100${clip.hookType ? ` · ${clip.hookType}` : ''}): ${formatTimecode(hw.hookTimestampStart, true)} – ${formatTimecode(hw.hookTimestampEnd, true)}`}
+                style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                className={`absolute top-0 h-2 z-20 pointer-events-none ${
+                  priority
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                    : 'bg-indigo-400 shadow-[0_0_6px_rgba(129,140,248,0.75)]'
+                }`}
+              />
+            );
+          })()}
 
           {/* Left Trim Handle */}
           <div
@@ -4194,7 +4315,7 @@ export function ClipPlayer({
         {/* Fine Nudge Trim Controls */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5">
-            <span className="text-zinc-500 w-10 sm:w-auto shrink-0">Start:</span>
+            <span className="text-slate-400 w-10 sm:w-auto shrink-0">Start:</span>
             <button
               type="button"
               onClick={() => {
@@ -4202,7 +4323,7 @@ export function ClipPlayer({
                 onUpdateClip({ startTime: next });
                 seekTo(next);
               }}
-              className="px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded bg-white border border-zinc-200 hover:bg-zinc-100 font-mono text-zinc-800 cursor-pointer"
+              className="ui-btn-secondary px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded border font-mono cursor-pointer"
             >
               -0.5s
             </button>
@@ -4213,7 +4334,7 @@ export function ClipPlayer({
                 onUpdateClip({ startTime: next });
                 seekTo(next);
               }}
-              className="px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded bg-white border border-zinc-200 hover:bg-zinc-100 font-mono text-zinc-800 cursor-pointer"
+              className="ui-btn-secondary px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded border font-mono cursor-pointer"
             >
               +0.5s
             </button>
@@ -4224,21 +4345,21 @@ export function ClipPlayer({
                   onUpdateClip({ startTime: Number(liveTime.toFixed(2)) });
                 }
               }}
-              className="flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded bg-zinc-950 hover:bg-zinc-800 text-white font-medium cursor-pointer whitespace-nowrap"
+              className="ui-btn-primary flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded font-medium cursor-pointer whitespace-nowrap"
             >
               Set In
             </button>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-zinc-500 w-10 sm:w-auto shrink-0">End:</span>
+            <span className="text-slate-400 w-10 sm:w-auto shrink-0">End:</span>
             <button
               type="button"
               onClick={() => {
                 const next = Math.max(clip.startTime + 1.5, Number((clip.endTime - 0.5).toFixed(2)));
                 onUpdateClip({ endTime: next });
               }}
-              className="px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded bg-white border border-zinc-200 hover:bg-zinc-100 font-mono text-zinc-800 cursor-pointer"
+              className="ui-btn-secondary px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded border font-mono cursor-pointer"
             >
               -0.5s
             </button>
@@ -4248,7 +4369,7 @@ export function ClipPlayer({
                 const next = Math.min(project.duration, Number((clip.endTime + 0.5).toFixed(2)));
                 onUpdateClip({ endTime: next });
               }}
-              className="px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded bg-white border border-zinc-200 hover:bg-zinc-100 font-mono text-zinc-800 cursor-pointer"
+              className="ui-btn-secondary px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded border font-mono cursor-pointer"
             >
               +0.5s
             </button>
@@ -4259,7 +4380,7 @@ export function ClipPlayer({
                   onUpdateClip({ endTime: Number(liveTime.toFixed(2)) });
                 }
               }}
-              className="flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded bg-zinc-950 hover:bg-zinc-800 text-white font-medium cursor-pointer whitespace-nowrap"
+              className="ui-btn-primary flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded font-medium cursor-pointer whitespace-nowrap"
             >
               Set Out
             </button>

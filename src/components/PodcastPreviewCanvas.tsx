@@ -24,7 +24,8 @@ import {
 import { SFX_BY_ID } from '../data/sfxLibrary';
 import { resolveCinematicGlowCssFontStack } from '../lib/cinematicGlow';
 import { renderCutoutSpeakerToCanvas } from '../lib/podcastCutout';
-import { mediaUrl } from '../lib/api';
+import { apiFetch, mediaUrl } from '../lib/api';
+import { fetchBinaryInChunks } from '../lib/download';
 import { CompactNumberInput } from './CompactNumberInput';
 
 interface PodcastPreviewCanvasProps {
@@ -58,8 +59,17 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
 
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [primaryBlobUrl, setPrimaryBlobUrl] = useState<string | null>(null);
+  const [bgmBlobUrl, setBgmBlobUrl] = useState<string | null>(null);
+  const primaryBlobLoadingRef = useRef(false);
+  const bgmBlobLoadingRef = useRef(false);
   const triggeredSfxRef = useRef<Set<string>>(new Set());
   const prevPlayTimeRef = useRef<number>(currentTime);
+  const lastBgmSeekAtRef = useRef<number>(0);
+  const lastParentSyncAtRef = useRef<number>(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const sfxBufferCacheRef = useRef<Map<string, AudioBuffer>>(new Map());
+  const sfxFetchingRef = useRef<Set<string>>(new Set());
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const brollCacheRef = useRef<
     Map<string, { kind: 'image' | 'video'; el: HTMLImageElement | HTMLVideoElement }>
@@ -141,13 +151,96 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
     onTimeUpdate(clamped);
   }, [seekRequest, project.duration, onTimeUpdate]);
 
-  // Sync play/pause & audio gain on main media + optional BGM preview with dialogue ducking
+  // Cleanup blob fallback URLs on project change / unmount
+  useEffect(() => {
+    setPrimaryBlobUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    primaryBlobLoadingRef.current = false;
+  }, [project.id]);
+
+  useEffect(() => {
+    return () => {
+      if (primaryBlobUrl) URL.revokeObjectURL(primaryBlobUrl);
+    };
+  }, [primaryBlobUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (bgmBlobUrl) URL.revokeObjectURL(bgmBlobUrl);
+    };
+  }, [bgmBlobUrl]);
+
+  const getOrCreateAudioCtx = (): AudioContext | null => {
+    try {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return null;
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new Ctor();
+      }
+      if (audioCtxRef.current.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => undefined);
+      }
+      return audioCtxRef.current;
+    } catch {
+      return null;
+    }
+  };
+
+  // Preload SFX buffers with credentials so preview cues fire without fetch latency
+  useEffect(() => {
+    if (!short.fx.sfxEnabled || !Array.isArray(short.fx.sfxCues) || short.fx.sfxCues.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    const ctx = getOrCreateAudioCtx();
+    if (!ctx) return;
+
+    const uniqueUrls = Array.from(
+      new Set(
+        short.fx.sfxCues
+          .map((c) => SFX_BY_ID[c.sfxId as keyof typeof SFX_BY_ID]?.url)
+          .filter((u): u is string => Boolean(u))
+      )
+    );
+
+    for (const url of uniqueUrls) {
+      if (sfxBufferCacheRef.current.has(url) || sfxFetchingRef.current.has(url)) continue;
+      sfxFetchingRef.current.add(url);
+      void (async () => {
+        try {
+          const res = await apiFetch(url);
+          if (!res.ok || cancelled) return;
+          const raw = await res.arrayBuffer();
+          if (cancelled) return;
+          const decoded = await ctx.decodeAudioData(raw.slice(0));
+          if (!cancelled) {
+            sfxBufferCacheRef.current.set(url, decoded);
+          }
+        } catch {
+          // fallback on cue trigger
+        } finally {
+          sfxFetchingRef.current.delete(url);
+        }
+      })();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [short.id, short.fx.sfxEnabled, short.fx.sfxCues]);
+
+  // Sync play/pause & audio gain on main media (no per-frame React churn)
   useEffect(() => {
     const el = mediaRef.current;
     if (!el) return;
     el.muted = Boolean(short.fx.audioMuted);
     el.volume = clampNum(short.fx.audioGain ?? 1, 0, 1);
     if (isPlaying) {
+      getOrCreateAudioCtx();
       if (el.currentTime < short.startTime - 0.05 || el.currentTime >= short.endTime) {
         el.currentTime = short.startTime;
         triggeredSfxRef.current.clear();
@@ -158,6 +251,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
     }
   }, [isPlaying, short.startTime, short.endTime, short.fx.audioMuted, short.fx.audioGain, onPlayPause]);
 
+  // Sync BGM play/pause toggle cleanly (continuous drift & ducking run inside RAF loop)
   useEffect(() => {
     const bgmEl = bgmAudioRef.current;
     if (!bgmEl) return;
@@ -172,72 +266,65 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
       bgmEl.pause();
       return;
     }
-    const clipDur = Math.max(0.5, short.endTime - short.startTime);
-    const rel = clampNum(currentTime - short.startTime, 0, clipDur);
-    const targetTrackT = getBackgroundMusicTimeAtClipRel(rel, clipDur, 46, 113);
-    if (Math.abs(bgmEl.currentTime - targetTrackT) > 0.45) {
-      bgmEl.currentTime = targetTrackT;
-    }
-    const speakingNow = short.dialogue.some((d) => currentTime >= d.start - 0.08 && currentTime <= d.end + 0.08);
     const baseVol = clampNum(short.fx.backgroundMusicVolume ?? 0.22, 0.02, 0.9);
-    const duckFactor = speakingNow ? 1 - clampNum(short.fx.bgmDucking ?? 0.72, 0, 0.88) * 0.78 : 1;
-    bgmEl.volume = clampNum(baseVol * duckFactor, 0.01, 1);
+    bgmEl.volume = clampNum(baseVol, 0.01, 1);
     if (bgmEl.paused) {
       bgmEl.play().catch(() => undefined);
     }
   }, [
     isPlaying,
-    currentTime,
-    short.startTime,
-    short.endTime,
-    short.dialogue,
     short.fx.audioMuted,
     short.fx.backgroundMusicEnabled,
     short.fx.backgroundMusicTrack,
     short.fx.backgroundMusicVolume,
-    short.fx.bgmDucking,
   ]);
 
-  // Trigger preview SFX cues cleanly on playback crossing
-  useEffect(() => {
-    if (!isPlaying || short.fx.audioMuted || !short.fx.sfxEnabled) {
-      prevPlayTimeRef.current = currentTime;
-      return;
-    }
-    const cues = short.fx.sfxCues || [];
-    const prevT = prevPlayTimeRef.current;
-    if (currentTime < prevT - 0.25) {
-      triggeredSfxRef.current.clear();
-    }
-    for (const cue of cues) {
-      if (triggeredSfxRef.current.has(cue.id)) continue;
-      if (cue.start >= prevT - 0.06 && cue.start <= currentTime + 0.08) {
-        triggeredSfxRef.current.add(cue.id);
-        const sfxAsset = SFX_BY_ID[cue.sfxId as keyof typeof SFX_BY_ID];
-        if (sfxAsset?.url) {
-          try {
-            const audio = new Audio(mediaUrl(sfxAsset.url));
-            audio.volume = clampNum(
-              (cue.volume ?? 0.85) * (short.fx.sfxVolume ?? 0.85),
-              0.05,
-              1
-            );
-            audio.play().catch(() => undefined);
-          } catch {
-            // ignore
-          }
-        }
+  const playPodcastSfxCue = (url: string, targetVol: number) => {
+    const ctx = getOrCreateAudioCtx();
+    const cachedBuf = sfxBufferCacheRef.current.get(url);
+    if (ctx && cachedBuf) {
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = cachedBuf;
+        const gain = ctx.createGain();
+        gain.gain.value = targetVol;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(0);
+        return;
+      } catch {
+        // fallback below
       }
     }
-    prevPlayTimeRef.current = currentTime;
-  }, [
-    isPlaying,
-    currentTime,
-    short.fx.audioMuted,
-    short.fx.sfxEnabled,
-    short.fx.sfxVolume,
-    short.fx.sfxCues,
-  ]);
+    void (async () => {
+      try {
+        const res = await apiFetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const raw = await res.arrayBuffer();
+        if (ctx) {
+          const decoded = await ctx.decodeAudioData(raw.slice(0));
+          sfxBufferCacheRef.current.set(url, decoded);
+          const src = ctx.createBufferSource();
+          src.buffer = decoded;
+          const gain = ctx.createGain();
+          gain.gain.value = targetVol;
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.start(0);
+          return;
+        }
+        const blobUrl = URL.createObjectURL(new Blob([raw], { type: 'audio/mpeg' }));
+        const audio = new Audio(blobUrl);
+        audio.volume = clampNum(targetVol, 0.05, 1);
+        audio.onended = () => URL.revokeObjectURL(blobUrl);
+        await audio.play();
+      } catch {
+        const audio = new Audio(mediaUrl(url));
+        audio.volume = clampNum(targetVol, 0.05, 1);
+        audio.play().catch(() => undefined);
+      }
+    })();
+  };
 
   // Main real-time 9:16 Podcast Compositor RAF Loop
   useEffect(() => {
@@ -300,8 +387,74 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
               if (t >= curShort.endTime) {
                 media.currentTime = curShort.startTime;
                 t = curShort.startTime;
+                triggeredSfxRef.current.clear();
+                prevPlayTimeRef.current = curShort.startTime - 0.04;
               }
-              onTimeUpdate(t);
+
+              // Continuous BGM drift + dialogue ducking without 60Hz React effect churn
+              const bgmEl = bgmAudioRef.current;
+              const nowMs = performance.now();
+              if (
+                bgmEl &&
+                !curShort.fx.audioMuted &&
+                curShort.fx.backgroundMusicEnabled &&
+                curShort.fx.backgroundMusicTrack &&
+                curShort.fx.backgroundMusicTrack !== 'none'
+              ) {
+                const clipDur = Math.max(0.5, curShort.endTime - curShort.startTime);
+                const rel = clampNum(t - curShort.startTime, 0, clipDur);
+                const targetTrackT = getBackgroundMusicTimeAtClipRel(rel, clipDur, 46, 113);
+                if (
+                  bgmEl.readyState >= 1 &&
+                  !bgmEl.seeking &&
+                  nowMs - lastBgmSeekAtRef.current >= 650 &&
+                  Math.abs(bgmEl.currentTime - targetTrackT) > 0.45
+                ) {
+                  bgmEl.currentTime = targetTrackT;
+                  lastBgmSeekAtRef.current = nowMs;
+                }
+                const speakingNow = curShort.dialogue.some(
+                  (d) => t >= d.start - 0.08 && t <= d.end + 0.08
+                );
+                const baseVol = clampNum(curShort.fx.backgroundMusicVolume ?? 0.22, 0.02, 0.9);
+                const duckFactor = speakingNow
+                  ? 1 - clampNum(curShort.fx.bgmDucking ?? 0.72, 0, 0.88) * 0.78
+                  : 1;
+                bgmEl.volume = clampNum(baseVol * duckFactor, 0.01, 1);
+                if (bgmEl.paused) {
+                  bgmEl.play().catch(() => undefined);
+                }
+              }
+
+              // Continuous SFX cue crossings at 60fps
+              if (!curShort.fx.audioMuted && curShort.fx.sfxEnabled) {
+                const cues = curShort.fx.sfxCues || [];
+                const prevT = prevPlayTimeRef.current;
+                if (t < prevT - 0.25) {
+                  triggeredSfxRef.current.clear();
+                }
+                for (const cue of cues) {
+                  if (triggeredSfxRef.current.has(cue.id)) continue;
+                  if (cue.start >= prevT - 0.06 && cue.start <= t + 0.08) {
+                    triggeredSfxRef.current.add(cue.id);
+                    const sfxAsset = SFX_BY_ID[cue.sfxId as keyof typeof SFX_BY_ID];
+                    if (sfxAsset?.url) {
+                      const vol = clampNum(
+                        (cue.volume ?? 0.85) * (curShort.fx.sfxVolume ?? 0.85),
+                        0.05,
+                        1
+                      );
+                      playPodcastSfxCue(sfxAsset.url, vol);
+                    }
+                  }
+                }
+              }
+              prevPlayTimeRef.current = t;
+
+              if (nowMs - lastParentSyncAtRef.current >= 65) {
+                lastParentSyncAtRef.current = nowMs;
+                onTimeUpdate(t);
+              }
             }
           }
 
@@ -553,14 +706,14 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
     <div className="flex flex-col items-center gap-2.5">
       {/* Top Stage Header Bar */}
       <div className="w-full flex items-center justify-between gap-2 px-1">
-        <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 text-[11px] font-semibold">
+        <div className="inline-flex rounded-lg border border-slate-800 bg-[#0E1420] p-0.5 text-[11px] font-semibold">
           <button
             type="button"
             onClick={() => setViewMode('composited')}
-            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
               viewMode === 'composited'
-                ? 'bg-zinc-950 text-white'
-                : 'text-zinc-600 hover:text-zinc-950'
+                ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                : 'text-slate-400 hover:text-slate-100'
             }`}
           >
             Podcast Short
@@ -568,10 +721,10 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
           <button
             type="button"
             onClick={() => setViewMode('original')}
-            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
               viewMode === 'original'
-                ? 'bg-zinc-950 text-white'
-                : 'text-zinc-600 hover:text-zinc-950'
+                ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                : 'text-slate-400 hover:text-slate-100'
             }`}
           >
             <Eye className="w-3 h-3" />
@@ -579,14 +732,14 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
           </button>
         </div>
 
-        <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+        <span className="text-[11px] font-mono text-slate-400 tabular-nums">
           {short.aspectRatio} · {short.quality} · {short.fps}fps
         </span>
       </div>
 
       {/* 9:16 Vertical Stage Viewport */}
       <div
-        className={`relative rounded-xl overflow-hidden border border-zinc-800 bg-black shadow-sm flex items-center justify-center ${
+        className={`relative rounded-xl overflow-hidden border border-slate-800 bg-black shadow-sm flex items-center justify-center ${
           short.aspectRatio === '16:9'
             ? 'w-full max-w-[440px] aspect-video'
             : short.aspectRatio === '1:1'
@@ -605,7 +758,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
             ref={(el) => {
               mediaRef.current = el;
             }}
-            src={srcUrl}
+            src={primaryBlobUrl || srcUrl}
             crossOrigin="anonymous"
             playsInline
             preload="auto"
@@ -615,6 +768,23 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
                 mediaRef.current.currentTime = short.startTime;
               }
             }}
+            onError={() => {
+              if (primaryBlobLoadingRef.current || primaryBlobUrl) return;
+              primaryBlobLoadingRef.current = true;
+              const fallbackPath = `/api/videos/${encodeURIComponent(project.id)}/preview`;
+              void fetchBinaryInChunks(fallbackPath, 'video/mp4')
+                .then((blob) => {
+                  const objUrl = URL.createObjectURL(blob);
+                  setPrimaryBlobUrl((prev) => {
+                    if (prev) URL.revokeObjectURL(prev);
+                    return objUrl;
+                  });
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                  primaryBlobLoadingRef.current = false;
+                });
+            }}
             onEnded={() => onPlayPause(false)}
             className="hidden"
           />
@@ -623,10 +793,27 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
             ref={(el) => {
               mediaRef.current = el;
             }}
-            src={srcUrl}
+            src={primaryBlobUrl || srcUrl}
             crossOrigin="anonymous"
             preload="auto"
             onLoadedData={() => setMediaReady(true)}
+            onError={() => {
+              if (primaryBlobLoadingRef.current || primaryBlobUrl) return;
+              primaryBlobLoadingRef.current = true;
+              const fallbackPath = `/api/videos/${encodeURIComponent(project.id)}/source`;
+              void fetchBinaryInChunks(fallbackPath, 'audio/mpeg')
+                .then((blob) => {
+                  const objUrl = URL.createObjectURL(blob);
+                  setPrimaryBlobUrl((prev) => {
+                    if (prev) URL.revokeObjectURL(prev);
+                    return objUrl;
+                  });
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                  primaryBlobLoadingRef.current = false;
+                });
+            }}
             onEnded={() => onPlayPause(false)}
             className="hidden"
           />
@@ -636,9 +823,28 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
           short.fx.backgroundMusicTrack === 'joyful-chess' && (
             <audio
               ref={bgmAudioRef}
-              src={mediaUrl(BACKGROUND_MUSIC_TRACKS['joyful-chess'].url)}
+              src={bgmBlobUrl || mediaUrl(BACKGROUND_MUSIC_TRACKS['joyful-chess'].url)}
               crossOrigin="anonymous"
               preload="auto"
+              onError={() => {
+                if (bgmBlobLoadingRef.current || bgmBlobUrl) return;
+                bgmBlobLoadingRef.current = true;
+                void fetchBinaryInChunks(
+                  BACKGROUND_MUSIC_TRACKS['joyful-chess'].url,
+                  'audio/mpeg'
+                )
+                  .then((blob) => {
+                    const objUrl = URL.createObjectURL(blob);
+                    setBgmBlobUrl((prev) => {
+                      if (prev) URL.revokeObjectURL(prev);
+                      return objUrl;
+                    });
+                  })
+                  .catch(() => undefined)
+                  .finally(() => {
+                    bgmBlobLoadingRef.current = false;
+                  });
+              }}
               className="hidden"
             />
           )}
@@ -651,7 +857,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
       </div>
 
       {hasVideo && (
-        <div className="w-full flex items-center justify-end text-[11px] text-zinc-500 px-1">
+        <div className="w-full flex items-center justify-end text-[11px] text-slate-400 px-1">
           <span className="tabular-nums font-mono">
             {currentTime.toFixed(1)}s / {short.endTime.toFixed(1)}s
           </span>
@@ -659,12 +865,12 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
       )}
 
       {/* Playback Transport Bar */}
-      <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5">
+      <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#121826] px-2.5 py-1.5">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => onPlayPause(!isPlaying)}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-zinc-950 text-white hover:bg-zinc-800 cursor-pointer"
+            className="ui-btn-primary inline-flex items-center justify-center w-8 h-8 rounded-md cursor-pointer"
             title={isPlaying ? 'Pause' : 'Play Short'}
           >
             {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
@@ -675,14 +881,14 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
               if (mediaRef.current) mediaRef.current.currentTime = short.startTime;
               onTimeUpdate(short.startTime);
             }}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+            className="ui-btn-secondary inline-flex items-center justify-center w-8 h-8 rounded-md border cursor-pointer"
             title="Restart Short"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        <div className="text-xs font-mono font-semibold text-zinc-800 tabular-nums">
+        <div className="text-xs font-mono font-semibold text-slate-100 tabular-nums">
           {formatClock(Math.max(0, currentTime - short.startTime))} /{' '}
           {formatClock(Math.max(0.1, short.endTime - short.startTime))}
         </div>
@@ -691,11 +897,11 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
           <button
             type="button"
             onClick={() => onUpdateFx({ audioMuted: !short.fx.audioMuted })}
-            className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+            className="ui-btn-secondary inline-flex items-center justify-center w-7 h-7 rounded-md border cursor-pointer"
             title={short.fx.audioMuted ? 'Unmute Audio' : 'Mute Audio'}
           >
             {short.fx.audioMuted ? (
-              <VolumeX className="w-3.5 h-3.5 text-red-600" />
+              <VolumeX className="w-3.5 h-3.5 text-red-400" />
             ) : (
               <Volume2 className="w-3.5 h-3.5" />
             )}
@@ -710,7 +916,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
               onUpdateFx({ audioMuted: false, audioGain: Number(e.target.value) })
             }
             aria-label="Podcast audio level"
-            className="w-16 accent-zinc-950 cursor-pointer"
+            className="w-16 accent-indigo-500 cursor-pointer"
           />
           <CompactNumberInput
             ariaLabel="Podcast audio level percentage"

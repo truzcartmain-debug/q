@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 interface CompactNumberInputProps {
   value: number;
   min: number;
-  max: number;
+  max?: number;
   step?: number;
   displayScale?: number;
   decimals?: number;
@@ -50,7 +50,9 @@ export const CompactNumberInput: React.FC<CompactNumberInputProps> = ({
     }
   }, [value, focused, displayScale, autoDecimals]);
 
-  const clampRaw = (raw: number) => Math.max(min, Math.min(max, raw));
+  const hasFiniteMax = typeof max === 'number' && Number.isFinite(max);
+  const clampRaw = (raw: number) =>
+    hasFiniteMax ? Math.max(min, Math.min(max, raw)) : Math.max(min, raw);
 
   const commitDraft = (text: string) => {
     const parsed = Number(text);
@@ -65,7 +67,7 @@ export const CompactNumberInput: React.FC<CompactNumberInputProps> = ({
   };
 
   const scaledMin = Number((min * displayScale).toFixed(autoDecimals));
-  const scaledMax = Number((max * displayScale).toFixed(autoDecimals));
+  const scaledMax = hasFiniteMax ? Number((max * displayScale).toFixed(autoDecimals)) : undefined;
   const scaledStep = Number(Math.max(0.01, step * displayScale).toFixed(autoDecimals));
 
   return (
@@ -103,10 +105,10 @@ export const CompactNumberInput: React.FC<CompactNumberInputProps> = ({
         }}
         className={
           inputClassName ||
-          'w-12 h-5 rounded border border-zinc-200 bg-white px-1 text-right font-mono text-[10px] font-semibold text-zinc-950 tabular-nums focus:border-zinc-950 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none'
+          'w-12 h-5 rounded border border-slate-700 bg-[#0E1420] px-1 text-right font-mono text-[10px] font-semibold text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none'
         }
       />
-      {suffix && <span className="text-[10px] font-mono text-zinc-500">{suffix}</span>}
+      {suffix && <span className="text-[10px] font-mono text-slate-400">{suffix}</span>}
     </span>
   );
 };

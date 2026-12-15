@@ -6,6 +6,7 @@ import {
   buildLocalTitleAndCaptionOptions,
   clampCaptionMaxWords,
   formatSocialCaptionWithHashtags,
+  pickFullOnScreenText,
   resolveEffectiveMaxWords,
   resolveWordSpansForBeat,
 } from './captionPhrase.ts';
@@ -171,4 +172,30 @@ test('buildLocalTitleAndCaptionOptions generates titles, captions, and hashtags 
     formatSocialCaptionWithHashtags(options[0].caption, options[0].hashtags, false),
     options[0].caption
   );
+});
+
+test('pickFullOnScreenText upgrades weak clichés or short filler to full title-grade headlines', () => {
+  const fullTitle = 'The Most Confusing Game Intro You Will Ever Watch';
+  assert.equal(pickFullOnScreenText('WAIT FOR THE TWIST', fullTitle, 'hook'), fullTitle);
+  assert.equal(pickFullOnScreenText('WATCH THIS', fullTitle, 'hook'), fullTitle);
+  assert.equal(pickFullOnScreenText('Look closely!', fullTitle, 'hook'), fullTitle);
+  assert.equal(pickFullOnScreenText('', fullTitle, 'hook'), fullTitle);
+
+  const strongBanner = 'Why Nobody Saw This Final Moment Coming Right Here';
+  assert.equal(pickFullOnScreenText(strongBanner, fullTitle, 'hook'), strongBanner);
+
+  for (const tone of ['viral', 'curiosity', 'bold', 'educational'] as const) {
+    const opts = buildLocalTitleAndCaptionOptions({
+      title: fullTitle,
+      hook: 'Wait until the final reveal',
+      speech: 'Bro what game even starts like this',
+      tone,
+      platform: 'all',
+      anglePrefix: 'Offline',
+    });
+    for (const opt of opts) {
+      const words = opt.onScreenBanner.trim().split(/\s+/).filter(Boolean);
+      assert.ok(words.length >= 6, `${tone} banner too short: ${opt.onScreenBanner}`);
+    }
+  }
 });

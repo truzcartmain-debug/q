@@ -114,17 +114,17 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
   ];
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 space-y-3">
+    <div className="rounded-lg border border-slate-800 bg-[#182032]/75 p-3 space-y-3">
       {/* Header + Reference Reset */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-zinc-950 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-zinc-950" aria-hidden="true" />
+        <span className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
           <span>Cinematic Glow Settings</span>
         </span>
         <button
           type="button"
           onClick={resetCurrentPreset}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 cursor-pointer"
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-300 hover:text-indigo-200 cursor-pointer"
         >
           <RotateCcw className="w-3 h-3" aria-hidden="true" />
           <span>Reset to Reference Default</span>
@@ -134,7 +134,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
       {/* 3 Built-In Reference Presets + Mix All 3 Styles */}
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="block text-[11px] font-medium text-zinc-600">
+          <span className="block text-[11px] font-medium text-slate-300">
             Reference Style Preset
           </span>
           <div className="flex items-center gap-1.5">
@@ -146,7 +146,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     colorSeed: nextCinematicGlowColorSeed(cfg.colorSeed),
                   })
                 }
-                className="px-2 py-0.5 rounded border border-zinc-200 bg-white hover:border-zinc-400 text-[10px] font-semibold text-zinc-800 cursor-pointer"
+                className="px-2 py-0.5 rounded border border-slate-700 bg-[#121826] hover:border-indigo-400 text-[10px] font-semibold text-slate-200 cursor-pointer"
                 title="Pick a fresh non-repeating text color sequence"
               >
                 Shuffle Colors
@@ -164,10 +164,10 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     : cfg.colorSeed,
                 });
               }}
-              className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors cursor-pointer ${
+              className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-all cursor-pointer ${
                 cfg.dynamicTextColors
-                  ? 'bg-zinc-950 text-white border-zinc-950'
-                  : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500'
+                  : 'bg-[#121826] text-slate-300 border-slate-700 hover:border-indigo-400/50'
               }`}
             >
               {cfg.dynamicTextColors ? 'Auto-Vary Colors: ON' : 'Auto-Vary Colors: OFF'}
@@ -185,12 +185,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => applyPreset(preset.id)}
-                className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
                   isNew5 ? 'sm:col-span-2 ' : ''
                 }${
                   isSelected
-                    ? 'bg-zinc-950 text-white border-zinc-950'
-                    : 'bg-white text-zinc-800 border-zinc-200 hover:border-zinc-400'
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm shadow-indigo-950/60'
+                    : 'bg-[#121826] text-slate-200 border-slate-700/80 hover:border-indigo-400/50'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1.5">
@@ -227,7 +227,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 </div>
                 <span
                   className={`block text-[10px] mt-0.5 truncate ${
-                    isSelected ? 'text-zinc-300' : 'text-zinc-500'
+                    isSelected ? 'text-indigo-100' : 'text-slate-400'
                   }`}
                 >
                   {preset.subtitle}
@@ -246,7 +246,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
       />
 
       {/* Category Sub-Tabs */}
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 pt-1 border-t border-zinc-200">
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 pt-1 border-t border-slate-800">
         {tabs.map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -256,8 +256,8 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
               onClick={() => setActiveTab(tab.id)}
               className={`py-1.5 px-1 rounded text-[11px] font-medium transition-colors cursor-pointer border ${
                 active
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                  : 'bg-[#0E1420] text-slate-400 border-slate-800 hover:border-indigo-400/50'
               }`}
             >
               {tab.label}
@@ -271,7 +271,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
         <div className="space-y-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label className="space-y-1">
-              <span className="block text-[11px] font-medium text-zinc-600">Line 1 Font</span>
+              <span className="block text-[11px] font-medium text-slate-400">Line 1 Font</span>
               <select
                 value={cfg.line1FontFamily}
                 onChange={(e) =>
@@ -279,7 +279,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     line1FontFamily: e.target.value as CinematicGlowFontFamily,
                   })
                 }
-                className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-950 focus:outline-none focus:border-zinc-950"
+                className="w-full rounded border border-slate-800 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
               >
                 {CINEMATIC_GLOW_FONT_OPTIONS.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -290,7 +290,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
             </label>
 
             <label className="space-y-1">
-              <span className="block text-[11px] font-medium text-zinc-600">Line 2 Font</span>
+              <span className="block text-[11px] font-medium text-slate-400">Line 2 Font</span>
               <select
                 value={cfg.line2FontFamily}
                 onChange={(e) =>
@@ -298,7 +298,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     line2FontFamily: e.target.value as CinematicGlowFontFamily,
                   })
                 }
-                className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-950 focus:outline-none focus:border-zinc-950"
+                className="w-full rounded border border-slate-800 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
               >
                 {CINEMATIC_GLOW_FONT_OPTIONS.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -311,13 +311,13 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
 
           <div className="grid grid-cols-2 gap-2 items-end">
             <label className="space-y-1">
-              <span className="block text-[11px] font-medium text-zinc-600">Font Weight</span>
+              <span className="block text-[11px] font-medium text-slate-400">Font Weight</span>
               <select
                 value={cfg.fontWeight}
                 onChange={(e) =>
                   updateConfig({ fontWeight: e.target.value as CinematicGlowFontWeight })
                 }
-                className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-950 focus:outline-none focus:border-zinc-950"
+                className="w-full rounded border border-slate-800 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
               >
                 <option value="medium">Medium (500)</option>
                 <option value="semibold">SemiBold (600)</option>
@@ -332,8 +332,8 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
               onClick={() => updateConfig({ uppercase: !cfg.uppercase })}
               className={`py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1 cursor-pointer ${
                 cfg.uppercase
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                  : 'bg-[#0E1420] text-slate-300 border-slate-800 hover:border-indigo-400/50'
               }`}
             >
               <span>Text Case</span>
@@ -345,7 +345,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
 
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
             <div className="space-y-0.5 col-span-2">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Global Font Size</span>
                 <CompactNumberInput
                   ariaLabel="Global Font Size"
@@ -365,12 +365,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.05}
                 value={cfg.fontSize}
                 onChange={(e) => updateConfig({ fontSize: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>First Line Size</span>
                 <CompactNumberInput
                   ariaLabel="First Line Size"
@@ -390,12 +390,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.02}
                 value={cfg.line1Size}
                 onChange={(e) => updateConfig({ line1Size: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Second Line Size</span>
                 <CompactNumberInput
                   ariaLabel="Second Line Size"
@@ -415,12 +415,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.02}
                 value={cfg.line2Size}
                 onChange={(e) => updateConfig({ line2Size: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Letter Spacing</span>
                 <CompactNumberInput
                   ariaLabel="Letter Spacing"
@@ -440,12 +440,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.01}
                 value={cfg.letterSpacing}
                 onChange={(e) => updateConfig({ letterSpacing: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Line Spacing</span>
                 <CompactNumberInput
                   ariaLabel="Line Spacing"
@@ -465,7 +465,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={1}
                 value={cfg.lineSpacing}
                 onChange={(e) => updateConfig({ lineSpacing: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
           </div>
@@ -482,8 +482,8 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
               onClick={() => updateConfig({ glowEnabled: !cfg.glowEnabled })}
               className={`py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1 cursor-pointer ${
                 cfg.glowEnabled
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                  : 'bg-[#0E1420] text-slate-400 border-slate-800 hover:border-indigo-400/50'
               }`}
             >
               <span>Glow Effect</span>
@@ -498,8 +498,8 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
               }
               className={`py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1 cursor-pointer ${
                 cfg.separateGlowPerLine
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                  : 'bg-[#0E1420] text-slate-400 border-slate-800 hover:border-indigo-400/50'
               }`}
             >
               <span className="truncate">Per-Line Glow</span>
@@ -512,33 +512,33 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
           {cfg.separateGlowPerLine ? (
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
-                <span className="block text-[11px] font-medium text-zinc-600">
+                <span className="block text-[11px] font-medium text-slate-400">
                   Line 1 Glow Color
                 </span>
-                <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+                <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
                   <input
                     type="color"
                     value={cfg.line1GlowColor}
                     onChange={(e) => updateConfig({ line1GlowColor: e.target.value })}
                     className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
                   />
-                  <span className="text-[11px] font-mono text-zinc-700">
+                  <span className="text-[11px] font-mono text-slate-300">
                     {cfg.line1GlowColor}
                   </span>
                 </div>
               </label>
               <label className="space-y-1">
-                <span className="block text-[11px] font-medium text-zinc-600">
+                <span className="block text-[11px] font-medium text-slate-400">
                   Line 2 Glow Color
                 </span>
-                <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+                <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
                   <input
                     type="color"
                     value={cfg.line2GlowColor}
                     onChange={(e) => updateConfig({ line2GlowColor: e.target.value })}
                     className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
                   />
-                  <span className="text-[11px] font-mono text-zinc-700">
+                  <span className="text-[11px] font-mono text-slate-300">
                     {cfg.line2GlowColor}
                   </span>
                 </div>
@@ -546,10 +546,10 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
             </div>
           ) : (
             <label className="space-y-1 block">
-              <span className="block text-[11px] font-medium text-zinc-600">
+              <span className="block text-[11px] font-medium text-slate-400">
                 Unified Glow Color
               </span>
-              <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+              <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
                 <input
                   type="color"
                   value={cfg.glowColor}
@@ -562,14 +562,14 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                   }
                   className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
                 />
-                <span className="text-[11px] font-mono text-zinc-700">{cfg.glowColor}</span>
+                <span className="text-[11px] font-mono text-slate-300">{cfg.glowColor}</span>
               </div>
             </label>
           )}
 
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Glow Intensity</span>
                 <CompactNumberInput
                   ariaLabel="Glow Intensity"
@@ -590,12 +590,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.05}
                 value={cfg.glowIntensity}
                 onChange={(e) => updateConfig({ glowIntensity: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Glow Radius</span>
                 <CompactNumberInput
                   ariaLabel="Glow Radius"
@@ -615,12 +615,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={1}
                 value={cfg.glowRadius}
                 onChange={(e) => updateConfig({ glowRadius: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Glow Spread</span>
                 <CompactNumberInput
                   ariaLabel="Glow Spread"
@@ -640,12 +640,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.05}
                 value={cfg.glowSpread}
                 onChange={(e) => updateConfig({ glowSpread: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Glow Opacity</span>
                 <CompactNumberInput
                   ariaLabel="Glow Opacity"
@@ -666,12 +666,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.02}
                 value={cfg.glowOpacity}
                 onChange={(e) => updateConfig({ glowOpacity: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5 col-span-2">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Glow Blur</span>
                 <CompactNumberInput
                   ariaLabel="Glow Blur"
@@ -691,7 +691,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={1}
                 value={cfg.glowBlur}
                 onChange={(e) => updateConfig({ glowBlur: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
           </div>
@@ -708,15 +708,15 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
               onClick={() => updateConfig({ shadowEnabled: !cfg.shadowEnabled })}
               className={`py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1 cursor-pointer ${
                 cfg.shadowEnabled
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                  : 'bg-[#0E1420] text-slate-400 border-slate-800 hover:border-indigo-400/50'
               }`}
             >
               <span>Drop Shadow</span>
               <span className="font-mono text-[10px]">{cfg.shadowEnabled ? 'ON' : 'OFF'}</span>
             </button>
 
-            <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+            <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
               <input
                 type="color"
                 aria-label="Shadow color"
@@ -724,13 +724,13 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 onChange={(e) => updateConfig({ shadowColor: e.target.value })}
                 className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
               />
-              <span className="text-[11px] font-mono text-zinc-700">{cfg.shadowColor}</span>
+              <span className="text-[11px] font-mono text-slate-300">{cfg.shadowColor}</span>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Shadow Opacity</span>
                 <CompactNumberInput
                   ariaLabel="Shadow Opacity"
@@ -751,12 +751,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.02}
                 value={cfg.shadowOpacity}
                 onChange={(e) => updateConfig({ shadowOpacity: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Shadow Blur</span>
                 <CompactNumberInput
                   ariaLabel="Shadow Blur"
@@ -776,12 +776,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={1}
                 value={cfg.shadowBlur}
                 onChange={(e) => updateConfig({ shadowBlur: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Shadow X Offset</span>
                 <CompactNumberInput
                   ariaLabel="Shadow X Offset"
@@ -801,12 +801,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={1}
                 value={cfg.shadowOffsetX}
                 onChange={(e) => updateConfig({ shadowOffsetX: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Shadow Y Offset</span>
                 <CompactNumberInput
                   ariaLabel="Shadow Y Offset"
@@ -826,7 +826,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={1}
                 value={cfg.shadowOffsetY}
                 onChange={(e) => updateConfig({ shadowOffsetY: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
           </div>
@@ -843,15 +843,15 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
               onClick={() => updateConfig({ strokeEnabled: !cfg.strokeEnabled })}
               className={`py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1 cursor-pointer ${
                 cfg.strokeEnabled
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                  : 'bg-[#0E1420] text-slate-400 border-slate-800 hover:border-indigo-400/50'
               }`}
             >
               <span>Text Stroke</span>
               <span className="font-mono text-[10px]">{cfg.strokeEnabled ? 'ON' : 'OFF'}</span>
             </button>
 
-            <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+            <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
               <input
                 type="color"
                 aria-label="Stroke color"
@@ -859,13 +859,13 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 onChange={(e) => updateConfig({ strokeColor: e.target.value })}
                 className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
               />
-              <span className="text-[11px] font-mono text-zinc-700">{cfg.strokeColor}</span>
+              <span className="text-[11px] font-mono text-slate-300">{cfg.strokeColor}</span>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Stroke Thickness</span>
                 <CompactNumberInput
                   ariaLabel="Stroke Thickness"
@@ -885,12 +885,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.2}
                 value={cfg.strokeThickness}
                 onChange={(e) => updateConfig({ strokeThickness: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Stroke Opacity</span>
                 <CompactNumberInput
                   ariaLabel="Stroke Opacity"
@@ -911,7 +911,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.02}
                 value={cfg.strokeOpacity}
                 onChange={(e) => updateConfig({ strokeOpacity: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
           </div>
@@ -923,7 +923,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Word Reveal Speed</span>
                 <CompactNumberInput
                   ariaLabel="Word Reveal Speed"
@@ -943,12 +943,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.05}
                 value={cfg.wordRevealSpeed}
                 onChange={(e) => updateConfig({ wordRevealSpeed: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Glow Transition Speed</span>
                 <CompactNumberInput
                   ariaLabel="Glow Transition Speed"
@@ -970,12 +970,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 onChange={(e) =>
                   updateConfig({ glowTransitionSpeed: Number(e.target.value) })
                 }
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Entrance Duration</span>
                 <CompactNumberInput
                   ariaLabel="Entrance Duration"
@@ -995,12 +995,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.02}
                 value={cfg.entranceDuration}
                 onChange={(e) => updateConfig({ entranceDuration: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Exit Duration</span>
                 <CompactNumberInput
                   ariaLabel="Exit Duration"
@@ -1020,12 +1020,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.02}
                 value={cfg.exitDuration}
                 onChange={(e) => updateConfig({ exitDuration: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-zinc-600">
+              <div className="flex items-center justify-between text-slate-400">
                 <span>Hold Duration</span>
                 <CompactNumberInput
                   ariaLabel="Hold Duration"
@@ -1045,12 +1045,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 step={0.05}
                 value={cfg.holdDuration}
                 onChange={(e) => updateConfig({ holdDuration: Number(e.target.value) })}
-                className="w-full accent-zinc-950"
+                className="w-full accent-indigo-500"
               />
             </div>
 
             <label className="space-y-0.5">
-              <span className="block text-zinc-600">Animation Timing</span>
+              <span className="block text-slate-400">Animation Timing</span>
               <select
                 value={cfg.animationTiming}
                 onChange={(e) =>
@@ -1058,7 +1058,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     animationTiming: e.target.value as CinematicGlowTimingCurve,
                   })
                 }
-                className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-950 focus:outline-none focus:border-zinc-950"
+                className="w-full rounded border border-slate-800 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
               >
                 <option value="ease-out">Ease Out (Reference)</option>
                 <option value="ease-in-out">Ease In-Out</option>
@@ -1068,7 +1068,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
           </div>
 
           {/* Optional Decorative Hammer / Lightning Graphic */}
-          <div className="pt-2 border-t border-zinc-200 space-y-2">
+          <div className="pt-2 border-t border-slate-800 space-y-2">
             <button
               type="button"
               aria-pressed={cfg.lightningGraphicEnabled}
@@ -1077,8 +1077,8 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
               }
               className={`w-full py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1 cursor-pointer ${
                 cfg.lightningGraphicEnabled
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
-                  : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
+                  : 'bg-[#0E1420] text-slate-400 border-slate-800 hover:border-indigo-400/50'
               }`}
             >
               <span>Lightning Hammer Graphic (Optional)</span>
@@ -1090,7 +1090,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
             {cfg.lightningGraphicEnabled && (
               <div className="grid grid-cols-3 gap-2 text-[11px]">
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-zinc-600">
+                  <div className="flex items-center justify-between text-slate-400">
                     <span>Scale</span>
                     <CompactNumberInput
                       ariaLabel="Hammer Graphic Scale"
@@ -1112,12 +1112,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     onChange={(e) =>
                       updateConfig({ lightningGraphicScale: Number(e.target.value) })
                     }
-                    className="w-full accent-zinc-950"
+                    className="w-full accent-indigo-500"
                   />
                 </div>
 
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-zinc-600">
+                  <div className="flex items-center justify-between text-slate-400">
                     <span>X Shift</span>
                     <CompactNumberInput
                       ariaLabel="Hammer Graphic X Shift"
@@ -1138,12 +1138,12 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     onChange={(e) =>
                       updateConfig({ lightningGraphicOffsetX: Number(e.target.value) })
                     }
-                    className="w-full accent-zinc-950"
+                    className="w-full accent-indigo-500"
                   />
                 </div>
 
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-zinc-600">
+                  <div className="flex items-center justify-between text-slate-400">
                     <span>Y Shift</span>
                     <CompactNumberInput
                       ariaLabel="Hammer Graphic Y Shift"
@@ -1164,7 +1164,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     onChange={(e) =>
                       updateConfig({ lightningGraphicOffsetY: Number(e.target.value) })
                     }
-                    className="w-full accent-zinc-950"
+                    className="w-full accent-indigo-500"
                   />
                 </div>
               </div>
@@ -1182,8 +1182,8 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
             onClick={() => updateConfig({ dynamicTextColors: !cfg.dynamicTextColors })}
             className={`w-full py-1.5 px-2.5 rounded border text-[11px] font-semibold flex items-center justify-between cursor-pointer ${
               cfg.dynamicTextColors
-                ? 'bg-zinc-950 text-white border-zinc-950'
-                : 'bg-white text-zinc-800 border-zinc-200 hover:border-zinc-400'
+                ? 'bg-indigo-600 text-white border-indigo-500'
+                : 'bg-[#0E1420] text-slate-200 border-slate-800 hover:border-indigo-400/50'
             }`}
           >
             <span>Vary Text &amp; Glow Color Every Beat</span>
@@ -1191,10 +1191,10 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
           </button>
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1">
-              <span className="block text-[11px] font-medium text-zinc-600">
+              <span className="block text-[11px] font-medium text-slate-400">
                 Main Text Color
               </span>
-              <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+              <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
                 <input
                   type="color"
                   value={cfg.mainTextColor}
@@ -1206,17 +1206,17 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                   }
                   className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
                 />
-                <span className="text-[11px] font-mono text-zinc-700">
+                <span className="text-[11px] font-mono text-slate-300">
                   {cfg.mainTextColor}
                 </span>
               </div>
             </label>
 
             <label className="space-y-1">
-              <span className="block text-[11px] font-medium text-zinc-600">
+              <span className="block text-[11px] font-medium text-slate-400">
                 Secondary Text Color
               </span>
-              <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+              <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
                 <input
                   type="color"
                   value={cfg.secondaryTextColor}
@@ -1228,41 +1228,41 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                   }
                   className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
                 />
-                <span className="text-[11px] font-mono text-zinc-700">
+                <span className="text-[11px] font-mono text-slate-300">
                   {cfg.secondaryTextColor}
                 </span>
               </div>
             </label>
 
             <label className="space-y-1">
-              <span className="block text-[11px] font-medium text-zinc-600">
+              <span className="block text-[11px] font-medium text-slate-400">
                 Line 1 Override
               </span>
-              <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+              <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
                 <input
                   type="color"
                   value={cfg.line1Color}
                   onChange={(e) => updateConfig({ line1Color: e.target.value })}
                   className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
                 />
-                <span className="text-[11px] font-mono text-zinc-700">
+                <span className="text-[11px] font-mono text-slate-300">
                   {cfg.line1Color}
                 </span>
               </div>
             </label>
 
             <label className="space-y-1">
-              <span className="block text-[11px] font-medium text-zinc-600">
+              <span className="block text-[11px] font-medium text-slate-400">
                 Line 2 Override
               </span>
-              <div className="flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-2 py-1">
+              <div className="flex items-center gap-1.5 rounded border border-slate-800 bg-[#0E1420] px-2 py-1">
                 <input
                   type="color"
                   value={cfg.line2Color}
                   onChange={(e) => updateConfig({ line2Color: e.target.value })}
                   className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
                 />
-                <span className="text-[11px] font-mono text-zinc-700">
+                <span className="text-[11px] font-mono text-slate-300">
                   {cfg.line2Color}
                 </span>
               </div>
@@ -1271,16 +1271,16 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
 
           {/* Individual Word Color Overrides */}
           {clip.captions.length > 0 && (
-            <div className="pt-2 border-t border-zinc-200 space-y-2">
+            <div className="pt-2 border-t border-slate-800 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-zinc-800">
+                <span className="text-[11px] font-semibold text-slate-200">
                   Individual Word Color
                 </span>
                 {Object.keys(cfg.wordColors).length > 0 && (
                   <button
                     type="button"
                     onClick={() => updateConfig({ wordColors: {} })}
-                    className="text-[10px] font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                    className="text-[10px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
                   >
                     Clear Word Overrides
                   </button>
@@ -1292,7 +1292,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                   aria-label="Select caption beat for word color override"
                   value={targetBeat?.id || ''}
                   onChange={(e) => setSelectedBeatId(e.target.value)}
-                  className="flex-1 min-w-0 rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-900"
+                  className="flex-1 min-w-0 rounded border border-slate-800 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-200"
                 >
                   {clip.captions.map((b, i) => (
                     <option key={b.id} value={b.id}>
@@ -1300,7 +1300,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                     </option>
                   ))}
                 </select>
-                <label className="flex items-center gap-1 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] text-zinc-600 shrink-0">
+                <label className="flex items-center gap-1 rounded border border-slate-800 bg-[#0E1420] px-1.5 py-0.5 text-[10px] text-slate-400 shrink-0">
                   <span>Paint:</span>
                   <input
                     type="color"
@@ -1318,7 +1318,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                 );
                 const beatResolvedCfg = resolveCinematicGlowBeatConfig(cfg, targetBeatIdx);
                 return (
-                <div className="space-y-1.5 rounded border border-zinc-200 bg-white p-2">
+                <div className="space-y-1.5 rounded border border-slate-800 bg-[#0E1420] p-2">
                   {[
                     { lineNum: 1 as const, text: targetSplit.line1, baseHex: beatResolvedCfg.line1Color },
                     { lineNum: 2 as const, text: targetSplit.line2, baseHex: beatResolvedCfg.line2Color },
@@ -1328,7 +1328,7 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                       const words = ln.text.trim().split(/\s+/).filter(Boolean);
                       return (
                         <div key={ln.lineNum} className="flex flex-wrap items-center gap-1">
-                          <span className="text-[10px] font-mono text-zinc-400 mr-1">
+                          <span className="text-[10px] font-mono text-slate-500 mr-1">
                             L{ln.lineNum}
                           </span>
                           {words.map((w, wIdx) => {
@@ -1367,8 +1367,8 @@ export const CinematicGlowControls: React.FC<CinematicGlowControlsProps> = ({
                                 }}
                                 className={`px-1.5 py-0.5 rounded text-[11px] font-medium border cursor-pointer flex items-center gap-1 ${
                                   customHex
-                                    ? 'border-zinc-950 bg-zinc-900 text-white'
-                                    : 'border-zinc-200 bg-zinc-50 text-zinc-800 hover:border-zinc-400'
+                                    ? 'border-indigo-400 bg-indigo-600 text-white'
+                                    : 'border-slate-800 bg-[#121826] text-slate-200 hover:border-indigo-400/50'
                                 }`}
                               >
                                 <span

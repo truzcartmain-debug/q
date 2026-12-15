@@ -429,16 +429,16 @@ export function AreaCropModal({
       role="dialog"
       aria-modal="true"
       aria-label="Visual Facecam and Area Crop Picker"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#04070D]/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-ui-backdrop"
     >
-      <div className="w-full max-w-5xl rounded-2xl border border-zinc-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[94dvh]">
+      <div className="w-full max-w-5xl rounded-2xl border border-slate-800 bg-[#121826] shadow-2xl shadow-black/70 overflow-hidden flex flex-col max-h-[94dvh] animate-ui-modal">
         {/* Header */}
-        <div className="px-4 sm:px-6 py-3.5 border-b border-zinc-200 bg-zinc-50 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-800 bg-[#0E1420] flex items-center justify-between gap-3 shrink-0">
           <div>
-            <h2 className="text-sm sm:text-base font-display font-bold text-zinc-950">
+            <h2 className="text-sm sm:text-base font-display font-bold text-slate-50">
               Select &amp; Crop Facecam and Gameplay Areas
             </h2>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-slate-400">
               Drag either box to move, or pull any corner handle to zoom &amp; frame your facecam.
             </p>
           </div>
@@ -446,7 +446,7 @@ export function AreaCropModal({
             type="button"
             onClick={onClose}
             aria-label="Close crop picker"
-            className="p-2 rounded-lg text-zinc-500 hover:text-zinc-950 hover:bg-zinc-200/70 transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -458,14 +458,14 @@ export function AreaCropModal({
           <div className="space-y-3 min-w-0">
             {/* Target Switcher + Swap */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
+              <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#182032] border border-slate-700/80">
                 <button
                   type="button"
                   onClick={() => setActiveTarget('top')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     activeTarget === 'top'
-                      ? 'bg-zinc-950 text-white'
-                      : 'text-zinc-600 hover:text-zinc-950'
+                      ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-950/60'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   Top: Facecam Box
@@ -473,10 +473,10 @@ export function AreaCropModal({
                 <button
                   type="button"
                   onClick={() => setActiveTarget('bottom')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     activeTarget === 'bottom'
-                      ? 'bg-zinc-950 text-white'
-                      : 'text-zinc-600 hover:text-zinc-950'
+                      ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-950/60'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   Bottom: Main View Box
@@ -491,7 +491,7 @@ export function AreaCropModal({
                     setTopCrop(bottomCrop);
                     setBottomCrop(prevTop);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-700 cursor-pointer whitespace-nowrap"
+                  className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap"
                 >
                   <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Swap Areas</span>
@@ -503,7 +503,7 @@ export function AreaCropModal({
                     setBottomCrop({ x: 0.5, y: 0.72, zoom: 1 });
                     setSplitRatio(0.42);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-600 cursor-pointer whitespace-nowrap"
+                  className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Reset</span>
@@ -512,7 +512,7 @@ export function AreaCropModal({
             </div>
 
             {/* Source Video Interactive Canvas */}
-            <div className="w-full rounded-xl bg-black border border-zinc-300 overflow-hidden flex items-center justify-center p-2 sm:p-3">
+            <div className="w-full rounded-xl bg-black border border-slate-700/80 overflow-hidden flex items-center justify-center p-2 sm:p-3">
               <div
                 ref={canvasRef}
                 style={{
@@ -555,12 +555,12 @@ export function AreaCropModal({
             </div>
 
             {/* Frame Scrubber so user can find a clear facecam moment */}
-            <div className="flex items-center gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2">
+            <div className="flex items-center gap-2.5 rounded-lg border border-slate-700/80 bg-[#182032] px-3 py-2">
               <button
                 type="button"
                 onClick={togglePlay}
                 aria-label={isPlaying ? 'Pause source preview' : 'Play source preview'}
-                className="w-8 h-8 rounded-md bg-zinc-950 hover:bg-zinc-800 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                className="ui-btn-primary w-8 h-8 rounded-md flex items-center justify-center shrink-0 cursor-pointer"
               >
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
               </button>
@@ -575,7 +575,7 @@ export function AreaCropModal({
                   if (isPlaying) togglePlay();
                   setPreviewTime(Number(e.target.value));
                 }}
-                className="flex-1 accent-zinc-950 cursor-pointer"
+                className="flex-1 accent-indigo-500 cursor-pointer"
               />
               <CompactNumberInput
                 ariaLabel="Preview timestamp seconds"
@@ -590,18 +590,18 @@ export function AreaCropModal({
                   setPreviewTime(v);
                 }}
               />
-              <span className="text-[11px] font-mono text-zinc-700 tabular-nums shrink-0">
+              <span className="text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
                 {formatTimecode(previewTime, true)}
               </span>
             </div>
 
             {/* Quick Snap Presets + Zoom Slider for Active Box */}
-            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-2.5">
+            <div className="rounded-xl border border-slate-800 bg-[#182032]/80 p-3 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-zinc-900">
+                <span className="font-semibold text-slate-100">
                   Quick Snap ({activeTarget === 'top' ? 'Top Facecam' : 'Bottom Main View'})
                 </span>
-                <span className="font-mono text-zinc-950 tabular-nums">
+                <span className="font-mono text-indigo-300 tabular-nums">
                   X {Math.round(activeRegion.x * 100)}% · Y {Math.round(activeRegion.y * 100)}% ·{' '}
                   {activeRegion.zoom.toFixed(2)}x
                 </span>
@@ -613,7 +613,7 @@ export function AreaCropModal({
                     key={p.label}
                     type="button"
                     onClick={() => setActiveRegion(p.cfg)}
-                    className="px-2.5 py-1 rounded-md bg-white border border-zinc-200 hover:bg-zinc-950 hover:text-white hover:border-zinc-950 text-[11px] font-medium text-zinc-700 cursor-pointer whitespace-nowrap transition-colors"
+                    className="px-2.5 py-1 rounded-md bg-[#121826] border border-slate-700/80 hover:bg-indigo-600 hover:text-white hover:border-indigo-500 text-[11px] font-medium text-slate-300 cursor-pointer whitespace-nowrap transition-all"
                   >
                     {p.label}
                   </button>
@@ -621,10 +621,10 @@ export function AreaCropModal({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div className="space-y-1 text-[11px] text-zinc-700">
+                <div className="space-y-1 text-[11px] text-slate-300">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium">
-                      <Maximize2 className="w-3 h-3 inline mr-1 text-zinc-900" aria-hidden="true" />
+                      <Maximize2 className="w-3 h-3 inline mr-1 text-indigo-400" aria-hidden="true" />
                       Active Box Zoom
                     </span>
                     <CompactNumberInput
@@ -645,11 +645,11 @@ export function AreaCropModal({
                     step={0.05}
                     value={activeRegion.zoom}
                     onChange={(e) => setActiveRegion({ zoom: Number(e.target.value) })}
-                    className="w-full accent-zinc-950 cursor-pointer"
+                    className="w-full accent-indigo-500 cursor-pointer"
                   />
                 </div>
 
-                <div className="space-y-1 text-[11px] text-zinc-700">
+                <div className="space-y-1 text-[11px] text-slate-300">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium">Top Split Height</span>
                     <CompactNumberInput
@@ -671,7 +671,7 @@ export function AreaCropModal({
                     step={0.01}
                     value={splitRatio}
                     onChange={(e) => setSplitRatio(Number(e.target.value))}
-                    className="w-full accent-zinc-950 cursor-pointer"
+                    className="w-full accent-indigo-500 cursor-pointer"
                   />
                 </div>
               </div>
@@ -679,15 +679,15 @@ export function AreaCropModal({
           </div>
 
           {/* Right: Live Split-Screen Result Preview */}
-          <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+          <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#182032]/80 p-3">
             <div className="w-full flex items-center justify-between text-xs">
-              <span className="font-semibold text-zinc-900">Live Split Result</span>
-              <span className="font-mono text-zinc-500">{clip.aspectRatio || '9:16'}</span>
+              <span className="font-semibold text-slate-100">Live Split Result</span>
+              <span className="font-mono text-slate-400">{clip.aspectRatio || '9:16'}</span>
             </div>
 
             <div
               style={{ aspectRatio: String(stageAR) }}
-              className="relative w-full max-w-[205px] rounded-xl overflow-hidden bg-black border-2 border-zinc-950 shadow-md flex flex-col"
+              className="relative w-full max-w-[205px] rounded-xl overflow-hidden bg-black border-2 border-indigo-500/60 shadow-lg flex flex-col"
             >
               {/* Top Facecam Pane */}
               <div
@@ -736,25 +736,25 @@ export function AreaCropModal({
               )}
             </div>
 
-            <p className="text-[11px] text-zinc-500 text-center leading-snug">
+            <p className="text-[11px] text-slate-400 text-center leading-snug">
               Exported MP4 matches these exact pixel bounds.
             </p>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-6 py-3 border-t border-zinc-200 bg-zinc-50 flex items-center justify-end gap-2.5 shrink-0">
+        <div className="px-4 sm:px-6 py-3 border-t border-slate-800 bg-[#0E1420] flex items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-700 cursor-pointer"
+            className="ui-btn-secondary px-4 py-2 rounded-lg border text-xs font-medium cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleApply}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer"
+            className="ui-btn-primary inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Apply Selected Areas</span>

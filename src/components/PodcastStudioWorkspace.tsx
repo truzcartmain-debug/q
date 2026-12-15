@@ -25,7 +25,7 @@ import type {
 } from '../types';
 import { apiFetch, mediaUrl, safeParseJson } from '../lib/api';
 import { computeBackoffDelayMs, parseRetryAfterMs } from '../lib/httpRetry';
-import { DIRECT_DOWNLOAD_MAX_BYTES, downloadExportFile } from '../lib/download';
+import { downloadExportFile } from '../lib/download';
 import {
   PODCAST_AUTO_EDIT_STYLES,
   buildAutoCameraShots,
@@ -706,33 +706,33 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
       />
 
       {/* Top Studio Header & Source Importer Bar */}
-      <div className="rounded-xl border border-zinc-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-xl border border-slate-800 bg-[#121826] p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="w-9 h-9 rounded-lg bg-zinc-950 text-white flex items-center justify-center shrink-0">
+          <span className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs shadow-indigo-950/60">
             <Mic className="w-4 h-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold text-zinc-950 tracking-tight">
+              <h1 className="text-sm font-bold text-slate-50 tracking-tight">
                 Podcast Studio
               </h1>
-              <span className="text-[11px] font-mono text-zinc-400">·</span>
+              <span className="text-[11px] font-mono text-slate-600">·</span>
               <button
                 id="tool-ai-usage"
                 data-tool-anchor="tool-ai-usage"
                 type="button"
                 title="Current AI routing mode — click to view AI Usage & Limits"
                 onClick={() => onOpenAiUsageDashboard?.()}
-                className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border transition-colors cursor-pointer ${
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border transition-all cursor-pointer ${
                   highlightedToolAnchor === 'tool-ai-usage'
-                    ? 'border-zinc-950 bg-zinc-950 text-white ring-2 ring-zinc-950/20'
-                    : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 hover:text-zinc-950'
+                    ? 'border-indigo-400 bg-indigo-600 text-white ring-2 ring-indigo-500/30'
+                    : 'border-slate-700/80 bg-[#182032] text-slate-200 hover:border-indigo-400/50 hover:text-white'
                 }`}
               >
                 AI: {aiMode === 'resilient' ? 'Smart Hybrid' : aiMode.charAt(0).toUpperCase() + aiMode.slice(1)}
               </button>
             </div>
-            <p className="text-[11px] text-zinc-500 truncate">
+            <p className="text-[11px] text-slate-400 truncate">
               9:16 speaker framing, auto camera switching, B-roll cutaways &amp; karaoke word highlights
             </p>
           </div>
@@ -744,7 +744,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
               aria-label="Select podcast project"
               value={activeProject?.id || ''}
               onChange={(e) => onSelectProject(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-xs font-semibold text-zinc-900 max-w-[240px]"
+              className="px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-[#182032] text-xs font-semibold text-slate-100 max-w-[240px] focus:outline-none focus:border-indigo-500 cursor-pointer"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -760,7 +760,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
             disabled={Boolean(uploadProgress?.active)}
             title="Upload a multi-speaker podcast video or audio track"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="ui-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
             {uploadProgress?.active ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -777,13 +777,13 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
       {errorBanner && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-red-800"
+          className="animate-ui-enter rounded-xl border border-red-500/35 bg-red-500/15 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-red-200"
         >
           <span>{errorBanner}</span>
           <button
             type="button"
             onClick={() => setErrorBanner(null)}
-            className="font-semibold hover:underline cursor-pointer shrink-0"
+            className="font-semibold text-red-300 hover:text-red-100 hover:underline cursor-pointer shrink-0"
           >
             Dismiss
           </button>
@@ -792,22 +792,22 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
 
       {/* Empty State when no project exists yet */}
       {!activeProject && (
-        <div className="rounded-xl border border-dashed border-zinc-300 bg-white py-16 px-6 text-center space-y-4">
-          <div className="w-12 h-12 rounded-xl bg-zinc-100 text-zinc-900 mx-auto flex items-center justify-center">
+        <div className="animate-ui-enter rounded-xl border border-dashed border-slate-700 bg-[#121826] py-16 px-6 text-center space-y-4">
+          <div className="w-12 h-12 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 mx-auto flex items-center justify-center">
             <Film className="w-6 h-6" />
           </div>
           <div className="max-w-md mx-auto space-y-1.5">
-            <h2 className="text-base font-bold text-zinc-950">
+            <h2 className="text-base font-bold text-slate-50">
               Import a Podcast Video or Audio Track
             </h2>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-slate-400">
               Upload multi-speaker MP4, MOV, WebM video interviews or MP3, WAV, M4A audio recordings to detect speakers, switch cameras automatically, and generate 9:16 Podcast Shorts.
             </p>
           </div>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-950 text-white text-xs font-semibold hover:bg-zinc-800 cursor-pointer"
+            className="ui-btn-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold cursor-pointer"
           >
             <Upload className="w-4 h-4" />
             Upload Podcast Media
@@ -819,17 +819,17 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
       {activeProject && (
         <>
           {loadingSession || !session || !activeShort ? (
-            <div className="rounded-xl border border-zinc-200 bg-white p-12 flex items-center justify-center gap-2.5 text-xs font-medium text-zinc-600">
-              <Loader2 className="w-4 h-4 animate-spin" />
+            <div className="rounded-xl border border-slate-800 bg-[#121826] p-12 flex items-center justify-center gap-2.5 text-xs font-medium text-slate-300">
+              <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
               Loading Podcast Studio waveform and session...
             </div>
           ) : (
             <div className="space-y-4">
               {/* AI Shorts Generator + Short Switcher Bar */}
-              <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-3">
+              <div className="rounded-xl border border-slate-800 bg-[#121826] p-3 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-zinc-950">
+                    <span className="text-xs font-semibold text-slate-100">
                       AI Podcast Shorts Generator
                     </span>
                     <select
@@ -837,7 +837,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                       onChange={(e) =>
                         setTargetDuration(e.target.value as '30s' | '45s' | '60s' | 'auto')
                       }
-                      className="px-2 py-1 rounded-md border border-zinc-200 text-xs bg-zinc-50 font-medium"
+                      className="px-2 py-1 rounded-md border border-slate-700/80 bg-[#182032] text-xs text-slate-100 font-medium focus:outline-none focus:border-indigo-500"
                     >
                       <option value="30s">~30s Shorts</option>
                       <option value="45s">~45s Shorts</option>
@@ -847,7 +847,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                     <select
                       value={maxShorts}
                       onChange={(e) => setMaxShorts(Number(e.target.value))}
-                      className="px-2 py-1 rounded-md border border-zinc-200 text-xs bg-zinc-50 font-medium"
+                      className="px-2 py-1 rounded-md border border-slate-700/80 bg-[#182032] text-xs text-slate-100 font-medium focus:outline-none focus:border-indigo-500"
                     >
                       <option value={2}>2 Shorts</option>
                       <option value={3}>3 Shorts</option>
@@ -859,7 +859,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                       value={focusTopic}
                       onChange={(e) => setFocusTopic(e.target.value)}
                       placeholder="Optional topic focus..."
-                      className="px-2.5 py-1 rounded-md border border-zinc-200 text-xs w-44"
+                      className="px-2.5 py-1 rounded-md border border-slate-700/80 bg-[#182032] text-xs text-slate-100 placeholder:text-slate-500 w-44 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
 
@@ -868,10 +868,10 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                       type="button"
                       disabled={Boolean(analyzingStage)}
                       onClick={() => setAutoEditOpen((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-60 ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-60 transition-all ${
                         autoEditOpen
-                          ? 'border-zinc-950 bg-zinc-950 text-white'
-                          : 'border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-950'
+                          ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                          : 'ui-btn-secondary'
                       }`}
                     >
                       <Wand2 className="w-3.5 h-3.5" />
@@ -882,7 +882,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                       type="button"
                       disabled={Boolean(analyzingStage)}
                       onClick={handleRunPodcastAiAnalysis}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      className="ui-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
                     >
                       {analyzingStage ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -898,7 +898,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                       onClick={handleUndoSession}
                       title="Undo (Ctrl+Z)"
                       aria-label="Undo"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-semibold text-zinc-800 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                      className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                     >
                       <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Undo</span>
@@ -910,7 +910,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                       onClick={handleRedoSession}
                       title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
                       aria-label="Redo"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-semibold text-zinc-800 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                      className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                     >
                       <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Redo</span>
@@ -958,9 +958,9 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                         setCurrentTime(custom.startTime);
                         setSeekRequest({ time: custom.startTime, seq: Date.now() });
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5 text-indigo-400" />
                       New Short
                     </button>
                   </div>
@@ -971,18 +971,18 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                   <div
                     id="tool-podcast-auto-editor"
                     data-tool-anchor="tool-podcast-auto-editor"
-                    className={`rounded-lg border bg-zinc-50 p-3 space-y-3 transition-all duration-150 ${
+                    className={`animate-ui-enter rounded-lg border bg-[#0E1420] p-3 space-y-3 transition-all duration-150 ${
                       highlightedToolAnchor === 'tool-podcast-auto-editor'
-                        ? 'border-zinc-950 ring-2 ring-zinc-950/20'
-                        : 'border-zinc-200'
+                        ? 'border-indigo-400 ring-2 ring-indigo-500/30'
+                        : 'border-slate-800'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-xs font-semibold text-zinc-950">
+                        <p className="text-xs font-semibold text-slate-100">
                           One-Click Auto Podcast Editor
                         </p>
-                        <p className="text-[11px] text-zinc-500">
+                        <p className="text-[11px] text-slate-400">
                           Choose an editing style to automatically transcribe, diarize speakers, cut silences, add camera cuts, B-roll, SFX, hooks &amp; captions for preview before export.
                         </p>
                       </div>
@@ -990,7 +990,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                         type="button"
                         disabled={Boolean(analyzingStage)}
                         onClick={handleRunAutoPodcastEditor}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                        className="ui-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
                       >
                         {analyzingStage ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1009,14 +1009,14 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                             key={preset.id}
                             type="button"
                             onClick={() => handleSelectAutoStyle(preset.id)}
-                            className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
+                            className={`ui-card-hover rounded-lg border p-2.5 text-left transition-all cursor-pointer ${
                               selected
-                                ? 'border-zinc-950 bg-white ring-1 ring-zinc-950'
-                                : 'border-zinc-200 bg-white/80 hover:bg-white'
+                                ? 'border-indigo-500 bg-indigo-600/15 ring-1 ring-indigo-500/40'
+                                : 'border-slate-800 bg-[#121826] hover:border-indigo-400/50'
                             }`}
                           >
-                            <p className="text-xs font-semibold text-zinc-950">{preset.label}</p>
-                            <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+                            <p className="text-xs font-semibold text-slate-100">{preset.label}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                               {preset.tagline}
                             </p>
                           </button>
@@ -1024,13 +1024,13 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                       })}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-zinc-200 text-[11px] font-semibold text-zinc-800">
+                    <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-slate-800 text-[11px] font-semibold text-slate-200">
                       <label className="inline-flex items-center gap-1.5 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={autoRemoveSilence}
                           onChange={(e) => setAutoRemoveSilence(e.target.checked)}
-                          className="accent-zinc-950 cursor-pointer"
+                          className="accent-indigo-500 cursor-pointer"
                         />
                         Auto-Remove Silence
                       </label>
@@ -1039,7 +1039,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                           type="checkbox"
                           checked={autoBroll}
                           onChange={(e) => setAutoBroll(e.target.checked)}
-                          className="accent-zinc-950 cursor-pointer"
+                          className="accent-indigo-500 cursor-pointer"
                         />
                         Auto B-Roll Search &amp; Insert
                       </label>
@@ -1048,7 +1048,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                           type="checkbox"
                           checked={autoSfx}
                           onChange={(e) => setAutoSfx(e.target.checked)}
-                          className="accent-zinc-950 cursor-pointer"
+                          className="accent-indigo-500 cursor-pointer"
                         />
                         Auto Sound Effects
                       </label>
@@ -1057,7 +1057,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                           type="checkbox"
                           checked={autoBgm}
                           onChange={(e) => setAutoBgm(e.target.checked)}
-                          className="accent-zinc-950 cursor-pointer"
+                          className="accent-indigo-500 cursor-pointer"
                         />
                         Ducked Background Music
                       </label>
@@ -1070,8 +1070,8 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                   <div
                     className={`rounded-lg border px-3 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
                       session.aiRoutingSummary.usedLocalFallback
-                        ? 'border-amber-200 bg-amber-50 text-amber-900'
-                        : 'border-zinc-200 bg-zinc-50 text-zinc-700'
+                        ? 'border-amber-500/35 bg-amber-500/15 text-amber-200'
+                        : 'border-slate-800 bg-[#0E1420] text-slate-300'
                     }`}
                   >
                     <span className="font-medium">
@@ -1079,7 +1079,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                         ? 'Smart Hybrid Local Fallback used (cloud AI providers unavailable or quota-limited) — verify & adjust timings below.'
                         : 'AI Pipeline Complete'}
                     </span>
-                    <span className="font-mono text-[10px] text-zinc-600">
+                    <span className="font-mono text-[10px] text-slate-400">
                       {session.aiRoutingSummary.asrModel ? `ASR: ${session.aiRoutingSummary.asrModel} · ` : ''}
                       {session.aiRoutingSummary.reasoningModel
                         ? `Reasoning: ${session.aiRoutingSummary.reasoningModel}`
@@ -1105,15 +1105,15 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                           setSelectedBrollId(sh.broll[0]?.id || null);
                           setSelectedTurnId(sh.dialogue[0]?.id || null);
                         }}
-                        className={`shrink-0 px-3 py-1.5 rounded-lg border text-left transition-colors cursor-pointer max-w-[240px] ${
+                        className={`ui-card-hover shrink-0 px-3 py-1.5 rounded-lg border text-left transition-all cursor-pointer max-w-[240px] ${
                           isAct
-                            ? 'border-zinc-950 bg-zinc-950 text-white'
-                            : 'border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-900'
+                            ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                            : 'border-slate-700/80 bg-[#182032] hover:border-indigo-400/50 text-slate-200'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold truncate">{sh.title}</span>
-                          <span className="text-[10px] font-mono opacity-75 tabular-nums">
+                          <span className="text-[10px] font-mono opacity-80 tabular-nums">
                             {Math.round(sh.endTime - sh.startTime)}s
                           </span>
                         </div>
@@ -1125,8 +1125,8 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
 
               {/* Center Stage: Left 9:16 Podcast Preview + Export | Right Multi-Tool Inspector */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-5 rounded-xl border border-zinc-200 bg-white p-3.5 space-y-3">
-                  <div className="rounded-xl bg-zinc-950 p-2 sm:p-2.5 border border-zinc-900">
+                <div className="lg:col-span-5 rounded-xl border border-slate-800 bg-[#121826] p-3.5 space-y-3">
+                  <div className="rounded-xl bg-[#0B0F17] p-2 sm:p-2.5 border border-slate-800">
                     <PodcastPreviewCanvas
                       project={activeProject}
                       short={activeShort}
@@ -1148,14 +1148,14 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                   <div
                     id="tool-podcast-export"
                     data-tool-anchor="tool-podcast-export"
-                    className={`pt-2 border-t border-zinc-200 space-y-2.5 rounded-lg transition-all duration-150 ${
+                    className={`pt-2 border-t border-slate-800 space-y-2.5 rounded-lg transition-all duration-150 ${
                       highlightedToolAnchor === 'tool-podcast-export'
-                        ? 'ring-2 ring-zinc-950/25 p-2 -m-1 bg-zinc-50'
+                        ? 'ring-2 ring-indigo-500/35 p-2 -m-1 bg-[#0E1420]'
                         : ''
                     }`}
                   >
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <label className="space-y-1 text-[10px] font-medium text-zinc-600">
+                      <label className="space-y-1 text-[10px] font-medium text-slate-400">
                         <span>Start (s)</span>
                         <input
                           type="number"
@@ -1165,10 +1165,10 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                             const v = Math.max(0, Math.min(activeShort.endTime - 2, Number(e.target.value) || 0));
                             updateActiveShort({ startTime: v });
                           }}
-                          className="w-full px-2 py-1 rounded border border-zinc-200 text-xs font-mono text-zinc-950"
+                          className="w-full px-2 py-1 rounded border border-slate-700/80 bg-[#182032] text-xs font-mono text-slate-100 focus:outline-none focus:border-indigo-500"
                         />
                       </label>
-                      <label className="space-y-1 text-[10px] font-medium text-zinc-600">
+                      <label className="space-y-1 text-[10px] font-medium text-slate-400">
                         <span>End (s)</span>
                         <input
                           type="number"
@@ -1181,30 +1181,30 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                             );
                             updateActiveShort({ endTime: v });
                           }}
-                          className="w-full px-2 py-1 rounded border border-zinc-200 text-xs font-mono text-zinc-950"
+                          className="w-full px-2 py-1 rounded border border-slate-700/80 bg-[#182032] text-xs font-mono text-slate-100 focus:outline-none focus:border-indigo-500"
                         />
                       </label>
-                      <label className="space-y-1 text-[10px] font-medium text-zinc-600">
+                      <label className="space-y-1 text-[10px] font-medium text-slate-400">
                         <span>Resolution</span>
                         <select
                           value={activeShort.quality}
                           onChange={(e) =>
                             updateActiveShort({ quality: e.target.value as ExportQuality })
                           }
-                          className="w-full px-2 py-1 rounded border border-zinc-200 text-xs bg-white text-zinc-950"
+                          className="w-full px-2 py-1 rounded border border-slate-700/80 text-xs bg-[#182032] text-slate-100 focus:outline-none focus:border-indigo-500"
                         >
                           <option value="1080p">1080×1920</option>
                           <option value="720p">720×1280</option>
                         </select>
                       </label>
-                      <label className="space-y-1 text-[10px] font-medium text-zinc-600">
+                      <label className="space-y-1 text-[10px] font-medium text-slate-400">
                         <span>Frame Rate</span>
                         <select
                           value={activeShort.fps}
                           onChange={(e) =>
                             updateActiveShort({ fps: Number(e.target.value) as 24 | 30 | 60 })
                           }
-                          className="w-full px-2 py-1 rounded border border-zinc-200 text-xs bg-white text-zinc-950"
+                          className="w-full px-2 py-1 rounded border border-slate-700/80 text-xs bg-[#182032] text-slate-100 focus:outline-none focus:border-indigo-500"
                         >
                           <option value={30}>30 FPS</option>
                           <option value={60}>60 FPS</option>
@@ -1217,7 +1217,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                       type="button"
                       disabled={Boolean(exportStatus?.active)}
                       onClick={handleExportPodcastShort}
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      className="ui-btn-primary w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
                     >
                       {exportStatus?.active ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -1230,49 +1230,38 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                     </button>
 
                     {exportStatus?.active && (
-                      <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
+                      <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-zinc-950 transition-all duration-300"
+                          className="h-full bg-indigo-500 transition-all duration-300"
                           style={{ width: `${exportStatus.progress}%` }}
                         />
                       </div>
                     )}
 
                     {exportStatus?.result && (
-                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 flex items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-1.5 text-emerald-900 font-semibold min-w-0">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <div className="animate-ui-enter rounded-lg border border-emerald-500/35 bg-emerald-500/15 p-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-1.5 text-emerald-200 font-semibold min-w-0">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                           <span className="truncate">{exportStatus.result.filename}</span>
                         </div>
-                        {exportStatus.result.sizeBytes > 0 &&
-                        exportStatus.result.sizeBytes <= DIRECT_DOWNLOAD_MAX_BYTES ? (
-                          <a
-                            href={mediaUrl(exportStatus.result.downloadUrl)}
-                            download={exportStatus.result.filename}
-                            className="px-2.5 py-1 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800 shrink-0"
-                          >
-                            Download MP4
-                          </a>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const rec = exportStatus.result;
-                              if (!rec) return;
-                              void downloadExportFile(
-                                rec.previewUrl || rec.downloadUrl,
-                                rec.filename
-                              ).catch((err) =>
-                                setErrorBanner(
-                                  err instanceof Error ? err.message : 'Failed to download MP4.'
-                                )
-                              );
-                            }}
-                            className="px-2.5 py-1 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800 shrink-0 cursor-pointer"
-                          >
-                            Download MP4
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rec = exportStatus.result;
+                            if (!rec) return;
+                            void downloadExportFile(
+                              rec.previewUrl || rec.downloadUrl,
+                              rec.filename
+                            ).catch((err) =>
+                              setErrorBanner(
+                                err instanceof Error ? err.message : 'Failed to download MP4.'
+                              )
+                            );
+                          }}
+                          className="px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-500 shrink-0 cursor-pointer transition-colors"
+                        >
+                          Download MP4
+                        </button>
                       </div>
                     )}
                   </div>

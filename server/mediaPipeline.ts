@@ -11,7 +11,15 @@ import {
   type SilenceDetectionPlan,
   type SpeechKeepSegment,
 } from "../src/lib/silenceRemoval.ts";
-import type { ColorGrade } from "../src/types.ts";
+import { applyMaxWordsToCaptionBeats, clampCaptionMaxWords } from "../src/lib/captionPhrase.ts";
+import {
+  computeCinematicGlowMetrics,
+  getCinematicGlowTimeline,
+  resolveCinematicGlowBeatConfig,
+} from "../src/lib/cinematicGlow.ts";
+import { splitBeatIntoTwoLines } from "../src/lib/neonOutline.ts";
+import { maskProfanityText } from "../src/lib/profanity.ts";
+import type { CaptionBeat, CinematicGlowConfig, ColorGrade } from "../src/types.ts";
 import type { AiExecutionMode, RunTaskOptions, TaskRunResult } from "./aiRouter.ts";
 
 const execFileAsync = promisify(execFile);
@@ -496,3 +504,161 @@ ${opts.transcript.slice(0, 2400)}`;
     providerUsed: res.providerUsed,
   };
 }
+
+export interface CinematicGlowHammerWindow {
+  x: number;
+  y: number;
+  sizePx: number;
+  fadeInStart: number;
+  fadeInEnd: number;
+  fadeOutStart: number;
+  fadeOutEnd: number;
+}
+
+export function computeCinematicGlowHammerWindows(params: {
+  captions: CaptionBeat[];
+  outW: number;
+  outH: number;
+  safeStart: number;
+  safeEnd: number;
+  captionMode?: "phrase" | "single-word";
+  captionMaxWords?: number;
+  captionOffset?: number;
+  captionPosition?: "top" | "middle" | "bottom";
+  captionX?: number;
+  captionY?: number;
+  captionSize?: "sm" | "md" | "lg";
+  cropMode?: "fill" | "fit" | "split";
+  splitRatio?: number;
+  cinematicGlowConfig?: CinematicGlowConfig;
+  censorProfanity?: boolean;
+}): CinematicGlowHammerWindow[] {
+  const {
+    captions,
+    outW,
+    outH,
+    safeStart,
+    safeEnd,
+    captionMode = "phrase",
+    captionMaxWords,
+    captionOffset = 0,
+    captionPosition = "bottom",
+    captionX,
+    captionY,
+    captionSize = "md",
+    cropMode,
+    splitRatio,
+    cinematicGlowConfig,
+    censorProfanity = false,
+  } = params;
+
+  const clipDur = Math.max(0.1, safeEnd - safeStart);
+  const splitYRatio = cropMode === "split" && typeof splitRatio === "number" ? clamp(splitRatio, 0.25, 0.75) : undefined;
+  const customSplitY =
+    typeof splitYRatio === "number" && captionPosition === "middle"
+      ? Math.round(outH * splitYRatio)
+      : null;
+  const hasCustomCapX = typeof captionX === "number" && Number.isFinite(captionX);
+  const hasCustomCapY = typeof captionY === "number" && Number.isFinite(captionY);
+  const capCenterX = hasCustomCapX
+    ? Math.round(outW * (clamp(captionX!, 5, 95) / 100))
+    : Math.round(outW / 2);
+  const defaultCapY =
+    captionPosition === "top"
+      ? 15
+      : captionPosition === "middle"
+      ? typeof splitYRatio === "number"
+        ? Math.round(splitYRatio * 100)
+        : 50
+      : 85;
+  const capOffset = Number(captionOffset) || 0;
+
+  const effectiveCaptions = applyMaxWordsToCaptionBeats(captions, {
+    captionMode,
+    captionMaxWords:
+      typeof captionMaxWords === "number" ? clampCaptionMaxWords(captionMaxWords) : undefined,
+    splitSingleWordBeats: true,
+  });
+
+  const out: CinematicGlowHammerWindow[] = [];
+  let beatCursor = 0;
+
+  for (const rawBeat of effectiveCaptions) {
+    const beat: CaptionBeat = censorProfanity
+      ? {
+          ...rawBeat,
+          text: maskProfanityText(rawBeat.text),
+          words: rawBeat.words?.map((w) => ({ ...w, word: maskProfanityText(w.word) })),
+        }
+      : rawBeat;
+
+    const adjStart = beat.start + capOffset;
+    const adjEnd = beat.end + capOffset;
+    if (adjEnd <= safeStart || adjStart >= safeEnd) continue;
+    const relS = Math.max(0, adjStart - safeStart);
+    const relE = Math.min(clipDur, adjEnd - safeStart);
+    if (relE - relS < 0.06) continue;
+
+    const beatOrder = beatCursor++;
+    const cgBeatCfg = resolveCinematicGlowBeatConfig(cinematicGlowConfig, beatOrder);
+    if (!cgBeatCfg.lightningGraphicEnabled) continue;
+
+    const { line1, line2 } = splitBeatIntoTwoLines(beat);
+    if (!line1 && !line2) continue;
+
+    const metrics = computeCinematicGlowMetrics({
+      width: outW,
+      height: outH,
+      cfg: cgBeatCfg,
+      captionSize,
+      line1,
+      line2,
+    });
+
+    const tl = getCinematicGlowTimeline({
+      beatStart: adjStart,
+      beatEnd: adjEnd,
+      words: beat.words?.map((w) => ({
+        ...w,
+        start: w.start + capOffset,
+        end: w.end + capOffset,
+      })),
+      l1Lines: metrics.l1Lines,
+      l2Lines: metrics.l2Lines,
+      cfg: cgBeatCfg,
+    });
+
+    const relStart = adjStart - safeStart;
+    const sIn = relStart + tl.hammerStartSec;
+    const eIn = relStart + tl.hammerEndSec;
+    const sOut = relStart + tl.exitStart;
+    const eOut = relStart + tl.exitEnd;
+    if (eOut <= 0 || sIn >= clipDur) continue;
+
+    const groupCenterY = hasCustomCapY
+      ? Math.round(outH * (clamp(captionY!, 5, 95) / 100))
+      : hasCustomCapX
+      ? Math.round(outH * (defaultCapY / 100))
+      : captionPosition === "top"
+      ? Math.round(outH * 0.12 + metrics.totalHeight / 2)
+      : captionPosition === "bottom"
+      ? Math.round(outH - outH * 0.12 - metrics.totalHeight / 2)
+      : customSplitY ?? Math.round(outH / 2);
+
+    const rawSize = clamp(Math.round(metrics.hammerSizePx), 16, Math.round(Math.min(outW, outH) * 0.6));
+    const sizePx = Math.max(2, Math.round(rawSize / 2) * 2);
+
+    out.push({
+      x: Math.round(capCenterX + metrics.hammerCenterOffsetX - sizePx / 2),
+      y: Math.round(groupCenterY + metrics.hammerCenterOffsetY - sizePx / 2),
+      sizePx,
+      fadeInStart: sIn,
+      fadeInEnd: Math.max(sIn + 0.04, eIn),
+      fadeOutStart: Math.max(eIn + 0.02, sOut),
+      fadeOutEnd: Math.max(sOut + 0.04, eOut),
+    });
+  }
+
+  return out.slice(0, 32);
+}
+

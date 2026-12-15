@@ -2878,9 +2878,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
                 op.transition === "zoom-in"
                   ? Math.min(segDur * 0.6, Math.max(0.15, op.transitionDuration)).toFixed(3)
                   : segDur.toFixed(3);
-              const zoomExpr = `if(gte(it\\,${op.relS.toFixed(3)})\\,min(${zoomTarget.toFixed(
-                4
-              )}\\,1+${zoomDelta}*min(1\\,(it-${op.relS.toFixed(3)})/${zoomRampDur}))\\,1)`;
+              const zoomExpr = `min(${zoomTarget.toFixed(4)}\\,1+${zoomDelta}*min(1\\,it/${zoomRampDur}))`;
 
               const scaleOrZoomFilter = shouldDynamicZoom
                 ? `zoompan=z='${zoomExpr}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${dw}x${dh}:fps=${fps},setpts=PTS-STARTPTS`
@@ -2888,19 +2886,20 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
 
               const fadeSuffix =
                 op.relS > 0.02 && op.transition === "crossfade"
-                  ? `,format=yuva420p,fade=t=in:st=${op.relS.toFixed(3)}:d=${fadeInDur.toFixed(3)}:alpha=1`
+                  ? `,format=yuva420p,fade=t=in:st=0:d=${fadeInDur.toFixed(3)}:alpha=1`
                   : "";
 
+              const trimPrefix = `trim=start=${op.relS.toFixed(3)}:end=${op.relE.toFixed(3)},setpts=PTS-STARTPTS`;
+              const ptsShift = `,setpts=PTS-STARTPTS+${op.relS.toFixed(3)}/TB`;
+
               filterParts.push(
-                `[vs_${idx}]crop=${cw}:${ch}:${cx}:${cy},${scaleOrZoomFilter}${fadeSuffix}[op_${idx}]`
+                `[vs_${idx}]${trimPrefix},crop=${cw}:${ch}:${cx}:${cy},${scaleOrZoomFilter}${fadeSuffix}${ptsShift}[op_${idx}]`
               );
               const rgbNext = idx === ops.length - 1 ? "rgb_canvas" : `rgb_${idx + 1}`;
               filterParts.push(
                 `[${rgbPrev}][op_${idx}]overlay=${Math.round(op.dx)}:${Math.round(
                   op.dy
-                )}:shortest=1:enable='between(t,${op.relS.toFixed(3)},${op.relE.toFixed(
-                  3
-                )})'[${rgbNext}]`
+                )}:enable='between(t,${op.relS.toFixed(3)},${op.relE.toFixed(3)})':eof_action=pass[${rgbNext}]`
               );
               rgbPrev = rgbNext;
             });

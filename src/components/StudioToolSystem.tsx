@@ -109,7 +109,7 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
       <div className="flex items-center gap-1.5">
         <div className="relative flex-1 min-w-0">
           <Search
-            className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -119,21 +119,21 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Find any tool (silence, zoom, LUT, hook, SRT...)"
             aria-label="Search studio tools"
-            className="w-full h-8 rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-12 text-xs text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white transition-colors"
+            className="w-full h-8 rounded-lg border border-slate-700/80 bg-[#182032] pl-8 pr-12 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 focus:bg-[#1C263B] transition-colors"
           />
           {query ? (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear tool search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-zinc-400 hover:text-zinc-800 cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-100 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           ) : (
             <span
               aria-hidden="true"
-              className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 px-1 py-0.5 rounded border border-zinc-200 bg-white font-mono text-[10px] leading-none text-zinc-400"
+              className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 px-1 py-0.5 rounded border border-slate-700 bg-[#0E1420] font-mono text-[10px] leading-none text-slate-400"
             >
               /
             </span>
@@ -145,10 +145,10 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
           onClick={() => setBrowserOpen((v) => !v)}
           aria-expanded={browserOpen}
           title="Browse all tools organized into 9 categories"
-          className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
             browserOpen
-              ? 'bg-zinc-950 border-zinc-950 text-white'
-              : 'bg-white border-zinc-200 text-zinc-800 hover:bg-zinc-100'
+              ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm shadow-indigo-950/60'
+              : 'ui-btn-secondary'
           }`}
         >
           <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -158,9 +158,9 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
 
       {/* Live Search Dropdown Results */}
       {query.trim().length > 0 && (
-        <div className="rounded-xl border border-zinc-200 bg-white shadow-sm divide-y divide-zinc-100 max-h-60 overflow-y-auto">
+        <div className="rounded-xl border border-slate-700/80 bg-[#121826] shadow-xl shadow-black/50 divide-y divide-slate-800/80 max-h-60 overflow-y-auto animate-ui-list">
           {searchResults.length === 0 ? (
-            <div className="px-3 py-3 text-xs text-zinc-500 text-center">
+            <div className="px-3 py-3 text-xs text-slate-400 text-center">
               No tools matching “{query.trim()}”. Try “color”, “captions”, “silence”, or “export”.
             </div>
           ) : (
@@ -176,21 +176,21 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
                     setQuery('');
                     setBrowserOpen(false);
                   }}
-                  className="w-full px-3 py-2 text-left hover:bg-zinc-50 transition-colors flex items-start gap-2.5 cursor-pointer"
+                  className="w-full px-3 py-2 text-left hover:bg-[#182032] transition-colors flex items-start gap-2.5 cursor-pointer"
                 >
-                  <span className="w-6 h-6 rounded-md border border-zinc-200 bg-zinc-50 flex items-center justify-center shrink-0 mt-0.5">
-                    <CatIcon className="w-3.5 h-3.5 text-zinc-700" aria-hidden="true" />
+                  <span className="w-6 h-6 rounded-md border border-slate-700/80 bg-[#182032] flex items-center justify-center shrink-0 mt-0.5">
+                    <CatIcon className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-zinc-950 truncate">
+                      <span className="text-xs font-semibold text-slate-100 truncate">
                         {tool.name}
                       </span>
-                      <span className="text-[10px] font-medium text-zinc-500 whitespace-nowrap shrink-0">
+                      <span className="text-[10px] font-medium text-slate-400 whitespace-nowrap shrink-0">
                         {cat?.label}
                       </span>
                     </div>
-                    <p className="text-[11px] text-zinc-500 line-clamp-1 mt-0.5">
+                    <p className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">
                       {tool.description}
                     </p>
                   </div>
@@ -204,7 +204,7 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
       {/* Frequently Used Tools Quick Access Bar */}
       {!query.trim() && (
         <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-          <span className="text-[10px] font-semibold text-zinc-400 whitespace-nowrap shrink-0 pr-1">
+          <span className="text-[10px] font-semibold text-slate-500 whitespace-nowrap shrink-0 pr-1">
             Quick:
           </span>
           {frequentTools.map((tool) => {
@@ -218,10 +218,10 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
                 type="button"
                 title={tool.description}
                 onClick={() => onSelectTool(tool)}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                className={`px-2 py-1 rounded-md text-[11px] font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
                   tabMatch
-                    ? 'border-zinc-950 bg-zinc-950 text-white'
-                    : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950'
+                    ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs shadow-indigo-950/50'
+                    : 'border-slate-700/80 bg-[#182032] text-slate-300 hover:bg-[#222C43] hover:text-white hover:border-indigo-400/50'
                 }`}
               >
                 {tool.name.split('&')[0].trim()}
@@ -233,28 +233,28 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
 
       {/* Categorized 9-Group Collapsible Directory */}
       {browserOpen && !query.trim() && (
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-2 space-y-1.5 max-h-72 overflow-y-auto">
+        <div className="rounded-xl border border-slate-700/80 bg-[#0E1420] p-2 space-y-1.5 max-h-72 overflow-y-auto animate-ui-list">
           {groupedAll.map(({ category, tools }) => {
             const CatIcon = getCategoryIcon(category.id);
             const isOpen = Boolean(expandedCats[category.id]);
             return (
               <div
                 key={category.id}
-                className="rounded-lg border border-zinc-200 bg-white overflow-hidden"
+                className="rounded-lg border border-slate-800 bg-[#121826] overflow-hidden"
               >
                 <button
                   type="button"
                   aria-expanded={isOpen}
                   onClick={() => toggleCat(category.id)}
-                  className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-zinc-50 transition-colors cursor-pointer"
+                  className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#182032] transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2 min-w-0">
-                    <CatIcon className="w-3.5 h-3.5 text-zinc-700 shrink-0" aria-hidden="true" />
-                    <span className="text-xs font-semibold text-zinc-950 truncate">
+                    <CatIcon className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
+                    <span className="text-xs font-semibold text-slate-100 truncate">
                       {category.order}. {category.label}
                     </span>
                   </span>
-                  <span className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-400 shrink-0 tabular-nums">
+                  <span className="flex items-center gap-1.5 text-[11px] font-mono text-slate-400 shrink-0 tabular-nums">
                     <span>{tools.length}</span>
                     {isOpen ? (
                       <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -265,7 +265,7 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
                 </button>
 
                 {isOpen && (
-                  <div className="border-t border-zinc-100 divide-y divide-zinc-100">
+                  <div className="border-t border-slate-800 divide-y divide-slate-800/70">
                     {tools.map((tool) => (
                       <button
                         key={tool.id}
@@ -275,16 +275,16 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
                           onSelectTool(tool);
                           setBrowserOpen(false);
                         }}
-                        className="w-full px-3 py-2 text-left hover:bg-zinc-50 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                        className="w-full px-3 py-2 text-left hover:bg-[#182032] transition-colors flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <p className="text-[11px] font-semibold text-zinc-900 truncate">
+                          <p className="text-[11px] font-semibold text-slate-100 truncate">
                             {tool.name}
                           </p>
-                          <p className="text-[10px] text-zinc-500 truncate">{tool.description}</p>
+                          <p className="text-[10px] text-slate-400 truncate">{tool.description}</p>
                         </div>
                         <ChevronRight
-                          className="w-3.5 h-3.5 text-zinc-400 shrink-0"
+                          className="w-3.5 h-3.5 text-slate-500 shrink-0"
                           aria-hidden="true"
                         />
                       </button>
@@ -338,10 +338,10 @@ export const CollapsibleToolGroup: React.FC<CollapsibleToolGroupProps> = ({
     <section
       id={toolAnchorId}
       data-tool-anchor={toolAnchorId}
-      className={`rounded-xl border bg-white transition-all duration-150 ${
+      className={`rounded-xl border bg-[#121826] transition-all duration-150 ${
         isHighlighted
-          ? 'border-zinc-950 ring-2 ring-zinc-950/20'
-          : 'border-zinc-200'
+          ? 'border-indigo-500 ring-2 ring-indigo-500/35'
+          : 'border-slate-800 hover:border-slate-700'
       }`}
     >
       <div className="flex items-center justify-between gap-2 px-3 py-2.5">
@@ -350,30 +350,30 @@ export const CollapsibleToolGroup: React.FC<CollapsibleToolGroupProps> = ({
           aria-expanded={open}
           title={tooltip || subtitle}
           onClick={() => setOpen((v) => !v)}
-          className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 rounded"
+          className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
         >
           {Icon && (
-            <span className="w-6 h-6 rounded-md bg-zinc-100 border border-zinc-200 flex items-center justify-center shrink-0">
-              <Icon className="w-3.5 h-3.5 text-zinc-800" aria-hidden="true" />
+            <span className="w-6 h-6 rounded-md bg-[#182032] border border-slate-700/80 flex items-center justify-center shrink-0">
+              <Icon className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
             </span>
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="text-xs font-semibold text-zinc-950 truncate">{title}</h3>
+              <h3 className="text-xs font-semibold text-slate-100 truncate">{title}</h3>
               {summary && (
-                <span className="text-[11px] font-mono text-zinc-500 truncate tabular-nums">
+                <span className="text-[11px] font-mono text-slate-400 truncate tabular-nums">
                   · {summary}
                 </span>
               )}
             </div>
             {subtitle && !open && (
-              <p className="text-[11px] text-zinc-500 truncate mt-0.5">{subtitle}</p>
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">{subtitle}</p>
             )}
           </div>
           {open ? (
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
           ) : (
-            <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
           )}
         </button>
 
@@ -383,7 +383,7 @@ export const CollapsibleToolGroup: React.FC<CollapsibleToolGroupProps> = ({
       </div>
 
       {open && (
-        <div className="px-3 pb-3 pt-2 border-t border-zinc-100 space-y-3">
+        <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 space-y-3 animate-ui-list">
           {children}
         </div>
       )}

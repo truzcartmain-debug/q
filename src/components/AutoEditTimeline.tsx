@@ -57,26 +57,26 @@ const TRANSITION_OPTIONS: AutoEditTransitionType[] = [
 
 function getDecisionToneClass(type: AutoEditEventType, enabled: boolean): string {
   if (!enabled) {
-    return 'bg-zinc-100 text-zinc-400 border-zinc-200 line-through';
+    return 'bg-[#182032] text-slate-500 border-slate-800 line-through';
   }
   switch (type) {
     case 'punch-in':
     case 'zoom':
     case 'reaction':
-      return 'bg-sky-50 text-sky-900 border-sky-300';
+      return 'bg-sky-500/15 text-sky-200 border-sky-500/40';
     case 'transition':
-      return 'bg-rose-50 text-rose-900 border-rose-300';
+      return 'bg-rose-500/15 text-rose-200 border-rose-500/40';
     case 'caption-emphasis':
     case 'overlay':
-      return 'bg-emerald-50 text-emerald-900 border-emerald-300';
+      return 'bg-emerald-500/15 text-emerald-200 border-emerald-500/40';
     case 'split-screen':
     case 'crop':
-      return 'bg-violet-50 text-violet-900 border-violet-300';
+      return 'bg-violet-500/15 text-violet-200 border-violet-500/40';
     case 'scene':
-      return 'bg-amber-50 text-amber-900 border-amber-300';
+      return 'bg-amber-500/15 text-amber-200 border-amber-500/40';
     case 'unchanged':
     default:
-      return 'bg-zinc-100 text-zinc-700 border-zinc-300';
+      return 'bg-[#182032] text-slate-300 border-slate-700';
   }
 }
 
@@ -251,20 +251,20 @@ export function AutoEditTimeline({
   const activeDecisionsCount = decisions.filter((d) => d.enabled !== false).length;
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden shrink-0">
+    <section className="rounded-xl border border-slate-800 bg-[#121826] overflow-hidden shrink-0">
       {/* Header Bar */}
-      <div className="px-3.5 py-2.5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2 bg-zinc-50/70">
+      <div className="px-3.5 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0E1420]">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-zinc-900 shrink-0" aria-hidden="true" />
-          <span className="text-xs font-semibold text-zinc-950 truncate">
+          <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
+          <span className="text-xs font-semibold text-slate-100 truncate">
             AI Editing Decision Timeline
           </span>
           {activeStyleMeta && (
-            <span className="text-[11px] font-mono text-zinc-600 border border-zinc-200 bg-white px-1.5 py-0.5 rounded whitespace-nowrap">
+            <span className="text-[11px] font-mono text-indigo-300 border border-slate-700/80 bg-[#182032] px-1.5 py-0.5 rounded whitespace-nowrap">
               {activeStyleMeta.shortLabel}
             </span>
           )}
-          <span className="text-[11px] font-mono text-zinc-500 tabular-nums whitespace-nowrap">
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums whitespace-nowrap">
             {activeDecisionsCount}/{decisions.length} active
           </span>
         </div>
@@ -273,7 +273,7 @@ export function AutoEditTimeline({
           <button
             type="button"
             onClick={() => addManualDecision('punch-in')}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[11px] font-medium text-zinc-800 cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3 h-3" aria-hidden="true" />
             <span>Punch-In</span>
@@ -281,7 +281,7 @@ export function AutoEditTimeline({
           <button
             type="button"
             onClick={() => addManualDecision('unchanged')}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[11px] font-medium text-zinc-800 cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3 h-3" aria-hidden="true" />
             <span>Clean Hold</span>
@@ -290,7 +290,7 @@ export function AutoEditTimeline({
             <button
               type="button"
               onClick={() => setShowSignals((v) => !v)}
-              className="px-2 py-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-[11px] font-medium text-zinc-700 cursor-pointer whitespace-nowrap"
+              className="ui-btn-secondary px-2 py-1 rounded border text-[11px] font-medium cursor-pointer whitespace-nowrap"
             >
               {showSignals ? 'Hide Signals' : 'Signals'}
             </button>
@@ -299,7 +299,7 @@ export function AutoEditTimeline({
             type="button"
             onClick={() => setCollapsed((c) => !c)}
             aria-label={collapsed ? 'Expand timeline' : 'Collapse timeline'}
-            className="p-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+            className="ui-btn-secondary p-1 rounded border cursor-pointer"
           >
             {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
           </button>
@@ -310,9 +310,9 @@ export function AutoEditTimeline({
         <div className="p-3 space-y-3">
           {/* Measured Video & Audio Signal Summary (optional drawer) */}
           {showSignals && understanding && (
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-[11px] text-zinc-700 space-y-1.5">
-              <p className="font-medium text-zinc-900">{understanding.summary}</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] text-zinc-600 tabular-nums">
+            <div className="rounded-lg border border-slate-800 bg-[#182032] p-2.5 text-[11px] text-slate-300 space-y-1.5 animate-ui-list">
+              <p className="font-medium text-slate-100">{understanding.summary}</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] text-slate-400 tabular-nums">
                 <span>Facecam: {understanding.hasFacecam ? 'Detected' : 'None'}</span>
                 <span>Scenes: {understanding.scenes?.length || 0}</span>
                 <span>Audio Peaks: {understanding.audioPeaks?.length || 0}</span>
@@ -330,7 +330,7 @@ export function AutoEditTimeline({
               const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
               onSeekTo(Number((clip.startTime + ratio * clipDur).toFixed(2)));
             }}
-            className="relative h-12 rounded-lg border border-zinc-200 bg-zinc-50 overflow-hidden cursor-pointer select-none"
+            className="relative h-12 rounded-lg border border-slate-800 bg-[#0E1420] overflow-hidden cursor-pointer select-none"
           >
             {decisions.map((d, idx) => {
               const leftPct = Math.max(0, ((d.startTime - clip.startTime) / clipDur) * 100);
@@ -354,7 +354,7 @@ export function AutoEditTimeline({
                   className={`absolute ${rowTop} h-4 rounded border px-1 text-[9px] font-medium truncate text-left transition-all cursor-pointer ${getDecisionToneClass(
                     d.type,
                     d.enabled !== false
-                  )} ${isSelected ? 'ring-2 ring-zinc-950 z-10' : ''}`}
+                  )} ${isSelected ? 'ring-2 ring-indigo-400 z-10' : ''}`}
                 >
                   {d.label}
                 </button>
@@ -364,7 +364,7 @@ export function AutoEditTimeline({
             {/* Playhead Needle */}
             <div
               style={{ left: `${playheadPct}%` }}
-              className="absolute inset-y-0 w-0.5 bg-zinc-950 z-20 pointer-events-none"
+              className="absolute inset-y-0 w-0.5 bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.8)] z-20 pointer-events-none"
             />
           </div>
 
@@ -382,9 +382,9 @@ export function AutoEditTimeline({
                     onSelectDecision(isSelected ? null : d.id);
                     onSeekTo(d.startTime);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] shrink-0 cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] shrink-0 cursor-pointer transition-all ${
                     isSelected
-                      ? 'bg-zinc-950 text-white border-zinc-950'
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
                       : getDecisionToneClass(d.type, enabled)
                   }`}
                 >
@@ -400,13 +400,13 @@ export function AutoEditTimeline({
 
           {/* Selected Decision Inspector */}
           {selectedDecision && (
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 space-y-2.5">
+            <div className="rounded-lg border border-slate-800 bg-[#182032] p-3 space-y-2.5 animate-ui-list">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-zinc-950 truncate">
+                  <p className="text-xs font-semibold text-slate-100 truncate">
                     {selectedDecision.label}
                   </p>
-                  <p className="text-[11px] text-zinc-500 truncate">{selectedDecision.reason}</p>
+                  <p className="text-[11px] text-slate-400 truncate">{selectedDecision.reason}</p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
@@ -416,10 +416,10 @@ export function AutoEditTimeline({
                         enabled: selectedDecision.enabled === false,
                       })
                     }
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer whitespace-nowrap transition-all ${
                       selectedDecision.enabled !== false
-                        ? 'bg-zinc-950 text-white border-zinc-950'
-                        : 'bg-white text-zinc-600 border-zinc-200'
+                        ? 'bg-indigo-600 text-white border-indigo-500'
+                        : 'bg-[#121826] text-slate-400 border-slate-700'
                     }`}
                   >
                     {selectedDecision.enabled !== false ? (
@@ -438,7 +438,7 @@ export function AutoEditTimeline({
                     type="button"
                     onClick={() => deleteDecision(selectedDecision.id)}
                     aria-label="Remove decision"
-                    className="p-1.5 rounded border border-zinc-200 bg-white hover:bg-red-50 hover:border-red-200 text-zinc-600 hover:text-red-700 cursor-pointer"
+                    className="p-1.5 rounded border border-slate-700/80 bg-[#121826] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -447,7 +447,7 @@ export function AutoEditTimeline({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <label className="space-y-1">
-                  <span className="block text-[10px] font-medium text-zinc-500">Event Type</span>
+                  <span className="block text-[10px] font-medium text-slate-400">Event Type</span>
                   <select
                     value={selectedDecision.type}
                     onChange={(e) =>
@@ -455,7 +455,7 @@ export function AutoEditTimeline({
                         type: e.target.value as AutoEditEventType,
                       })
                     }
-                    className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-900"
+                    className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
                   >
                     {EVENT_TYPE_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
@@ -466,7 +466,7 @@ export function AutoEditTimeline({
                 </label>
 
                 <label className="space-y-1">
-                  <span className="block text-[10px] font-medium text-zinc-500">Start (s)</span>
+                  <span className="block text-[10px] font-medium text-slate-400">Start (s)</span>
                   <input
                     type="number"
                     step={0.1}
@@ -480,12 +480,12 @@ export function AutoEditTimeline({
                       );
                       updateDecision(selectedDecision.id, { startTime: Number(val.toFixed(2)) });
                     }}
-                    className="w-full rounded border border-zinc-200 bg-white px-2 py-1 font-mono text-[11px] text-zinc-900 tabular-nums"
+                    className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 font-mono text-[11px] text-slate-100 tabular-nums focus:outline-none focus:border-indigo-500"
                   />
                 </label>
 
                 <label className="space-y-1">
-                  <span className="block text-[10px] font-medium text-zinc-500">End (s)</span>
+                  <span className="block text-[10px] font-medium text-slate-400">End (s)</span>
                   <input
                     type="number"
                     step={0.1}
@@ -499,7 +499,7 @@ export function AutoEditTimeline({
                       );
                       updateDecision(selectedDecision.id, { endTime: Number(val.toFixed(2)) });
                     }}
-                    className="w-full rounded border border-zinc-200 bg-white px-2 py-1 font-mono text-[11px] text-zinc-900 tabular-nums"
+                    className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 font-mono text-[11px] text-slate-100 tabular-nums focus:outline-none focus:border-indigo-500"
                   />
                 </label>
 
@@ -508,7 +508,7 @@ export function AutoEditTimeline({
                   selectedDecision.type === 'reaction' ||
                   selectedDecision.type === 'crop') && (
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-1 text-[10px] font-medium text-zinc-500">
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-medium text-slate-400">
                       <span>Zoom</span>
                       <CompactNumberInput
                         ariaLabel="Auto edit zoom level"
@@ -532,14 +532,14 @@ export function AutoEditTimeline({
                           zoomScale: Number(e.target.value),
                         })
                       }
-                      className="w-full accent-zinc-950"
+                      className="w-full accent-indigo-500"
                     />
                   </div>
                 )}
 
                 {selectedDecision.type === 'transition' && (
                   <label className="space-y-1">
-                    <span className="block text-[10px] font-medium text-zinc-500">Transition</span>
+                    <span className="block text-[10px] font-medium text-slate-400">Transition</span>
                     <select
                       value={selectedDecision.transitionType || 'flash-cut'}
                       onChange={(e) =>
@@ -547,7 +547,7 @@ export function AutoEditTimeline({
                           transitionType: e.target.value as AutoEditTransitionType,
                         })
                       }
-                      className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-900"
+                      className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
                     >
                       {TRANSITION_OPTIONS.map((opt) => (
                         <option key={opt} value={opt}>
@@ -560,7 +560,7 @@ export function AutoEditTimeline({
 
                 {selectedDecision.type === 'caption-emphasis' && (
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-1 text-[10px] font-medium text-zinc-500">
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-medium text-slate-400">
                       <span>Caption Boost</span>
                       <CompactNumberInput
                         ariaLabel="Auto edit caption scale boost"
@@ -584,14 +584,14 @@ export function AutoEditTimeline({
                           captionScaleBoost: Number(e.target.value),
                         })
                       }
-                      className="w-full accent-zinc-950"
+                      className="w-full accent-indigo-500"
                     />
                   </div>
                 )}
 
                 {(selectedDecision.type === 'split-screen' || selectedDecision.type === 'crop') && (
                   <label className="space-y-1">
-                    <span className="block text-[10px] font-medium text-zinc-500">Framing Mode</span>
+                    <span className="block text-[10px] font-medium text-slate-400">Framing Mode</span>
                     <select
                       value={selectedDecision.cropMode || clip.cropMode}
                       onChange={(e) =>
@@ -599,7 +599,7 @@ export function AutoEditTimeline({
                           cropMode: e.target.value as CropMode,
                         })
                       }
-                      className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-900"
+                      className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
                     >
                       <option value="split">Split-Screen</option>
                       <option value="fill">Full Smart Fill</option>
@@ -614,7 +614,7 @@ export function AutoEditTimeline({
                     selectedDecision.type === 'reaction' ||
                     selectedDecision.type === 'crop') && (
                     <label className="space-y-1">
-                      <span className="block text-[10px] font-medium text-zinc-500">Target Pane</span>
+                      <span className="block text-[10px] font-medium text-slate-400">Target Pane</span>
                       <select
                         value={selectedDecision.targetPane || 'stage'}
                         onChange={(e) =>
@@ -622,7 +622,7 @@ export function AutoEditTimeline({
                             targetPane: e.target.value as 'stage' | 'top' | 'bottom',
                           })
                         }
-                        className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-900"
+                        className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
                       >
                         <option value="stage">Full Stage</option>
                         <option value="top">Top (Facecam)</option>
@@ -633,14 +633,14 @@ export function AutoEditTimeline({
 
                 {selectedDecision.type === 'overlay' && (
                   <label className="col-span-2 space-y-1">
-                    <span className="block text-[10px] font-medium text-zinc-500">Overlay Text</span>
+                    <span className="block text-[10px] font-medium text-slate-400">Overlay Text</span>
                     <input
                       type="text"
                       value={selectedDecision.overlayText || ''}
                       onChange={(e) =>
                         updateDecision(selectedDecision.id, { overlayText: e.target.value })
                       }
-                      className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-900"
+                      className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
                     />
                   </label>
                 )}

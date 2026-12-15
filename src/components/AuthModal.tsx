@@ -121,18 +121,18 @@ export function AuthModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#04070D]/80 backdrop-blur-xs p-4 animate-ui-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="w-full max-w-md rounded-xl border border-zinc-200 bg-white shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-200">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#121826] shadow-2xl shadow-black/70 overflow-hidden animate-ui-modal">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-[#0E1420]">
           <div>
-            <h2 id="auth-modal-title" className="text-base font-bold text-zinc-950">
+            <h2 id="auth-modal-title" className="text-base font-bold text-slate-50">
               {mode === 'login' ? 'Sign in to KlipCut' : 'Create your KlipCut account'}
             </h2>
-            <p className="text-xs text-zinc-500 mt-0.5">
+            <p className="text-xs text-slate-400 mt-0.5">
               Save your facecam setups, text &amp; caption presets, and projects.
             </p>
           </div>
@@ -141,7 +141,7 @@ export function AuthModal({
             onClick={onClose}
             disabled={submitting}
             aria-label="Close sign in dialog"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -149,17 +149,17 @@ export function AuthModal({
 
         <div className="p-5 space-y-4">
           {/* Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-zinc-100 border border-zinc-200">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#182032] border border-slate-700/80">
             <button
               type="button"
               onClick={() => {
                 setMode('login');
                 setError(null);
               }}
-              className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+              className={`py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                 mode === 'login'
-                  ? 'bg-zinc-950 text-white'
-                  : 'text-zinc-600 hover:text-zinc-950'
+                  ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-950/60'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
               Sign In
@@ -170,10 +170,10 @@ export function AuthModal({
                 setMode('register');
                 setError(null);
               }}
-              className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+              className={`py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                 mode === 'register'
-                  ? 'bg-zinc-950 text-white'
-                  : 'text-zinc-600 hover:text-zinc-950'
+                  ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-950/60'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
               Create Account
@@ -183,7 +183,7 @@ export function AuthModal({
           {error && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+              className="rounded-lg border border-red-500/35 bg-red-500/15 px-3 py-2 text-xs text-red-200"
             >
               {error}
             </div>
@@ -192,12 +192,12 @@ export function AuthModal({
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {mode === 'register' && (
               <div>
-                <label htmlFor="auth-name" className="block text-xs font-medium text-zinc-700 mb-1">
+                <label htmlFor="auth-name" className="block text-xs font-medium text-slate-300 mb-1">
                   Your Name
                 </label>
                 <div className="relative">
                   <User
-                    className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -208,19 +208,19 @@ export function AuthModal({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Alex Creator"
-                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-9 pr-3 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
+                    className="w-full rounded-lg border border-slate-700/80 bg-[#182032] pl-9 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 focus:bg-[#1C263B]"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label htmlFor="auth-email" className="block text-xs font-medium text-zinc-700 mb-1">
+              <label htmlFor="auth-email" className="block text-xs font-medium text-slate-300 mb-1">
                 Email Address
               </label>
               <div className="relative">
                 <Mail
-                  className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
@@ -231,7 +231,7 @@ export function AuthModal({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-9 pr-3 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
+                  className="w-full rounded-lg border border-slate-700/80 bg-[#182032] pl-9 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 focus:bg-[#1C263B]"
                 />
               </div>
             </div>
@@ -239,13 +239,13 @@ export function AuthModal({
             <div>
               <label
                 htmlFor="auth-password"
-                className="block text-xs font-medium text-zinc-700 mb-1"
+                className="block text-xs font-medium text-slate-300 mb-1"
               >
                 Password
               </label>
               <div className="relative">
                 <Lock
-                  className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
@@ -257,13 +257,13 @@ export function AuthModal({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 8 characters"
-                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-9 pr-9 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
+                  className="w-full rounded-lg border border-slate-700/80 bg-[#182032] pl-9 pr-9 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 focus:bg-[#1C263B]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
                 >
                   {showPassword ? (
                     <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
@@ -277,7 +277,7 @@ export function AuthModal({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              className="ui-btn-primary w-full py-2.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {submitting
                 ? mode === 'register'
