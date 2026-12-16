@@ -110,6 +110,20 @@ export interface ClipPlayerTimelineActions {
   exportLabel?: string;
 }
 
+export interface ClipPlayerTimelineContext {
+  liveTime: number;
+  relCurrent: number;
+  clipDuration: number;
+  isPlaying: boolean;
+  togglePlay: () => void;
+  seekTo: (t: number) => void;
+  timelineZoom: number;
+  setTimelineZoom: (z: number) => void;
+  snapEnabled: boolean;
+  setSnapEnabled: (v: boolean) => void;
+  audioWaveformBars: Array<{ idx: number; pct: number; t: number }>;
+}
+
 interface ClipPlayerProps {
   project: VideoProject;
   allProjects?: VideoProject[];
@@ -132,6 +146,7 @@ interface ClipPlayerProps {
   timelineActions?: ClipPlayerTimelineActions;
   timelineCaptionSlot?: React.ReactNode;
   timelineFooterSlot?: React.ReactNode;
+  customTimelineDock?: (ctx: ClipPlayerTimelineContext) => React.ReactNode;
   renderFrame?: (nodes: {
     previewStage: React.ReactNode;
     timelineDock: React.ReactNode;
@@ -306,6 +321,7 @@ export function ClipPlayer({
   onToggleTrackVisibility,
   trackLocks,
   onToggleTrackLock,
+  customTimelineDock,
   renderFrame,
 }: ClipPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -4089,7 +4105,25 @@ export function ClipPlayer({
                   }
                 }}
                 title="Drag to adjust subtitle position"
+                style={
+                  clip.captionBgEnabled &&
+                  clip.captionStyle !== 'clean' &&
+                  clip.captionStyle !== 'serif'
+                    ? {
+                        backgroundColor: `rgba(9, 13, 17, ${Math.max(
+                          0.15,
+                          Math.min(1, Number(clip.captionBgOpacity ?? 0.72))
+                        ).toFixed(2)})`,
+                      }
+                    : undefined
+                }
                 className={`max-w-[88%] inline-flex justify-center pointer-events-auto touch-none cursor-grab active:cursor-grabbing ${
+                  clip.captionBgEnabled &&
+                  clip.captionStyle !== 'clean' &&
+                  clip.captionStyle !== 'serif'
+                    ? 'rounded-xl px-3 py-1.5 backdrop-blur-sm border border-white/10 shadow-lg'
+                    : ''
+                } ${
                   capDragPos ? 'ring-1 ring-white/80 rounded-lg py-0.5 px-1' : ''
                 }`}
               >
@@ -5219,14 +5253,30 @@ export function ClipPlayer({
     </div>
   );
 
+  const renderedTimelineDock = customTimelineDock
+    ? customTimelineDock({
+        liveTime,
+        relCurrent,
+        clipDuration,
+        isPlaying,
+        togglePlay,
+        seekTo,
+        timelineZoom,
+        setTimelineZoom,
+        snapEnabled,
+        setSnapEnabled,
+        audioWaveformBars,
+      })
+    : timelineDock;
+
   if (renderFrame) {
-    return <>{renderFrame({ previewStage, timelineDock })}</>;
+    return <>{renderFrame({ previewStage, timelineDock: renderedTimelineDock })}</>;
   }
 
   return (
     <div className="relative flex flex-col justify-between h-full gap-3">
       {previewStage}
-      {timelineDock}
+      {renderedTimelineDock}
     </div>
   );
 }

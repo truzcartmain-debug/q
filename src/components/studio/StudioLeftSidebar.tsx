@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpDown,
   Bookmark,
   Check,
   ChevronLeft,
@@ -12,36 +11,27 @@ import {
   ExternalLink,
   Film,
   FolderOpen,
-  Gamepad2,
-  GitCompareArrows,
   Image as ImageIcon,
   Layers,
-  Mic,
   Music,
-  Palette,
   Play,
   Plus,
   RefreshCw,
-  Scissors,
   Search,
   Sparkles,
+  Sticker,
   Subtitles,
   Trash2,
-  Tv,
   Type,
   Upload,
   Video,
   Volume2,
-  Wand2,
   X,
   Zap,
 } from 'lucide-react';
 import type { WorkspaceTab } from '../TopBar';
 import {
   AiEditStyle,
-  AiExecutionMode,
-  AiModelOption,
-  AiProviderStatus,
   AspectRatio,
   AuthUser,
   CaptionAnimation,
@@ -51,7 +41,6 @@ import {
   ClipCandidate,
   ColorGrade,
   CropMode,
-  CustomSkullAsset,
   EndingEffect,
   ExportRecord,
   FlashColor,
@@ -60,9 +49,9 @@ import {
   OnScreenTextStyle,
   SavedClipPreset,
   SfxId,
-  SfxIntensity,
   SkullFramingMode,
   SplitRegionConfig,
+  StudioContentType,
   StudioLeftCategory,
   StudioRightTab,
   SubtitleLanguage,
@@ -74,7 +63,6 @@ import {
 import { apiFetch, apiUrl } from '../../lib/api';
 import { AI_EDIT_STYLES } from '../../lib/autoEditTimeline';
 import { computeBackgroundMusicPlan, formatMusicClock } from '../../lib/backgroundMusic';
-import { COLOR_GRADE_PRESETS, HIGH_QUALITY_CC_PATCH } from '../../lib/colorCorrection';
 import { DEFAULT_GAMING_HOOK_BANNER, formatHookLinesFromText } from '../../lib/gamingHookBanner';
 import {
   getClipQualityBadge,
@@ -90,7 +78,7 @@ import {
   makePresetExportFilename,
 } from '../../lib/presets';
 import { getSkullEndingTiming } from '../../lib/skullEnding';
-import { SFX_BY_ID, SFX_CATALOG } from '../../data/sfxLibrary';
+import { SFX_CATALOG } from '../../data/sfxLibrary';
 import { formatDurationLabel, formatTimecode } from '../../utils/format';
 import { CompactNumberInput } from '../CompactNumberInput';
 
@@ -111,16 +99,14 @@ const LEFT_CATEGORIES: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'media', label: 'Media', shortLabel: 'Media', icon: FolderOpen },
-  { id: 'stock', label: 'Stock', shortLabel: 'Stock', icon: Video },
+  { id: 'clips', label: 'Clips', shortLabel: 'Clips', icon: Film },
   { id: 'audio', label: 'Audio', shortLabel: 'Audio', icon: Music },
   { id: 'text', label: 'Text', shortLabel: 'Text', icon: Type },
   { id: 'elements', label: 'Elements', shortLabel: 'Elements', icon: Layers },
-  { id: 'transitions', label: 'Transitions', shortLabel: 'Trans.', icon: GitCompareArrows },
-  { id: 'filters', label: 'Filters', shortLabel: 'Filters', icon: Palette },
-  { id: 'brand', label: 'Brand', shortLabel: 'Brand', icon: Crown },
-  { id: 'ai-tools', label: 'AI Tools', shortLabel: 'AI Tools', icon: Sparkles },
-  { id: 'clips', label: 'Detected Clips', shortLabel: 'Clips', icon: Film },
+  { id: 'brand', label: 'Brand Kit', shortLabel: 'Brand', icon: Crown },
 ];
+
+export type MediaSubTab = 'assets' | 'stock' | 'broll';
 
 export interface StudioLeftSidebarProps {
   activeCategory: StudioLeftCategory;
@@ -134,6 +120,8 @@ export interface StudioLeftSidebarProps {
   sortedClips: ClipCandidate[];
   exportsForProject: ExportRecord[];
   videoMode: VideoMode;
+  contentType: StudioContentType;
+  showAllSpecialtyTools: boolean;
   currentTime: number;
   onSelectClip: (clipId: string) => void;
   onSeekTo: (time: number) => void;
@@ -148,14 +136,11 @@ export interface StudioLeftSidebarProps {
   onDetectProjectHooks?: (scanMode: 'clips' | 'discover') => Promise<unknown>;
   isDetectingProjectHooks: 'clips' | 'discover' | null;
   onNavigateTab?: (tab: WorkspaceTab) => void;
-  onSwitchVideoMode?: (mode: VideoMode) => void;
-  onOpenRightTab: (tab: StudioRightTab, textSubTab?: 'captions' | 'onscreen' | 'hook') => void;
-  // Audio / SFX helpers
+  onOpenRightTab: (tab: StudioRightTab, subFocus?: 'captions' | 'onscreen' | 'hook') => void;
   previewSfx: (sfxId: SfxId) => void;
   addSfxAtPlayhead: (sfxId: SfxId, explicitFlash?: FlashColor) => void;
   sfxSearch: string;
   onSfxSearchChange: (q: string) => void;
-  // Caption helpers
   captionStyleChoices: Array<{ id: CaptionStyle; label: string }>;
   isNewColorCombosActive: boolean;
   isCinematicGlowMixActive: boolean;
@@ -163,19 +148,16 @@ export interface StudioLeftSidebarProps {
   selectCinematicGlowMixAll: () => void;
   shuffleCinematicGlowColors: () => void;
   resolveVisibleCaptionStyle: (clip: ClipCandidate) => CaptionStyle;
-  // Skull & Elements helpers
   renderSkullPackControls: (compact?: boolean) => React.ReactNode;
   buildDisableSplitDecisions: (clip: ClipCandidate) => ClipCandidate['aiEditDecisions'];
   topCrop: SplitRegionConfig;
   bottomCrop: SplitRegionConfig;
   activeSubtitleLang: SubtitleLanguage;
   onSyncCaptions: (clip: ClipCandidate, language?: SubtitleLanguage) => Promise<void>;
-  // Transitions / Auto Edit
   selectedAutoEditStyle: AiEditStyle;
   onSelectAutoEditStyle: (style: AiEditStyle) => void;
   isRunningAutoEdit: boolean;
   onRunAutoEdit?: (styleOverride?: AiEditStyle) => Promise<void>;
-  // Brand / Watermark & Presets
   authUser: AuthUser | null;
   onOpenAuth?: () => void;
   onApplyWatermarkToAll?: (watermark: WatermarkConfig | undefined) => void;
@@ -194,32 +176,10 @@ export interface StudioLeftSidebarProps {
   onApplyPresetToClip?: (clipId: string, preset: SavedClipPreset) => void;
   onApplyPresetToAllClips?: (preset: SavedClipPreset) => void;
   onDeletePreset?: (presetId: string) => void;
-  // AI Tools
-  isRegeneratingAll: boolean;
-  onRegenerateAllAiWithFeedback: () => Promise<void>;
-  toggleAllAiLayers: () => void;
-  toggleCaptionsEnabled: () => void;
-  isAiTrimming: boolean;
-  onAiSmartTrim: () => Promise<void>;
-  isAiEditing: boolean;
-  onAiEditAction: (mode: 'polish' | 'custom', customText?: string) => Promise<void>;
-  applyViralReactionPreset: () => void;
-  isSyncingCaptions: boolean;
-  onSyncCaptionsClick: () => Promise<void>;
-  aiEditPrompt: string;
-  onAiEditPromptChange: (val: string) => void;
-  aiTrimNote: string | null;
-  aiEditNote: string | null;
-  aiMode: AiExecutionMode;
-  onAiModeChange?: (mode: AiExecutionMode) => void;
-  aiModel: string;
-  aiModels: AiModelOption[];
-  onAiModelChange?: (modelId: string) => void;
-  onProbeModels?: () => void;
-  probingModels: boolean;
-  aiProviderStatus?: AiProviderStatus;
   highlightedToolAnchor: string | null;
 }
+
+const STICKER_QUICK_ITEMS = ['🔥', '💀', '🤯', '😂', '⚡', '🚨', '💯', '👀'];
 
 export function StudioLeftSidebar({
   activeCategory,
@@ -233,6 +193,8 @@ export function StudioLeftSidebar({
   sortedClips,
   exportsForProject,
   videoMode,
+  contentType,
+  showAllSpecialtyTools,
   currentTime,
   onSelectClip,
   onSeekTo,
@@ -247,7 +209,6 @@ export function StudioLeftSidebar({
   onDetectProjectHooks,
   isDetectingProjectHooks,
   onNavigateTab,
-  onSwitchVideoMode,
   onOpenRightTab,
   previewSfx,
   addSfxAtPlayhead,
@@ -280,32 +241,9 @@ export function StudioLeftSidebar({
   onApplyPresetToClip,
   onApplyPresetToAllClips,
   onDeletePreset,
-  isRegeneratingAll,
-  onRegenerateAllAiWithFeedback,
-  toggleAllAiLayers,
-  toggleCaptionsEnabled,
-  isAiTrimming,
-  onAiSmartTrim,
-  isAiEditing,
-  onAiEditAction,
-  applyViralReactionPreset,
-  isSyncingCaptions,
-  onSyncCaptionsClick,
-  aiEditPrompt,
-  onAiEditPromptChange,
-  aiTrimNote,
-  aiEditNote,
-  aiMode,
-  onAiModeChange,
-  aiModel,
-  aiModels,
-  onAiModelChange,
-  onProbeModels,
-  probingModels,
-  aiProviderStatus,
   highlightedToolAnchor,
 }: StudioLeftSidebarProps) {
-  // Stock Media Browser state
+  const [mediaSubTab, setMediaSubTab] = useState<MediaSubTab>('assets');
   const [stockQuery, setStockQuery] = useState('cinematic nature');
   const [stockResults, setStockResults] = useState<StockMediaItem[]>([]);
   const [stockLoading, setStockLoading] = useState(false);
@@ -315,7 +253,11 @@ export function StudioLeftSidebar({
   const [copiedStockId, setCopiedStockId] = useState<string | null>(null);
   const stockBootstrappedRef = useRef(false);
 
-  // Watermark & Preset state inside Brand tab
+  const localImageInputRef = useRef<HTMLInputElement | null>(null);
+  const localAudioInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadedAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const [uploadedAudioPlaying, setUploadedAudioPlaying] = useState(false);
+
   const watermarkFileInputRef = useRef<HTMLInputElement | null>(null);
   const [watermarkDragOver, setWatermarkDragOver] = useState(false);
   const [watermarkAppliedNote, setWatermarkAppliedNote] = useState(false);
@@ -327,6 +269,9 @@ export function StudioLeftSidebar({
   const [lastImportedPreset, setLastImportedPreset] = useState<SavedClipPreset | null>(null);
   const [presetDragOver, setPresetDragOver] = useState(false);
   const presetFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isGamingContext =
+    showAllSpecialtyTools || contentType === 'gaming' || contentType === 'general';
 
   const runStockSearch = async (queryOverride?: string) => {
     const q = (queryOverride ?? stockQuery).trim();
@@ -349,354 +294,762 @@ export function StudioLeftSidebar({
   };
 
   useEffect(() => {
-    if (activeCategory === 'stock' && !stockBootstrappedRef.current && stockResults.length === 0) {
+    if (
+      activeCategory === 'media' &&
+      mediaSubTab === 'stock' &&
+      !stockBootstrappedRef.current &&
+      stockResults.length === 0
+    ) {
       stockBootstrappedRef.current = true;
       void runStockSearch('cinematic mountain');
     }
-  }, [activeCategory, stockResults.length]);
+  }, [activeCategory, mediaSubTab, stockResults.length]);
 
   const otherLibraryProjects = allProjects.filter((p) => p.id !== project.id);
-  const activeCategoryMeta = LEFT_CATEGORIES.find((c) => c.id === activeCategory) || LEFT_CATEGORIES[9];
+  const activeCategoryMeta =
+    LEFT_CATEGORIES.find((c) => c.id === activeCategory) || LEFT_CATEGORIES[1];
+
+  const handleUploadImageAsset = async (file: File | undefined) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    try {
+      const pngDataUrl = await resizeWatermarkImageToPng(file);
+      onUpdateClip(activeClip.id, {
+        watermark: {
+          enabled: true,
+          type: 'image',
+          imageDataUrl: pngDataUrl,
+          position: activeClip.watermark?.position || 'top-right',
+          opacity: activeClip.watermark?.opacity ?? 0.9,
+          scale: activeClip.watermark?.scale ?? 1,
+        },
+      });
+    } catch {
+      // Ignore invalid image files
+    }
+  };
+
+  const handleUploadAudioFile = (file: File | undefined) => {
+    if (!file) return;
+    const objUrl = URL.createObjectURL(file);
+    onUpdateClip(activeClip.id, {
+      uploadedAudioName: file.name,
+      uploadedAudioUrl: objUrl,
+    });
+    setUploadedAudioPlaying(false);
+  };
+
+  const addStickerAsOverlay = (emoji: string) => {
+    const clipDur = Math.max(1, activeClip.endTime - activeClip.startTime);
+    const start = Number(
+      Math.min(
+        Math.max(activeClip.startTime, currentTime),
+        Math.max(activeClip.startTime, activeClip.endTime - 1)
+      ).toFixed(2)
+    );
+    const end = Number(Math.min(activeClip.endTime, start + Math.min(3, clipDur)).toFixed(2));
+    const item: OnScreenTextItem = {
+      id: `os_st_${Date.now().toString(36)}`,
+      text: emoji,
+      start,
+      end,
+    };
+    onUpdateClip(activeClip.id, {
+      onScreenTextEnabled: true,
+      onScreenTexts: [...(activeClip.onScreenTexts || []), item],
+    });
+    onOpenRightTab('effects', 'onscreen');
+  };
 
   const renderCategoryContent = () => {
     switch (activeCategory) {
       case 'media': {
         return (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white">Active Source Video</span>
-                <span className="text-[10px] font-mono text-slate-400 tabular-nums">
-                  {formatDurationLabel(project.duration)}
-                </span>
-              </div>
-              <div className="rounded-lg border border-[#2D2850] bg-[#0B0A17] overflow-hidden">
-                <div className="aspect-video bg-[#080712] relative flex items-center justify-center">
-                  <img
-                    src={apiUrl(activeClip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`)}
-                    alt={project.originalName}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                    }}
-                  />
-                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 font-mono text-[10px] text-white tabular-nums">
-                    {project.clips.length} clips
-                  </span>
-                </div>
-                <div className="p-2.5 space-y-1">
-                  <p className="text-xs font-semibold text-white truncate">{project.originalName}</p>
-                  <p className="text-[11px] text-slate-400">
-                    {project.transcript.length} transcript lines · {activeClip.aspectRatio}
-                  </p>
-                </div>
-              </div>
-
-              {allProjects.length > 1 && onSwitchProject && (
-                <div className="space-y-1">
-                  <label htmlFor="left-media-project-switch" className="block text-[11px] font-medium text-slate-300">
-                    Switch Library Project
-                  </label>
-                  <select
-                    id="left-media-project-switch"
-                    value={project.id}
-                    onChange={(e) => onSwitchProject(e.target.value)}
-                    className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
-                  >
-                    {allProjects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.originalName} ({p.clips.length} clips)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-1.5 pt-1">
-                {onNavigateTab && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('library')}
-                    className="ui-btn-primary py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Upload Video</span>
-                  </button>
-                )}
+          <div className="space-y-3">
+            {/* Internal Media Tabs: Assets · Stock Media · B-Roll */}
+            <div
+              role="tablist"
+              aria-label="Media source sections"
+              className="grid grid-cols-3 gap-1 rounded-lg border border-[#242042] bg-[#131124] p-0.5"
+            >
+              {(
+                [
+                  { id: 'assets', label: 'Assets' },
+                  { id: 'stock', label: 'Stock' },
+                  { id: 'broll', label: 'B-Roll' },
+                ] as Array<{ id: MediaSubTab; label: string }>
+              ).map((sub) => (
                 <button
+                  key={sub.id}
                   type="button"
-                  onClick={() => {
-                    const start = Math.max(0, Math.min(currentTime, Math.max(0, project.duration - 15)));
-                    const end = Math.min(project.duration, start + Math.min(30, project.duration - start));
-                    onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
-                  }}
-                  className="ui-btn-secondary border py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>New Clip</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 2nd Video Split-Screen Stack */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white">Dual-Video Split Stack</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activeClip.cropMode === 'split') {
-                      onUpdateClip(activeClip.id, { cropMode: 'fill' });
-                    } else {
-                      onUpdateClip(activeClip.id, {
-                        aspectRatio: '9:16',
-                        cropMode: 'split',
-                        splitSource: activeClip.splitSource || 'self',
-                        splitRatio: activeClip.splitRatio ?? 0.42,
-                        splitTopCrop: topCrop,
-                        splitBottomCrop: bottomCrop,
-                      });
-                    }
-                  }}
-                  className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                    activeClip.cropMode === 'split'
-                      ? 'bg-violet-600 text-white border-violet-500'
-                      : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                  role="tab"
+                  aria-selected={mediaSubTab === sub.id}
+                  onClick={() => setMediaSubTab(sub.id)}
+                  className={`py-1.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                    mediaSubTab === sub.id
+                      ? 'bg-violet-600 text-white font-semibold'
+                      : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  {activeClip.cropMode === 'split' ? 'Split ON' : 'Enable Split'}
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-snug">
-                Combine gameplay, podcasts, or reaction clips in top/bottom split view.
-              </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['self', 'project'] as const).map((src) => (
-                  <button
-                    key={src}
-                    type="button"
-                    onClick={() =>
-                      onUpdateClip(activeClip.id, {
-                        cropMode: 'split',
-                        splitSource: src,
-                        splitSecondaryProjectId:
-                          src === 'project'
-                            ? activeClip.splitSecondaryProjectId || otherLibraryProjects[0]?.id
-                            : activeClip.splitSecondaryProjectId,
-                      })
-                    }
-                    className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer ${
-                      (activeClip.splitSource || 'self') === src && activeClip.cropMode === 'split'
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
-                    }`}
-                  >
-                    {src === 'self' ? 'Same Video' : '2nd Video'}
-                  </button>
-                ))}
-              </div>
-              {activeClip.cropMode === 'split' && activeClip.splitSource === 'project' && (
-                otherLibraryProjects.length > 0 ? (
-                  <select
-                    aria-label="Secondary library video"
-                    value={activeClip.splitSecondaryProjectId || otherLibraryProjects[0]?.id || ''}
-                    onChange={(e) =>
-                      onUpdateClip(activeClip.id, { splitSecondaryProjectId: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
-                  >
-                    {otherLibraryProjects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.originalName} ({formatDurationLabel(p.duration)})
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-2">
-                    Upload another video in Library to stack a secondary stream.
-                  </p>
-                )
-              )}
-              <button
-                type="button"
-                onClick={() => onOpenRightTab('video')}
-                className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
-              >
-                Open Full Transform &amp; Crop Inspector →
-              </button>
-            </div>
-          </div>
-        );
-      }
-
-      case 'stock': {
-        return (
-          <div className="space-y-3">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void runStockSearch();
-              }}
-              className="flex items-center gap-1.5"
-            >
-              <div className="relative flex-1 min-w-0">
-                <Search
-                  className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  aria-label="Search stock footage and photos"
-                  value={stockQuery}
-                  onChange={(e) => setStockQuery(e.target.value)}
-                  placeholder="Search stock videos & photos..."
-                  className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#0B0A17] pl-8 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={stockLoading}
-                className="ui-btn-primary h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
-              >
-                {stockLoading ? '...' : 'Search'}
-              </button>
-            </form>
-
-            <div className="flex flex-wrap gap-1">
-              {['Nature', 'Gaming', 'City Night', 'Tech', 'Mountain'].map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => void runStockSearch(tag)}
-                  className="px-2 py-1 rounded-md border border-[#28244A] bg-[#141226] hover:border-violet-400/60 hover:text-white text-[11px] font-medium text-slate-300 cursor-pointer transition-colors"
-                >
-                  {tag}
+                  {sub.label}
                 </button>
               ))}
             </div>
 
-            {stockNotice && (
-              <p className="text-[11px] text-slate-400 leading-snug">{stockNotice}</p>
-            )}
-            {stockError && (
-              <p role="alert" className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-2.5 py-2">
-                {stockError}
-              </p>
-            )}
-
-            {previewStockItem && (
-              <div className="rounded-xl border border-violet-500/50 bg-[#141226] p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-white truncate">
-                    {previewStockItem.title || previewStockItem.provider}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Close stock preview"
-                    onClick={() => setPreviewStockItem(null)}
-                    className="text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="aspect-video rounded-lg overflow-hidden bg-black">
-                  {previewStockItem.mediaKind === 'video' ? (
-                    <video
-                      src={previewStockItem.downloadUrl}
-                      controls
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <img
-                      src={previewStockItem.downloadUrl || previewStockItem.thumbUrl}
-                      alt={previewStockItem.title || 'Stock preview'}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                    />
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(previewStockItem.downloadUrl).catch(() => undefined);
-                      setCopiedStockId(previewStockItem.id);
-                      window.setTimeout(() => setCopiedStockId(null), 1500);
-                    }}
-                    className="ui-btn-secondary border flex-1 py-1.5 px-2 rounded-md text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" aria-hidden="true" />
-                    <span>{copiedStockId === previewStockItem.id ? 'Copied URL' : 'Copy URL'}</span>
-                  </button>
-                  <a
-                    href={previewStockItem.downloadUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="ui-btn-secondary border py-1.5 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1"
-                  >
-                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    <span>Open</span>
-                  </a>
-                </div>
-              </div>
-            )}
-
-            {stockLoading && stockResults.length === 0 ? (
-              <div className="grid grid-cols-2 gap-2">
-                {Array.from({ length: 6 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="aspect-video rounded-lg bg-[#141226] border border-[#232040] animate-pulse"
-                  />
-                ))}
-              </div>
-            ) : stockResults.length === 0 ? (
-              <div className="rounded-xl border border-[#262344] bg-[#141226] p-4 text-center space-y-2">
-                <Video className="w-6 h-6 text-violet-400 mx-auto" aria-hidden="true" />
-                <p className="text-xs text-slate-300">Search royalty-free stock clips &amp; photos above.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {stockResults.map((item) => (
-                  <div
-                    key={item.id}
-                    className="group relative rounded-lg border border-[#232040] bg-[#141226] overflow-hidden hover:border-violet-500/70 transition-all"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setPreviewStockItem(item)}
-                      className="block w-full aspect-video relative bg-[#080712] cursor-pointer"
-                    >
+            {mediaSubTab === 'assets' && (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white">Uploaded Video</span>
+                    <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                      {formatDurationLabel(project.duration)}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-[#2D2850] bg-[#0B0A17] overflow-hidden">
+                    <div className="aspect-video bg-[#080712] relative flex items-center justify-center">
                       <img
-                        src={item.thumbUrl}
-                        alt={item.title || 'Stock media'}
+                        src={apiUrl(
+                          activeClip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`
+                        )}
+                        alt={project.originalName}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = 'none';
+                        }}
                       />
-                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-mono text-white uppercase">
-                        {item.mediaKind === 'video' ? 'VID' : 'IMG'}
+                      <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 font-mono text-[10px] text-white tabular-nums">
+                        {project.clips.length} clips
                       </span>
-                    </button>
-                    <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[10px]">
-                      <span className="text-slate-300 truncate">{item.provider}</span>
-                      {onNavigateTab && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateTab('podcast')}
-                          title="Use B-Roll inside Podcast Cutaway Studio"
-                          className="text-violet-300 hover:text-white font-semibold shrink-0 cursor-pointer"
-                        >
-                          B-Roll
-                        </button>
-                      )}
+                    </div>
+                    <div className="p-2.5 space-y-1">
+                      <p className="text-xs font-semibold text-white truncate">
+                        {project.originalName}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {project.transcript.length} transcript lines · {activeClip.aspectRatio}
+                      </p>
                     </div>
                   </div>
+
+                  {allProjects.length > 1 && onSwitchProject && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="left-media-project-switch"
+                        className="block text-[11px] font-medium text-slate-300"
+                      >
+                        Switch Project Asset
+                      </label>
+                      <select
+                        id="left-media-project-switch"
+                        value={project.id}
+                        onChange={(e) => onSwitchProject(e.target.value)}
+                        className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
+                      >
+                        {allProjects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.originalName} ({p.clips.length} clips)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    {onNavigateTab && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab('library')}
+                        className="ui-btn-primary py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Upload Video</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => localImageInputRef.current?.click()}
+                      className="ui-btn-secondary border py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                      <span>Add Image</span>
+                    </button>
+                    <input
+                      ref={localImageInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleUploadImageAsset(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Project Assets Summary */}
+                <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-white">Project Assets</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const start = Math.max(
+                          0,
+                          Math.min(currentTime, Math.max(0, project.duration - 15))
+                        );
+                        const end = Math.min(
+                          project.duration,
+                          start + Math.min(30, project.duration - start)
+                        );
+                        onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
+                      }}
+                      className="text-[11px] font-semibold text-violet-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" aria-hidden="true" />
+                      <span>New Clip</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-300">
+                    <div className="rounded-lg border border-[#262344] bg-[#0E0C1D] px-2.5 py-2">
+                      <span className="block text-[10px] text-slate-400">Source Frames</span>
+                      <span className="font-mono font-semibold text-white">
+                        {project.width}×{project.height}
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-[#262344] bg-[#0E0C1D] px-2.5 py-2">
+                      <span className="block text-[10px] text-slate-400">Exports Ready</span>
+                      <span className="font-mono font-semibold text-white">
+                        {exportsForProject.length}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {mediaSubTab === 'stock' && (
+              <div className="space-y-3">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runStockSearch();
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <div className="relative flex-1 min-w-0">
+                    <Search
+                      className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Search stock footage and photos"
+                      value={stockQuery}
+                      onChange={(e) => setStockQuery(e.target.value)}
+                      placeholder="Search stock videos & photos..."
+                      className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#0B0A17] pl-8 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={stockLoading}
+                    className="ui-btn-primary h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {stockLoading ? '...' : 'Search'}
+                  </button>
+                </form>
+
+                <div className="flex flex-wrap gap-1">
+                  {['Nature', 'Gaming', 'City Night', 'Tech', 'Podcast Studio'].map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => void runStockSearch(tag)}
+                      className="px-2 py-1 rounded-md border border-[#28244A] bg-[#141226] hover:border-violet-400/60 hover:text-white text-[11px] font-medium text-slate-300 cursor-pointer transition-colors"
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+
+                {stockNotice && (
+                  <p className="text-[11px] text-slate-400 leading-snug">{stockNotice}</p>
+                )}
+                {stockError && (
+                  <p
+                    role="alert"
+                    className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-2.5 py-2"
+                  >
+                    {stockError}
+                  </p>
+                )}
+
+                {previewStockItem && (
+                  <div className="rounded-xl border border-violet-500/50 bg-[#141226] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-white truncate">
+                        {previewStockItem.title || previewStockItem.provider}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Close stock preview"
+                        onClick={() => setPreviewStockItem(null)}
+                        className="text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="aspect-video rounded-lg overflow-hidden bg-black">
+                      {previewStockItem.mediaKind === 'video' ? (
+                        <video
+                          src={previewStockItem.downloadUrl}
+                          controls
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <img
+                          src={previewStockItem.downloadUrl || previewStockItem.thumbUrl}
+                          alt={previewStockItem.title || 'Stock preview'}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-contain"
+                        />
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard
+                            ?.writeText(previewStockItem.downloadUrl)
+                            .catch(() => undefined);
+                          setCopiedStockId(previewStockItem.id);
+                          window.setTimeout(() => setCopiedStockId(null), 1500);
+                        }}
+                        className="ui-btn-secondary border flex-1 py-1.5 px-2 rounded-md text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" aria-hidden="true" />
+                        <span>
+                          {copiedStockId === previewStockItem.id ? 'Copied URL' : 'Copy URL'}
+                        </span>
+                      </button>
+                      <a
+                        href={previewStockItem.downloadUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ui-btn-secondary border py-1.5 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        <span>Open</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {stockLoading && stockResults.length === 0 ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    {Array.from({ length: 6 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="aspect-video rounded-lg bg-[#141226] border border-[#232040] animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : stockResults.length === 0 ? (
+                  <div className="rounded-xl border border-[#262344] bg-[#141226] p-4 text-center space-y-2">
+                    <Video className="w-6 h-6 text-violet-400 mx-auto" aria-hidden="true" />
+                    <p className="text-xs text-slate-300">
+                      Search royalty-free stock clips &amp; photos above.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {stockResults.map((item) => (
+                      <div
+                        key={item.id}
+                        className="group relative rounded-lg border border-[#232040] bg-[#141226] overflow-hidden hover:border-violet-500/70 transition-all"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPreviewStockItem(item)}
+                          className="block w-full aspect-video relative bg-[#080712] cursor-pointer"
+                        >
+                          <img
+                            src={item.thumbUrl}
+                            alt={item.title || 'Stock media'}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-mono text-white uppercase">
+                            {item.mediaKind === 'video' ? 'VID' : 'IMG'}
+                          </span>
+                        </button>
+                        <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[10px]">
+                          <span className="text-slate-300 truncate">{item.provider}</span>
+                          {onNavigateTab && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigateTab('podcast')}
+                              title="Use B-Roll inside Podcast Studio"
+                              className="text-violet-300 hover:text-white font-semibold shrink-0 cursor-pointer"
+                            >
+                              B-Roll
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {mediaSubTab === 'broll' && (
+              <div className="space-y-3">
+                {/* Dual-Video Split-Screen Stack */}
+                <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white">Dual-Video Split Stack</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeClip.cropMode === 'split') {
+                          onUpdateClip(activeClip.id, { cropMode: 'fill' });
+                        } else {
+                          onUpdateClip(activeClip.id, {
+                            aspectRatio: '9:16',
+                            cropMode: 'split',
+                            splitSource: activeClip.splitSource || 'self',
+                            splitRatio: activeClip.splitRatio ?? 0.42,
+                            splitTopCrop: topCrop,
+                            splitBottomCrop: bottomCrop,
+                          });
+                        }
+                      }}
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                        activeClip.cropMode === 'split'
+                          ? 'bg-violet-600 text-white border-violet-500'
+                          : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                      }`}
+                    >
+                      {activeClip.cropMode === 'split' ? 'Split ON' : 'Enable Split'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    Pair gameplay, podcast cameras, or a secondary video in top/bottom split mode.
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['self', 'project'] as const).map((src) => (
+                      <button
+                        key={src}
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(activeClip.id, {
+                            cropMode: 'split',
+                            splitSource: src,
+                            splitSecondaryProjectId:
+                              src === 'project'
+                                ? activeClip.splitSecondaryProjectId || otherLibraryProjects[0]?.id
+                                : activeClip.splitSecondaryProjectId,
+                          })
+                        }
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                          (activeClip.splitSource || 'self') === src &&
+                          activeClip.cropMode === 'split'
+                            ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                            : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                        }`}
+                      >
+                        {src === 'self' ? 'Same Video' : '2nd Video'}
+                      </button>
+                    ))}
+                  </div>
+                  {activeClip.cropMode === 'split' && activeClip.splitSource === 'project' && (
+                    otherLibraryProjects.length > 0 ? (
+                      <select
+                        aria-label="Secondary library video"
+                        value={
+                          activeClip.splitSecondaryProjectId || otherLibraryProjects[0]?.id || ''
+                        }
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.id, { splitSecondaryProjectId: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                      >
+                        {otherLibraryProjects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.originalName} ({formatDurationLabel(p.duration)})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-2">
+                        Upload another video in Library to stack a secondary stream.
+                      </p>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenRightTab('video')}
+                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
+                  >
+                    Open Full Transform &amp; Split Inspector →
+                  </button>
+                </div>
+
+                {onNavigateTab && (
+                  <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+                    <span className="block text-xs font-semibold text-white">
+                      Podcast Cutaway B-Roll
+                    </span>
+                    <p className="text-[11px] text-slate-400 leading-snug">
+                      Open the multi-camera Podcast Studio to auto-insert synced B-roll cutaways across dialogue.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('podcast')}
+                      className="ui-btn-secondary border w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
+                    >
+                      Open Podcast Studio →
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      case 'clips': {
+        return (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold text-white">
+                AI Clips{' '}
+                <span className="font-mono text-slate-400 ml-1 tabular-nums">
+                  {project.clips.length}
+                </span>
+              </h2>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={reanalyzing}
+                  onClick={onReanalyzeProject}
+                  title="AI Auto Clipping — Re-detect clips across full video"
+                  className="h-7 px-2 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${reanalyzing ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Auto Clip</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const start = Math.max(
+                      0,
+                      Math.min(currentTime, Math.max(0, project.duration - 15))
+                    );
+                    const end = Math.min(
+                      project.duration,
+                      start + Math.min(30, project.duration - start)
+                    );
+                    onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
+                  }}
+                  title="Create custom clip starting at playhead"
+                  className="h-7 px-2 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 text-white inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" aria-hidden="true" />
+                  <span>New</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <Search
+                  className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => onSearchQueryChange(e.target.value)}
+                  placeholder="Search clips or hooks..."
+                  className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#0B0A17] pl-7 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                />
+              </div>
+              <div className="flex items-center rounded-lg bg-[#17142D] p-0.5 border border-[#28244A] shrink-0">
+                {(['hook', 'score', 'time'] as const).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => onSortByChange(opt)}
+                    className={`px-1.5 py-1 text-[10px] font-medium rounded-md cursor-pointer capitalize ${
+                      sortBy === opt
+                        ? 'bg-violet-600 text-white font-semibold'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {opt}
+                  </button>
                 ))}
+              </div>
+            </div>
+
+            {onDetectProjectHooks && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={Boolean(isDetectingProjectHooks)}
+                  onClick={() => void onDetectProjectHooks('clips')}
+                  className="flex-1 h-7 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Zap className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                  <span>
+                    {isDetectingProjectHooks === 'clips' ? 'Scanning...' : 'Scan 2s Hooks'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(isDetectingProjectHooks)}
+                  onClick={() => void onDetectProjectHooks('discover')}
+                  className="h-7 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
+                  <span>
+                    {isDetectingProjectHooks === 'discover' ? 'Finding...' : 'Find >80'}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {sortedClips.length === 0 ? (
+              <div className="rounded-xl border border-[#262344] bg-[#141226] p-4 text-center space-y-2">
+                <Film className="w-5 h-5 text-slate-500 mx-auto" aria-hidden="true" />
+                <p className="text-xs text-slate-300">No clips match your filter.</p>
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => onSearchQueryChange('')}
+                    className="text-[11px] text-violet-300 hover:text-white underline cursor-pointer"
+                  >
+                    Clear search filter
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {sortedClips.map((clip, index) => {
+                  const isActive = clip.id === activeClip.id;
+                  const hookScore = getEffectiveHookScore(clip);
+                  const hookTone = getHookScoreTone(hookScore);
+                  const hookWin = getEffectiveHookWindow(clip);
+                  const isClipExported = exportsForProject.some((e) => e.clipId === clip.id);
+                  const qualityBadge = getClipQualityBadge(clip, index === 0);
+                  return (
+                    <div
+                      key={clip.id}
+                      onClick={() => onSelectClip(clip.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectClip(clip.id);
+                        }
+                      }}
+                      className={`group p-2 rounded-xl border transition-all cursor-pointer flex items-center gap-2 ${
+                        isActive
+                          ? 'bg-[#191533] border-violet-500/85 ring-1 ring-violet-500/35'
+                          : 'bg-[#131124] border-[#232040] hover:border-violet-400/50 hover:bg-[#17142E]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                          isActive
+                            ? 'bg-violet-600 border-violet-400 text-white'
+                            : 'border-[#393363] bg-[#0B0A17]'
+                        }`}
+                      >
+                        {isActive && <Check className="w-3 h-3" />}
+                      </span>
+
+                      <div className="w-14 h-11 rounded-lg overflow-hidden bg-[#080712] border border-[#2D2850] shrink-0 relative flex items-center justify-center">
+                        <Film className="w-4 h-4 text-slate-600" aria-hidden="true" />
+                        <img
+                          src={apiUrl(clip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`)}
+                          alt={clip.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover relative z-10"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          title="Preview clip from start"
+                          aria-label={`Preview ${clip.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectClip(clip.id);
+                            onSeekTo(clip.startTime);
+                          }}
+                          className="absolute inset-0 z-20 flex items-center justify-center bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                        </button>
+                        <span className="absolute bottom-0.5 right-0.5 z-20 px-1 py-0.5 rounded bg-black/85 font-mono text-[9px] text-white tabular-nums leading-none pointer-events-none">
+                          {formatDurationLabel(clip.endTime - clip.startTime)}
+                        </span>
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="text-xs font-semibold text-white truncate">{clip.title}</p>
+                        <p className="text-[10px] text-slate-400 font-mono tabular-nums">
+                          {formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)}
+                        </p>
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-1 min-w-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectClip(clip.id);
+                                onSeekTo(hookWin.hookTimestampStart);
+                              }}
+                              className={`inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold tabular-nums cursor-pointer ${
+                                hookTone.isPriority ? 'text-emerald-300' : 'text-violet-300'
+                              }`}
+                            >
+                              {hookTone.isPriority && <Zap className="w-2.5 h-2.5" aria-hidden="true" />}
+                              <span>Hook {hookScore}</span>
+                            </button>
+                            {isClipExported && (
+                              <span className="text-[9px] font-mono text-emerald-400">
+                                · Exported
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0 ${
+                              qualityBadge === 'Best'
+                                ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white'
+                                : 'bg-[#1D1936] text-slate-300 border border-[#312C56]'
+                            }`}
+                          >
+                            {qualityBadge}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -726,12 +1079,96 @@ export function StudioLeftSidebar({
         );
         return (
           <div className="space-y-4">
-            {/* Phonk Music Sync */}
+            {/* Uploaded Audio Track */}
+            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                  <span>Uploaded Audio</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => localAudioInputRef.current?.click()}
+                  className="h-6 px-2 rounded border border-[#312C56] bg-[#1B1833] hover:border-violet-400/50 text-[10px] font-semibold text-slate-200 cursor-pointer"
+                >
+                  Upload Audio
+                </button>
+                <input
+                  ref={localAudioInputRef}
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.m4a"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleUploadAudioFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+
+              {activeClip.uploadedAudioUrl ? (
+                <div className="rounded-lg border border-[#2B274B] bg-[#0B0A17] p-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-white truncate">
+                      {activeClip.uploadedAudioName || 'Custom Audio Track'}
+                    </p>
+                    <p className="text-[10px] text-slate-400">Custom audio attached</p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = uploadedAudioElRef.current;
+                        if (!el) return;
+                        if (uploadedAudioPlaying) {
+                          el.pause();
+                          setUploadedAudioPlaying(false);
+                        } else {
+                          void el.play();
+                          setUploadedAudioPlaying(true);
+                        }
+                      }}
+                      className="px-2 py-1 rounded bg-violet-600 text-white text-[10px] font-semibold cursor-pointer"
+                    >
+                      {uploadedAudioPlaying ? 'Pause' : 'Play'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        uploadedAudioElRef.current?.pause();
+                        setUploadedAudioPlaying(false);
+                        onUpdateClip(activeClip.id, {
+                          uploadedAudioName: undefined,
+                          uploadedAudioUrl: undefined,
+                        });
+                      }}
+                      aria-label="Remove uploaded audio"
+                      className="p-1 text-slate-400 hover:text-red-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <audio
+                    ref={uploadedAudioElRef}
+                    src={activeClip.uploadedAudioUrl}
+                    onEnded={() => setUploadedAudioPlaying(false)}
+                    className="hidden"
+                  />
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  Import MP3, WAV, or voiceover stems for preview alongside project audio.
+                </p>
+              )}
+            </div>
+
+            {/* Background Music Library */}
             <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Music className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-                  <span className="text-xs font-semibold text-white truncate">Phonk Music Sync</span>
+                  <span className="text-xs font-semibold text-white truncate">
+                    Background Music Library
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -758,8 +1195,9 @@ export function StudioLeftSidebar({
               </p>
               {musicOn && plan && (
                 <div className="space-y-1.5 pt-1 border-t border-[#262344]">
-                  <div className="text-[10px] font-mono text-slate-300">
-                    Slice: {formatMusicClock(plan.effectiveStartSec)} → {formatMusicClock(plan.effectiveEndSec)}
+                  <div className="text-[10px] font-mono text-slate-300 tabular-nums">
+                    Slice: {formatMusicClock(plan.effectiveStartSec)} →{' '}
+                    {formatMusicClock(plan.effectiveEndSec)}
                   </div>
                   <input
                     type="range"
@@ -777,45 +1215,7 @@ export function StudioLeftSidebar({
               )}
             </div>
 
-            {/* Flash + Sound Combos */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-white">Flash + Sound Combos</span>
-                <span className="text-slate-400">Drops at playhead</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => addSfxAtPlayhead('ding', 'green')}
-                  className="px-2 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold cursor-pointer text-left truncate"
-                >
-                  + Green + Ding
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addSfxAtPlayhead('boom', 'red')}
-                  className="px-2 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-[11px] font-semibold cursor-pointer text-left truncate"
-                >
-                  + Red + Boom
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addSfxAtPlayhead('bone-crack', 'red')}
-                  className="px-2 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-[11px] font-semibold cursor-pointer text-left truncate"
-                >
-                  + Red + Crack
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addSfxAtPlayhead('core', 'red')}
-                  className="px-2 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-[11px] font-semibold cursor-pointer text-left truncate"
-                >
-                  + Red + Core
-                </button>
-              </div>
-            </div>
-
-            {/* Searchable SFX Library */}
+            {/* Searchable Sound Effects Library */}
             <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-white">Sound Effects Library</span>
@@ -823,8 +1223,31 @@ export function StudioLeftSidebar({
                   {SFX_CATALOG.length} sounds
                 </span>
               </div>
+
+              {isGamingContext && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => addSfxAtPlayhead('ding', 'green')}
+                    className="px-2 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold cursor-pointer text-left truncate"
+                  >
+                    + Green + Ding
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addSfxAtPlayhead('boom', 'red')}
+                    className="px-2 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-[11px] font-semibold cursor-pointer text-left truncate"
+                  >
+                    + Red + Boom
+                  </button>
+                </div>
+              )}
+
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <Search
+                  className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
                 <input
                   type="text"
                   value={sfxSearch}
@@ -833,7 +1256,7 @@ export function StudioLeftSidebar({
                   className="w-full h-8 rounded-lg border border-[#312C56] bg-[#0B0A17] pl-8 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
                 />
               </div>
-              <div className="space-y-1 max-h-72 overflow-y-auto pr-0.5">
+              <div className="space-y-1 max-h-64 overflow-y-auto pr-0.5">
                 {SFX_CATALOG.filter((sfx) => {
                   const q = sfxSearch.trim().toLowerCase();
                   return (
@@ -872,7 +1295,7 @@ export function StudioLeftSidebar({
                 onClick={() => onOpenRightTab('audio')}
                 className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
               >
-                Open Audio &amp; Placed Cues ({activeClip.sfxCues?.length || 0}) →
+                Open Audio Polish &amp; Cues ({activeClip.sfxCues?.length || 0}) →
               </button>
             </div>
           </div>
@@ -894,7 +1317,9 @@ export function StudioLeftSidebar({
                       Math.max(activeClip.startTime, activeClip.endTime - 1)
                     ).toFixed(2)
                   );
-                  const end = Number(Math.min(activeClip.endTime, start + Math.min(4, clipDur)).toFixed(2));
+                  const end = Number(
+                    Math.min(activeClip.endTime, start + Math.min(4, clipDur)).toFixed(2)
+                  );
                   const item: OnScreenTextItem = {
                     id: `os_${Date.now().toString(36)}`,
                     text: 'Watch till the end',
@@ -905,12 +1330,12 @@ export function StudioLeftSidebar({
                     onScreenTextEnabled: true,
                     onScreenTexts: [...(activeClip.onScreenTexts || []), item],
                   });
-                  onOpenRightTab('text', 'onscreen');
+                  onOpenRightTab('effects', 'onscreen');
                 }}
                 className="ui-btn-primary py-2 px-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Add Text</span>
+                <span>On-Screen Text</span>
               </button>
               <button
                 type="button"
@@ -922,7 +1347,9 @@ export function StudioLeftSidebar({
                       Math.max(activeClip.startTime, activeClip.endTime - 0.6)
                     ).toFixed(2)
                   );
-                  const end = Number(Math.min(activeClip.endTime, start + Math.min(2.2, clipDur)).toFixed(2));
+                  const end = Number(
+                    Math.min(activeClip.endTime, start + Math.min(2.2, clipDur)).toFixed(2)
+                  );
                   const beat: CaptionBeat = {
                     id: `cap_man_${Date.now().toString(36)}`,
                     start,
@@ -933,7 +1360,7 @@ export function StudioLeftSidebar({
                     captions: [...activeClip.captions, beat].sort((a, b) => a.start - b.start),
                     captionStyle: resolveVisibleCaptionStyle(activeClip),
                   });
-                  onOpenRightTab('text', 'captions');
+                  onOpenRightTab('captions');
                 }}
                 className="ui-btn-secondary border py-2 px-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
               >
@@ -950,7 +1377,7 @@ export function StudioLeftSidebar({
                   type="button"
                   onClick={() => {
                     selectNewColorCombosMix();
-                    onOpenRightTab('text', 'captions');
+                    onOpenRightTab('captions');
                   }}
                   className={`flex-1 py-2 px-2 rounded-lg text-xs border cursor-pointer font-semibold flex items-center justify-center gap-1.5 ${
                     isNewColorCombosActive
@@ -974,7 +1401,7 @@ export function StudioLeftSidebar({
                 type="button"
                 onClick={() => {
                   selectCinematicGlowMixAll();
-                  onOpenRightTab('text', 'captions');
+                  onOpenRightTab('captions');
                 }}
                 className={`w-full py-2 px-2.5 rounded-lg text-xs border cursor-pointer font-semibold ${
                   isCinematicGlowMixActive
@@ -996,7 +1423,7 @@ export function StudioLeftSidebar({
                     type="button"
                     onClick={() => {
                       onUpdateClip(activeClip.id, { captionStyle: st.id });
-                      onOpenRightTab('text', 'captions');
+                      onOpenRightTab('captions');
                     }}
                     className={`py-1.5 px-2.5 rounded-lg text-xs font-medium text-left border cursor-pointer truncate ${
                       activeClip.captionStyle === st.id
@@ -1010,9 +1437,11 @@ export function StudioLeftSidebar({
               </div>
             </div>
 
-            {/* On-Screen Overlay Templates */}
+            {/* On-Screen Overlay Styles */}
             <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <span className="block text-xs font-semibold text-white">On-Screen Overlay Styles</span>
+              <span className="block text-xs font-semibold text-white">
+                On-Screen Text Styles
+              </span>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
@@ -1034,10 +1463,11 @@ export function StudioLeftSidebar({
                         onScreenTextEnabled: true,
                         onScreenTextStyle: st.id,
                       });
-                      onOpenRightTab('text', 'onscreen');
+                      onOpenRightTab('effects', 'onscreen');
                     }}
                     className={`py-1.5 px-2.5 rounded-lg text-xs font-medium text-left border cursor-pointer truncate ${
-                      (activeClip.onScreenTextStyle || 'white-box') === st.id && activeClip.onScreenTextEnabled
+                      (activeClip.onScreenTextStyle || 'white-box') === st.id &&
+                      activeClip.onScreenTextEnabled
                         ? 'bg-violet-600 text-white border-violet-500 font-semibold'
                         : 'bg-[#1B1833] text-slate-300 border-[#262344] hover:border-violet-400/50 hover:text-white'
                     }`}
@@ -1048,45 +1478,47 @@ export function StudioLeftSidebar({
               </div>
             </div>
 
-            {/* Gaming Hook Top Banner Quick Toggle */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white">Gaming Hook Top Banner</span>
+            {/* Hook Banners */}
+            {(isGamingContext || activeClip.gamingHookBanner?.enabled) && (
+              <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">Hook Banner</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const enabled = !activeClip.gamingHookBanner?.enabled;
+                      onUpdateClip(activeClip.id, {
+                        gamingHookBanner: {
+                          ...DEFAULT_GAMING_HOOK_BANNER,
+                          ...(activeClip.gamingHookBanner || {}),
+                          enabled,
+                          text:
+                            activeClip.gamingHookBanner?.text?.trim() ||
+                            formatHookLinesFromText(
+                              activeClip.hook || activeClip.title || DEFAULT_GAMING_HOOK_BANNER.text
+                            ),
+                        },
+                      });
+                      if (enabled) onOpenRightTab('effects', 'hook');
+                    }}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                      activeClip.gamingHookBanner?.enabled
+                        ? 'bg-violet-600 text-white border-violet-500'
+                        : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                    }`}
+                  >
+                    {activeClip.gamingHookBanner?.enabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    const enabled = !activeClip.gamingHookBanner?.enabled;
-                    onUpdateClip(activeClip.id, {
-                      gamingHookBanner: {
-                        ...DEFAULT_GAMING_HOOK_BANNER,
-                        ...(activeClip.gamingHookBanner || {}),
-                        enabled,
-                        text:
-                          activeClip.gamingHookBanner?.text?.trim() ||
-                          formatHookLinesFromText(
-                            activeClip.hook || activeClip.title || DEFAULT_GAMING_HOOK_BANNER.text
-                          ),
-                      },
-                    });
-                    if (enabled) onOpenRightTab('text', 'hook');
-                  }}
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer ${
-                    activeClip.gamingHookBanner?.enabled
-                      ? 'bg-violet-600 text-white border-violet-500'
-                      : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
-                  }`}
+                  onClick={() => onOpenRightTab('effects', 'hook')}
+                  className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
                 >
-                  {activeClip.gamingHookBanner?.enabled ? 'ON' : 'OFF'}
+                  Customize Hook Banner →
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => onOpenRightTab('text', 'hook')}
-                className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
-              >
-                Customize Gaming Hook Banner →
-              </button>
-            </div>
+            )}
           </div>
         );
       }
@@ -1094,9 +1526,74 @@ export function StudioLeftSidebar({
       case 'elements': {
         return (
           <div className="space-y-4">
-            {/* Ending Freeze Stamp & Skull Overlay Pack */}
+            {/* Stickers Quick Insert */}
+            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                  <Sticker className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                  <span>Stickers &amp; Reactions</span>
+                </span>
+                <span className="text-[10px] text-slate-400">Insert at playhead</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {STICKER_QUICK_ITEMS.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => addStickerAsOverlay(em)}
+                    className="h-9 rounded-lg border border-[#28244A] bg-[#1B1833] hover:border-violet-400/60 text-lg flex items-center justify-center cursor-pointer transition-colors"
+                    title={`Insert ${em} sticker at playhead`}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Overlays & Pinned Badge */}
+            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <label htmlFor="elements-pinned-tag" className="text-xs font-semibold text-white">
+                  Pinned Overlay Tag
+                </label>
+                {activeClip.pinnedTag && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateClip(activeClip.id, { pinnedTag: '' })}
+                    className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <input
+                id="elements-pinned-tag"
+                type="text"
+                maxLength={40}
+                value={activeClip.pinnedTag || ''}
+                onChange={(e) => onUpdateClip(activeClip.id, { pinnedTag: e.target.value })}
+                placeholder="e.g. GTA 6, PODCAST, LIVE CLIP"
+                className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {['GTA 6', 'VALORANT', 'CLUTCH', 'PODCAST'].map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => onUpdateClip(activeClip.id, { pinnedTag: tag })}
+                    className="px-2 py-0.5 rounded bg-[#1B1833] border border-[#312C56] hover:bg-violet-600 hover:text-white text-[10px] font-medium text-slate-300 cursor-pointer"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Visual Elements & Skull Ending Assets */}
             <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
-              <span className="block text-xs font-semibold text-white">Ending Freeze Stamps &amp; Graphics</span>
+              <span className="block text-xs font-semibold text-white">
+                Ending Graphics &amp; Skull Assets
+              </span>
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
@@ -1148,7 +1645,7 @@ export function StudioLeftSidebar({
                     <>
                       <div className="space-y-1">
                         <span className="block text-[10px] font-medium text-slate-400">
-                          Skull Edit Framing
+                          Skull Framing
                         </span>
                         <div className="grid grid-cols-3 gap-1">
                           {(
@@ -1193,365 +1690,129 @@ export function StudioLeftSidebar({
                   )}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => onOpenRightTab('effects')}
+                className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
+              >
+                Open Full Effects, Transitions &amp; Color →
+              </button>
             </div>
 
-            {/* Pinned Bottom Tag */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <label htmlFor="elements-pinned-tag" className="text-xs font-semibold text-white">
-                  Pinned Bottom Badge
-                </label>
-                {activeClip.pinnedTag && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdateClip(activeClip.id, { pinnedTag: '' })}
-                    className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <input
-                id="elements-pinned-tag"
-                type="text"
-                maxLength={40}
-                value={activeClip.pinnedTag || ''}
-                onChange={(e) => onUpdateClip(activeClip.id, { pinnedTag: e.target.value })}
-                placeholder="e.g. GTA 6, VALORANT, LIVE CLIP"
-                className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {['GTA 6', 'VALORANT', 'CLUTCH', 'LIVE CLIP'].map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => onUpdateClip(activeClip.id, { pinnedTag: tag })}
-                    className="px-2 py-0.5 rounded bg-[#1B1833] border border-[#312C56] hover:bg-violet-600 hover:text-white text-[10px] font-medium text-slate-300 cursor-pointer"
-                  >
-                    {tag}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        );
-      }
-
-      case 'transitions': {
-        return (
-          <div className="space-y-4">
-            {/* Motion Beat Effects */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
-              <span className="block text-xs font-semibold text-white">Motion Beat Effects</span>
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onUpdateClip(activeClip.id, { beatPulse: !activeClip.beatPulse })}
-                  className={`py-2 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer truncate ${
-                    activeClip.beatPulse
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
-                  }`}
-                >
-                  Beat Zoom
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateClip(activeClip.id, { impactShake: !activeClip.impactShake })}
-                  className={`py-2 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer truncate ${
-                    activeClip.impactShake
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
-                  }`}
-                >
-                  Impact Shake
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateClip(activeClip.id, { impactFlash: !activeClip.impactFlash })}
-                  className={`py-2 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer truncate ${
-                    activeClip.impactFlash
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
-                  }`}
-                >
-                  Rage Flash
-                </button>
-              </div>
-              {activeClip.impactFlash && (
-                <div className="grid grid-cols-3 gap-1 pt-1">
-                  {(
-                    [
-                      { id: 'auto', label: 'Auto' },
-                      { id: 'white', label: 'White' },
-                      { id: 'green', label: 'Green' },
-                      { id: 'red', label: 'Red' },
-                      { id: 'police', label: 'Police' },
-                    ] as Array<{ id: ImpactFlashMode; label: string }>
-                  ).map((fm) => (
+            {/* Streamer / Edit Presets */}
+            {isGamingContext && (
+              <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+                <span className="block text-xs font-semibold text-white">
+                  Quick Visual Element Kits
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    {
+                      id: 'gta-rage',
+                      title: 'Speed Viral GTA',
+                      desc: 'Flash + Busted',
+                      patch: {
+                        aspectRatio: '9:16' as AspectRatio,
+                        cropMode: 'split' as CropMode,
+                        splitRatio: 0.44,
+                        splitDivider: false,
+                        captionStyle: 'speed-viral' as CaptionStyle,
+                        captionPosition: 'middle' as CaptionPosition,
+                        captionX: undefined,
+                        captionY: undefined,
+                        captionAnimation: 'blur-slam' as CaptionAnimation,
+                        colorGrade: 'speed-crisp' as ColorGrade,
+                        sharpness: 65,
+                        ccBrightness: 2,
+                        ccContrast: 10,
+                        ccSaturation: 12,
+                        beatPulse: true,
+                        impactShake: true,
+                        impactFlash: true,
+                        endingEffect: 'busted' as EndingEffect,
+                        endingEmoji: '😂',
+                      },
+                    },
+                    {
+                      id: 'clutch',
+                      title: 'Clutch Highlight',
+                      desc: 'Beat Zoom + Wasted',
+                      patch: {
+                        aspectRatio: '9:16' as AspectRatio,
+                        cropMode: 'split' as CropMode,
+                        splitRatio: 0.38,
+                        splitDivider: true,
+                        captionStyle: 'hormozi' as CaptionStyle,
+                        captionPosition: 'middle' as CaptionPosition,
+                        captionX: undefined,
+                        captionY: undefined,
+                        captionAnimation: 'word-pop' as CaptionAnimation,
+                        colorGrade: 'viral-hdr' as ColorGrade,
+                        beatPulse: true,
+                        impactShake: true,
+                        impactFlash: false,
+                        endingEffect: 'wasted' as EndingEffect,
+                        endingEmoji: '💀',
+                      },
+                    },
+                  ].map((tpl) => (
                     <button
-                      key={fm.id}
+                      key={tpl.id}
                       type="button"
-                      onClick={() =>
-                        onUpdateClip(activeClip.id, {
-                          impactFlashMode: fm.id,
-                          ...(fm.id === 'white' ? { impactShake: false } : {}),
-                        })
-                      }
-                      className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                        (activeClip.impactFlashMode || 'auto') === fm.id
-                          ? 'bg-violet-600 text-white border-violet-500'
-                          : 'bg-[#1B1833] text-slate-300 border-[#262344]'
-                      }`}
+                      onClick={() => {
+                        onUpdateClip(activeClip.id, tpl.patch);
+                        if (activeClip.captions.length === 0) {
+                          void onSyncCaptions({ ...activeClip, ...tpl.patch }, activeSubtitleLang);
+                        }
+                      }}
+                      className="text-left rounded-lg border border-[#262344] bg-[#1B1833] hover:bg-violet-600 hover:border-violet-500 group/tpl p-2 transition-all cursor-pointer"
                     >
-                      {fm.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Streamer Edit Templates */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <span className="block text-xs font-semibold text-white">Streamer Transition &amp; Style Presets</span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  {
-                    id: 'gta-rage',
-                    title: 'Speed Viral GTA',
-                    desc: 'Flash + Busted',
-                    patch: {
-                      aspectRatio: '9:16' as AspectRatio,
-                      cropMode: 'split' as CropMode,
-                      splitRatio: 0.44,
-                      splitDivider: false,
-                      captionStyle: 'speed-viral' as CaptionStyle,
-                      captionPosition: 'middle' as CaptionPosition,
-                      captionX: undefined,
-                      captionY: undefined,
-                      captionAnimation: 'blur-slam' as CaptionAnimation,
-                      colorGrade: 'speed-crisp' as ColorGrade,
-                      sharpness: 65,
-                      ccBrightness: 2,
-                      ccContrast: 10,
-                      ccSaturation: 12,
-                      beatPulse: true,
-                      impactShake: true,
-                      impactFlash: true,
-                      endingEffect: 'busted' as EndingEffect,
-                      endingEmoji: '😂',
-                    },
-                  },
-                  {
-                    id: 'clutch',
-                    title: 'Clutch Highlight',
-                    desc: 'Beat Zoom + Wasted',
-                    patch: {
-                      aspectRatio: '9:16' as AspectRatio,
-                      cropMode: 'split' as CropMode,
-                      splitRatio: 0.38,
-                      splitDivider: true,
-                      captionStyle: 'hormozi' as CaptionStyle,
-                      captionPosition: 'middle' as CaptionPosition,
-                      captionX: undefined,
-                      captionY: undefined,
-                      captionAnimation: 'word-pop' as CaptionAnimation,
-                      colorGrade: 'viral-hdr' as ColorGrade,
-                      beatPulse: true,
-                      impactShake: true,
-                      impactFlash: false,
-                      endingEffect: 'wasted' as EndingEffect,
-                      endingEmoji: '💀',
-                    },
-                  },
-                  {
-                    id: 'podcast-react',
-                    title: 'Clean React',
-                    desc: 'Cinema Split',
-                    patch: {
-                      aspectRatio: '9:16' as AspectRatio,
-                      cropMode: 'split' as CropMode,
-                      splitRatio: 0.48,
-                      splitDivider: true,
-                      captionStyle: 'reaction-pop' as CaptionStyle,
-                      captionPosition: 'middle' as CaptionPosition,
-                      captionX: undefined,
-                      captionY: undefined,
-                      captionAnimation: 'word-pop' as CaptionAnimation,
-                      colorGrade: 'cinematic' as ColorGrade,
-                      beatPulse: false,
-                      impactShake: false,
-                      impactFlash: false,
-                      endingEffect: 'none' as EndingEffect,
-                      endingEmoji: '',
-                    },
-                  },
-                  {
-                    id: 'tbc-cliffhanger',
-                    title: 'Cliffhanger Cut',
-                    desc: 'Zoom + To Be Cont.',
-                    patch: {
-                      aspectRatio: '9:16' as AspectRatio,
-                      cropMode: 'split' as CropMode,
-                      splitRatio: 0.42,
-                      splitDivider: true,
-                      captionStyle: 'reaction-pop' as CaptionStyle,
-                      captionPosition: 'middle' as CaptionPosition,
-                      captionX: undefined,
-                      captionY: undefined,
-                      captionAnimation: 'zoom-slam' as CaptionAnimation,
-                      colorGrade: 'high-contrast' as ColorGrade,
-                      beatPulse: true,
-                      impactShake: false,
-                      impactFlash: false,
-                      endingEffect: 'tbc' as EndingEffect,
-                      endingEmoji: '🤯',
-                    },
-                  },
-                ].map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => {
-                      onUpdateClip(activeClip.id, tpl.patch);
-                      if (activeClip.captions.length === 0) {
-                        void onSyncCaptions({ ...activeClip, ...tpl.patch }, activeSubtitleLang);
-                      }
-                    }}
-                    className="text-left rounded-lg border border-[#262344] bg-[#1B1833] hover:bg-violet-600 hover:border-violet-500 group/tpl p-2 transition-all cursor-pointer"
-                  >
-                    <p className="text-[11px] font-semibold text-white">{tpl.title}</p>
-                    <p className="text-[10px] text-slate-400 group-hover/tpl:text-violet-100">{tpl.desc}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* AI Auto-Edit Cut & Zoom Sequences */}
-            {onRunAutoEdit && (
-              <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
-                <span className="block text-xs font-semibold text-white">AI Scene &amp; Zoom Transitions</span>
-                <div className="space-y-1.5">
-                  {AI_EDIT_STYLES.map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => onSelectAutoEditStyle(st.id)}
-                      className={`w-full text-left rounded-lg border p-2 cursor-pointer transition-all ${
-                        selectedAutoEditStyle === st.id
-                          ? 'bg-violet-600 border-violet-500 text-white'
-                          : 'bg-[#1B1833] border-[#312C56] text-slate-200 hover:border-violet-400/50'
-                      }`}
-                    >
-                      <p className="text-xs font-semibold">{st.label}</p>
-                      <p className={`text-[10px] mt-0.5 ${selectedAutoEditStyle === st.id ? 'text-violet-100' : 'text-slate-400'}`}>
-                        {st.summary}
+                      <p className="text-[11px] font-semibold text-white">{tpl.title}</p>
+                      <p className="text-[10px] text-slate-400 group-hover/tpl:text-violet-100">
+                        {tpl.desc}
                       </p>
                     </button>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  disabled={isRunningAutoEdit}
-                  onClick={() => void onRunAutoEdit()}
-                  className="ui-btn-primary w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {isRunningAutoEdit ? 'Building AI Transitions...' : 'Apply AI Scene Transitions'}
-                </button>
+
+                {onRunAutoEdit && (
+                  <div className="pt-2 border-t border-[#262344] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-200">
+                        Auto Scene Cuts
+                      </span>
+                      <select
+                        aria-label="Scene cut preset"
+                        value={selectedAutoEditStyle}
+                        onChange={(e) => onSelectAutoEditStyle(e.target.value as AiEditStyle)}
+                        className="rounded border border-[#312C56] bg-[#0B0A17] px-1.5 py-0.5 text-[10px] text-slate-200"
+                      >
+                        {AI_EDIT_STYLES.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isRunningAutoEdit}
+                      onClick={() => void onRunAutoEdit()}
+                      className="ui-btn-primary w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {isRunningAutoEdit ? 'Building Cuts...' : 'Apply Scene Transitions'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
         );
       }
 
-      case 'filters': {
-        return (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white">Color Filter Presets</span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateClip(activeClip.id, HIGH_QUALITY_CC_PATCH)}
-                    className={`px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer ${
-                      activeClip.colorGrade === 'ultra-4k' && (activeClip.sharpnessEdge ?? 0) >= 50
-                        ? 'bg-violet-600 text-white border-violet-500'
-                        : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
-                    }`}
-                  >
-                    4K HQ CC
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateClip(activeClip.id, {
-                        colorGrade: 'none',
-                        sharpness: 0,
-                        sharpnessEdge: 0,
-                        ccBrightness: 0,
-                        ccContrast: 0,
-                        ccSaturation: 0,
-                        ccTemperature: 0,
-                        ccTint: 0,
-                      })
-                    }
-                    className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                {COLOR_GRADE_PRESETS.map((g) => {
-                  const active = (activeClip.colorGrade || 'none') === g.id;
-                  return (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => {
-                        onUpdateClip(activeClip.id, { colorGrade: g.id });
-                        onOpenRightTab('adjust');
-                      }}
-                      className={`rounded-lg border p-2 text-left cursor-pointer transition-all ${
-                        active
-                          ? 'bg-violet-600 border-violet-500 text-white'
-                          : 'bg-[#1B1833] border-[#2D2850] text-slate-200 hover:border-violet-400/50'
-                      }`}
-                    >
-                      <div
-                        className="aspect-video rounded-md overflow-hidden mb-1.5 bg-[#080712]"
-                        style={{
-                          filter: `contrast(${g.contrast}) saturate(${g.saturate}) brightness(${g.brightness}) sepia(${g.sepia}) hue-rotate(${g.hueRotateDeg}deg)`,
-                        }}
-                      >
-                        <img
-                          src={apiUrl(activeClip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`)}
-                          alt={g.label}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <span className="block text-[11px] font-semibold truncate">{g.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onOpenRightTab('adjust')}
-                className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
-              >
-                Open Fine Color, Temp &amp; Tint Inspector →
-              </button>
-            </div>
-          </div>
-        );
-      }
-
-      case 'brand': {
+      case 'brand':
+      default: {
         const wm: WatermarkConfig = activeClip.watermark || {
           enabled: false,
           type: 'image',
@@ -1575,8 +1836,10 @@ export function StudioLeftSidebar({
           }
         };
         const fallbackCoords = defaultCoordsForPos(wm.position);
-        const resolvedWmX = typeof wm.x === 'number' ? Math.max(0, Math.min(100, wm.x)) : fallbackCoords.x;
-        const resolvedWmY = typeof wm.y === 'number' ? Math.max(0, Math.min(100, wm.y)) : fallbackCoords.y;
+        const resolvedWmX =
+          typeof wm.x === 'number' ? Math.max(0, Math.min(100, wm.x)) : fallbackCoords.x;
+        const resolvedWmY =
+          typeof wm.y === 'number' ? Math.max(0, Math.min(100, wm.y)) : fallbackCoords.y;
         const updateWm = (patch: Partial<WatermarkConfig>) => {
           onUpdateClip(activeClip.id, { watermark: { ...wm, ...patch } });
         };
@@ -1597,12 +1860,12 @@ export function StudioLeftSidebar({
 
         return (
           <div className="space-y-4">
-            {/* Watermark / Brand Logo */}
+            {/* Logo & Watermark */}
             <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
                   <ImageIcon className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                  <span>Watermark / Brand Logo</span>
+                  <span>Logo &amp; Watermark</span>
                 </div>
                 <button
                   type="button"
@@ -1629,7 +1892,7 @@ export function StudioLeftSidebar({
                         : 'bg-[#1B1833] text-slate-300 border-[#262344]'
                     }`}
                   >
-                    {tOpt === 'image' ? 'Logo Image' : 'Text Handle'}
+                    {tOpt === 'image' ? 'Logo Image' : 'Text Watermark'}
                   </button>
                 ))}
               </div>
@@ -1667,7 +1930,9 @@ export function StudioLeftSidebar({
                       }
                     }}
                     className={`rounded-lg border border-dashed p-3 text-center cursor-pointer ${
-                      watermarkDragOver ? 'border-violet-500 bg-violet-500/15' : 'border-[#312C56] bg-[#0B0A17]'
+                      watermarkDragOver
+                        ? 'border-violet-500 bg-violet-500/15'
+                        : 'border-[#312C56] bg-[#0B0A17]'
                     }`}
                   >
                     {wm.imageDataUrl ? (
@@ -1678,7 +1943,9 @@ export function StudioLeftSidebar({
                             alt="Watermark preview"
                             className="w-9 h-9 object-contain rounded bg-[#1B1833] p-1 border border-[#312C56]"
                           />
-                          <span className="text-[11px] font-semibold text-white truncate">Logo ready</span>
+                          <span className="text-[11px] font-semibold text-white truncate">
+                            Logo ready
+                          </span>
                         </div>
                         <button
                           type="button"
@@ -1694,7 +1961,9 @@ export function StudioLeftSidebar({
                     ) : (
                       <div className="py-1 space-y-1">
                         <Upload className="w-4 h-4 text-slate-400 mx-auto" aria-hidden="true" />
-                        <p className="text-[11px] text-slate-200">Drop logo or click to upload</p>
+                        <p className="text-[11px] text-slate-200">
+                          Drop logo or click to upload
+                        </p>
                       </div>
                     )}
                   </div>
@@ -1717,7 +1986,6 @@ export function StudioLeftSidebar({
                 />
               )}
 
-              {/* Snap Presets & Fine X/Y + Size + Opacity */}
               <div className="grid grid-cols-4 gap-1">
                 {(
                   [
@@ -1725,7 +1993,13 @@ export function StudioLeftSidebar({
                     { id: 'tr', label: 'Top R', pos: 'top-right', x: 100, y: 0 },
                     { id: 'cc', label: 'Center', pos: 'center', x: 50, y: 50 },
                     { id: 'br', label: 'Bot R', pos: 'bottom-right', x: 100, y: 100 },
-                  ] as Array<{ id: string; label: string; pos: WatermarkPosition; x: number; y: number }>
+                  ] as Array<{
+                    id: string;
+                    label: string;
+                    pos: WatermarkPosition;
+                    x: number;
+                    y: number;
+                  }>
                 ).map((snap) => (
                   <button
                     key={snap.id}
@@ -1783,12 +2057,14 @@ export function StudioLeftSidebar({
                   }}
                   className="ui-btn-secondary border w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
                 >
-                  {watermarkAppliedNote ? 'Applied to all clips!' : `Apply Watermark to All ${project.clips.length} Clips`}
+                  {watermarkAppliedNote
+                    ? 'Applied to all clips!'
+                    : `Apply Watermark to All ${project.clips.length} Clips`}
                 </button>
               )}
             </div>
 
-            {/* Saved Presets Manager */}
+            {/* Saved Branding Presets */}
             <div
               id="tool-normal-presets"
               data-tool-anchor="tool-normal-presets"
@@ -1829,9 +2105,13 @@ export function StudioLeftSidebar({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-white flex items-center gap-1.5">
                   <Bookmark className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                  <span>Saved Presets ({savedPresets.length})</span>
+                  <span>Branding Presets ({savedPresets.length})</span>
                 </span>
-                {presetFeedback && <span className="text-[10px] font-semibold text-emerald-400">{presetFeedback}</span>}
+                {presetFeedback && (
+                  <span className="text-[10px] font-semibold text-emerald-400">
+                    {presetFeedback}
+                  </span>
+                )}
               </div>
 
               <input
@@ -1839,7 +2119,7 @@ export function StudioLeftSidebar({
                 type="file"
                 accept=".json,.klipcut-preset.json,application/json"
                 className="hidden"
-                aria-label="Upload Studio Preset file"
+                aria-label="Upload Branding Preset file"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = '';
@@ -1874,7 +2154,8 @@ export function StudioLeftSidebar({
                   disabled={isSavingPreset || !onSavePreset}
                   onClick={async () => {
                     if (!onSavePreset || isSavingPreset) return;
-                    const finalName = presetNameInput.trim() || `Clip Setup #${savedPresets.length + 1}`;
+                    const finalName =
+                      presetNameInput.trim() || `Brand Kit #${savedPresets.length + 1}`;
                     setIsSavingPreset(true);
                     try {
                       await onSavePreset(finalName, activeClip, videoMode);
@@ -1907,11 +2188,17 @@ export function StudioLeftSidebar({
                   onClick={() => {
                     const p: SavedClipPreset = {
                       id: `preset_${Date.now().toString(36)}`,
-                      name: (presetNameInput.trim() || activeClip.title || 'Studio Setup').slice(0, 60),
+                      name: (presetNameInput.trim() || activeClip.title || 'Studio Setup').slice(
+                        0,
+                        60
+                      ),
                       createdAt: new Date().toISOString(),
                       settings: extractPresetSettingsFromClip(activeClip, videoMode),
                     };
-                    downloadPresetJsonFile(buildPresetExportBundle([p]), makePresetExportFilename(p.name));
+                    downloadPresetJsonFile(
+                      buildPresetExportBundle([p]),
+                      makePresetExportFilename(p.name)
+                    );
                   }}
                   className="ui-btn-secondary border px-2 py-1 rounded text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
@@ -1924,7 +2211,9 @@ export function StudioLeftSidebar({
 
               {lastImportedPreset && (
                 <div className="rounded border border-emerald-500/35 bg-emerald-500/10 p-2 flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-emerald-300 truncate">{lastImportedPreset.name}</span>
+                  <span className="text-[10px] text-emerald-300 truncate">
+                    {lastImportedPreset.name}
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
@@ -1943,7 +2232,9 @@ export function StudioLeftSidebar({
                   {savedPresets.map((preset) => (
                     <div key={preset.id} className="p-2 space-y-1">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-semibold text-white truncate">{preset.name}</span>
+                        <span className="text-[11px] font-semibold text-white truncate">
+                          {preset.name}
+                        </span>
                         {onDeletePreset && (
                           <button
                             type="button"
@@ -1955,7 +2246,9 @@ export function StudioLeftSidebar({
                           </button>
                         )}
                       </div>
-                      <p className="text-[10px] text-slate-400 truncate">{describePresetSettings(preset.settings)}</p>
+                      <p className="text-[10px] text-slate-400 truncate">
+                        {describePresetSettings(preset.settings)}
+                      </p>
                       <div className="grid grid-cols-2 gap-1">
                         <button
                           type="button"
@@ -1990,458 +2283,12 @@ export function StudioLeftSidebar({
           </div>
         );
       }
-
-      case 'ai-tools': {
-        const subsOn = activeClip.captionStyle !== 'none';
-        const hookOn = Boolean(activeClip.onScreenTextEnabled);
-        const sfxOn = Boolean(activeClip.sfxEnabled);
-        const anyAiOn = subsOn || hookOn || sfxOn;
-        return (
-          <div className="space-y-4">
-            {/* Workflow Mode Switcher */}
-            {onSwitchVideoMode && (
-              <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-                <span className="block text-xs font-semibold text-white">Studio Workflow Mode</span>
-                <div className="grid grid-cols-3 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onSwitchVideoMode('standard')}
-                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold cursor-pointer flex items-center justify-center gap-1 ${
-                      videoMode === 'standard' ? 'bg-violet-600 text-white' : 'bg-[#1B1833] text-slate-300'
-                    }`}
-                  >
-                    <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>Voiceover</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSwitchVideoMode('streamer')}
-                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold cursor-pointer flex items-center justify-center gap-1 ${
-                      videoMode === 'streamer' ? 'bg-violet-600 text-white' : 'bg-[#1B1833] text-slate-300'
-                    }`}
-                  >
-                    <Tv className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>Streamer</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSwitchVideoMode('gaming-hook')}
-                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold cursor-pointer flex items-center justify-center gap-1 ${
-                      videoMode === 'gaming-hook' ? 'bg-violet-600 text-white' : 'bg-[#1B1833] text-slate-300'
-                    }`}
-                  >
-                    <Gamepad2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>Hook</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Master AI Auto-Kit */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={toggleAllAiLayers}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer inline-flex items-center gap-1 ${
-                    anyAiOn ? 'bg-violet-600 text-white border-violet-500' : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
-                  }`}
-                >
-                  <Sparkles className="w-3 h-3" aria-hidden="true" />
-                  <span>{anyAiOn ? 'All AI: ON' : 'All AI: OFF'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isRegeneratingAll}
-                  onClick={() => void onRegenerateAllAiWithFeedback()}
-                  className="ui-btn-secondary border px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
-                >
-                  <RefreshCw className={`w-3 h-3 ${isRegeneratingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  <span>{isRegeneratingAll ? 'Regenerating...' : 'Regenerate All'}</span>
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-1">
-                <button
-                  type="button"
-                  onClick={toggleCaptionsEnabled}
-                  className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer ${
-                    subsOn ? 'bg-violet-600 text-white border-violet-500' : 'bg-[#1B1833] text-slate-400 border-[#312C56]'
-                  }`}
-                >
-                  Subtitles: {subsOn ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateClip(activeClip.id, { onScreenTextEnabled: !hookOn })}
-                  className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer ${
-                    hookOn ? 'bg-violet-600 text-white border-violet-500' : 'bg-[#1B1833] text-slate-400 border-[#312C56]'
-                  }`}
-                >
-                  Hook: {hookOn ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateClip(activeClip.id, { sfxEnabled: !sfxOn })}
-                  className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer ${
-                    sfxOn ? 'bg-violet-600 text-white border-violet-500' : 'bg-[#1B1833] text-slate-400 border-[#312C56]'
-                  }`}
-                >
-                  SFX: {sfxOn ? 'ON' : 'OFF'}
-                </button>
-              </div>
-            </div>
-
-            {/* One-Click AI Enhancers */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <span className="block text-xs font-semibold text-white">One-Click AI Enhancers</span>
-              <button
-                type="button"
-                disabled={isAiTrimming}
-                onClick={() => void onAiSmartTrim()}
-                className="ui-btn-secondary border w-full py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Scissors className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                <span>{isAiTrimming ? 'Trimming Silence...' : 'AI Smart Trim Dead Air'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={isAiEditing}
-                onClick={() => void onAiEditAction('polish')}
-                className="ui-btn-primary w-full py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{isAiEditing ? 'Polishing...' : 'AI Auto-Style & Highlight Words'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={applyViralReactionPreset}
-                className="ui-btn-secondary border w-full py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Columns2 className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                <span>Viral Reaction Split</span>
-              </button>
-              <button
-                type="button"
-                disabled={isSyncingCaptions}
-                onClick={() => void onSyncCaptionsClick()}
-                className="ui-btn-secondary border w-full py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                <span>{isSyncingCaptions ? 'Syncing...' : 'AI Auto Subtitles'}</span>
-              </button>
-              {aiTrimNote && <p className="text-[11px] text-slate-200 bg-[#0B0A17] border border-[#262344] rounded p-2">{aiTrimNote}</p>}
-              {aiEditNote && <p className="text-[11px] text-slate-100 bg-[#0B0A17] border border-violet-500/40 rounded p-2">{aiEditNote}</p>}
-            </div>
-
-            {/* Custom AI Edit Prompt */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <label htmlFor="left-ai-edit-prompt" className="block text-xs font-semibold text-white">
-                Ask AI to Edit Clip
-              </label>
-              <textarea
-                id="left-ai-edit-prompt"
-                rows={2}
-                value={aiEditPrompt}
-                onChange={(e) => onAiEditPromptChange(e.target.value)}
-                placeholder="e.g. Switch to Hormozi captions & add question hook"
-                className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 resize-none"
-              />
-              <button
-                type="button"
-                disabled={isAiEditing || !aiEditPrompt.trim()}
-                onClick={() => void onAiEditAction('custom')}
-                className="ui-btn-primary w-full py-2 px-2.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {isAiEditing ? 'Applying...' : 'Apply Custom AI Edit'}
-              </button>
-            </div>
-
-            {/* AI Engine Routing */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-white">AI Engine Routing</span>
-                {aiMode !== 'offline' && onProbeModels && (
-                  <button
-                    type="button"
-                    disabled={probingModels}
-                    onClick={onProbeModels}
-                    className="text-[11px] font-semibold text-violet-300 hover:text-white cursor-pointer"
-                  >
-                    {probingModels ? 'Checking...' : 'Check Limits'}
-                  </button>
-                )}
-              </div>
-              {onAiModeChange && (
-                <div className="grid grid-cols-4 gap-1">
-                  {(
-                    [
-                      { id: 'normal', label: 'Normal' },
-                      { id: 'pro', label: 'Pro' },
-                      { id: 'resilient', label: 'Hybrid' },
-                      { id: 'offline', label: 'Offline' },
-                    ] as Array<{ id: AiExecutionMode; label: string }>
-                  ).map((mOpt) => (
-                    <button
-                      key={mOpt.id}
-                      type="button"
-                      onClick={() => onAiModeChange(mOpt.id)}
-                      className={`py-1 px-1 rounded text-[11px] font-semibold border cursor-pointer ${
-                        aiMode === mOpt.id
-                          ? 'bg-violet-600 border-violet-500 text-white'
-                          : 'bg-[#1B1833] border-[#2B274B] text-slate-300'
-                      }`}
-                    >
-                      {mOpt.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {aiMode !== 'offline' && onAiModelChange && (
-                <select
-                  aria-label="AI Model"
-                  value={aiModel}
-                  onChange={(e) => onAiModelChange(e.target.value)}
-                  className="w-full rounded-lg border border-[#2B274B] bg-[#0B0A17] px-2 py-1.5 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
-                >
-                  <option value="auto">
-                    {aiMode === 'pro' ? 'Auto (Pro Best)' : aiMode === 'resilient' ? 'Auto (Hybrid Safe)' : 'Auto (Normal Healthy)'}
-                  </option>
-                  {aiModels
-                    .filter((m) => m.id !== 'auto')
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                </select>
-              )}
-              {aiModel === 'auto' && aiProviderStatus?.activeBestModel && (
-                <p className="text-[10px] font-mono text-slate-400 truncate">
-                  Active: {aiModels.find((m) => m.id === aiProviderStatus.activeBestModel)?.label || aiProviderStatus.activeBestModel}
-                </p>
-              )}
-              <button
-                type="button"
-                disabled={reanalyzing}
-                onClick={onReanalyzeProject}
-                className="ui-btn-secondary border w-full py-2 px-2.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${reanalyzing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{reanalyzing ? 'Analyzing...' : 'Re-run AI Clip Detection'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenRightTab('ai')}
-                className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
-              >
-                Open Full AI Inspector &amp; Score →
-              </button>
-            </div>
-          </div>
-        );
-      }
-
-      case 'clips':
-      default: {
-        return (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="text-xs font-semibold text-white">
-                  Detected Clips <span className="font-mono text-slate-400 ml-1">{project.clips.length}</span>
-                </h2>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  disabled={reanalyzing}
-                  onClick={onReanalyzeProject}
-                  title="Refresh clip detection"
-                  className="h-7 px-2 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3 h-3 ${reanalyzing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  <span>Refresh</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const start = Math.max(0, Math.min(currentTime, Math.max(0, project.duration - 15)));
-                    const end = Math.min(project.duration, start + Math.min(30, project.duration - start));
-                    onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
-                  }}
-                  className="h-7 px-2 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 text-white inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
-                >
-                  <Plus className="w-3 h-3" aria-hidden="true" />
-                  <span>New</span>
-                </button>
-              </div>
-            </div>
-
-            {allProjects.length > 1 && onSwitchProject && (
-              <select
-                aria-label="Switch uploaded video"
-                value={project.id}
-                onChange={(e) => onSwitchProject(e.target.value)}
-                className="w-full text-[11px] font-medium text-slate-200 bg-[#0B0A17] border border-[#2B274B] rounded-lg px-2 py-1 truncate cursor-pointer focus:outline-none focus:border-violet-500"
-              >
-                {allProjects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.originalName} ({p.clips.length} {p.clips.length === 1 ? 'clip' : 'clips'})
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <div className="flex items-center gap-1.5">
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => onSearchQueryChange(e.target.value)}
-                  placeholder="Filter clips..."
-                  className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#0B0A17] pl-7 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                />
-              </div>
-              <div className="flex items-center rounded-lg bg-[#17142D] p-0.5 border border-[#28244A] shrink-0">
-                {(['hook', 'score', 'time'] as const).map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => onSortByChange(opt)}
-                    className={`px-1.5 py-1 text-[10px] font-medium rounded-md cursor-pointer capitalize ${
-                      sortBy === opt ? 'bg-violet-600 text-white font-semibold' : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {onDetectProjectHooks && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={Boolean(isDetectingProjectHooks)}
-                  onClick={() => void onDetectProjectHooks('clips')}
-                  className="flex-1 h-7 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Zap className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                  <span>{isDetectingProjectHooks === 'clips' ? 'Scanning...' : 'Scan 2s Hooks'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={Boolean(isDetectingProjectHooks)}
-                  onClick={() => void onDetectProjectHooks('discover')}
-                  className="h-7 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
-                  <span>{isDetectingProjectHooks === 'discover' ? 'Finding...' : 'Find Hooks'}</span>
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              {sortedClips.map((clip, index) => {
-                const isActive = clip.id === activeClip.id;
-                const hookScore = getEffectiveHookScore(clip);
-                const hookTone = getHookScoreTone(hookScore);
-                const hookWin = getEffectiveHookWindow(clip);
-                const isClipExported = exportsForProject.some((e) => e.clipId === clip.id);
-                const qualityBadge = getClipQualityBadge(clip, index === 0);
-                return (
-                  <div
-                    key={clip.id}
-                    onClick={() => onSelectClip(clip.id)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectClip(clip.id);
-                      }
-                    }}
-                    className={`p-2 rounded-xl border transition-all cursor-pointer flex items-center gap-2 ${
-                      isActive
-                        ? 'bg-[#191533] border-violet-500/85 ring-1 ring-violet-500/35'
-                        : 'bg-[#131124] border-[#232040] hover:border-violet-400/50 hover:bg-[#17142E]'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
-                        isActive ? 'bg-violet-600 border-violet-400 text-white' : 'border-[#393363] bg-[#0B0A17]'
-                      }`}
-                    >
-                      {isActive && <Check className="w-3 h-3" />}
-                    </span>
-
-                    <div className="w-14 h-11 rounded-lg overflow-hidden bg-[#080712] border border-[#2D2850] shrink-0 relative flex items-center justify-center">
-                      <Film className="w-4 h-4 text-slate-600" aria-hidden="true" />
-                      <img
-                        src={apiUrl(clip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`)}
-                        alt={clip.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover relative z-10"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
-                      <span className="absolute bottom-0.5 right-0.5 z-20 px-1 py-0.5 rounded bg-black/85 font-mono text-[9px] text-white tabular-nums leading-none">
-                        {formatDurationLabel(clip.endTime - clip.startTime)}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-xs font-semibold text-white truncate">{clip.title}</p>
-                      <p className="text-[10px] text-slate-400 font-mono tabular-nums">
-                        {formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)}
-                      </p>
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="flex items-center gap-1 min-w-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectClip(clip.id);
-                              onSeekTo(hookWin.hookTimestampStart);
-                            }}
-                            className={`inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold tabular-nums cursor-pointer ${
-                              hookTone.isPriority ? 'text-emerald-300' : 'text-violet-300'
-                            }`}
-                          >
-                            {hookTone.isPriority && <Zap className="w-2.5 h-2.5" aria-hidden="true" />}
-                            <span>Hook {hookScore}</span>
-                          </button>
-                          {isClipExported && (
-                            <span className="text-[9px] font-mono text-emerald-400">· Exported</span>
-                          )}
-                        </div>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0 ${
-                            qualityBadge === 'Best'
-                              ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white'
-                              : 'bg-[#1D1936] text-slate-300 border border-[#312C56]'
-                          }`}
-                        >
-                          {qualityBadge}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      }
     }
   };
 
   return (
     <div className="flex flex-col lg:flex-row lg:h-full lg:w-full min-w-0 min-h-0 overflow-hidden shrink-0 bg-[#0B0A16] border-b lg:border-b-0 lg:border-r border-[#1E1A36]">
-      {/* Category Rail: Vertical on Desktop, Scrollable Strip on Mobile */}
+      {/* Exact 6-Category Left Rail */}
       <nav
         aria-label="Editor asset categories"
         className="flex lg:flex-col items-center justify-start gap-1 p-1.5 border-b lg:border-b-0 lg:border-r border-[#1E1A36] bg-[#090813] overflow-x-auto lg:overflow-y-auto no-scrollbar lg:w-[68px] shrink-0"
@@ -2456,9 +2303,7 @@ export function StudioLeftSidebar({
               onClick={() => {
                 if (active && collapsed) {
                   onToggleCollapsed();
-                } else if (active && !collapsed) {
-                  // keep open on click, user can collapse via toggle button
-                } else {
+                } else if (!active) {
                   onSelectCategory(cat.id);
                   if (collapsed) onToggleCollapsed();
                 }
@@ -2480,7 +2325,7 @@ export function StudioLeftSidebar({
         })}
       </nav>
 
-      {/* Dedicated Asset Browser (ONLY renders activeCategory) */}
+      {/* Asset Browser Panel */}
       {!collapsed && (
         <aside
           aria-label={`${activeCategoryMeta.label} workspace`}
@@ -2488,8 +2333,13 @@ export function StudioLeftSidebar({
         >
           <div className="px-3 py-2.5 border-b border-[#1E1A36] bg-[#110F22] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <activeCategoryMeta.icon className="w-4 h-4 text-violet-400 shrink-0" aria-hidden="true" />
-              <h2 className="text-xs font-semibold text-white truncate">{activeCategoryMeta.label}</h2>
+              <activeCategoryMeta.icon
+                className="w-4 h-4 text-violet-400 shrink-0"
+                aria-hidden="true"
+              />
+              <h2 className="text-xs font-semibold text-white truncate">
+                {activeCategoryMeta.label}
+              </h2>
             </div>
             <button
               type="button"
@@ -2502,7 +2352,9 @@ export function StudioLeftSidebar({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3">{renderCategoryContent()}</div>
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3">
+            {renderCategoryContent()}
+          </div>
         </aside>
       )}
 

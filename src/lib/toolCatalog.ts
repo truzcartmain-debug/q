@@ -55,7 +55,9 @@ export interface StudioToolItem {
   specialAction?:
     | 'auto-podcast-drawer'
     | 'ai-usage'
+    | 'settings-modal'
     | 'presets'
+    | 'export-modal'
     | 'export-dock'
     | 'timeline';
 }
@@ -136,7 +138,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Toggle subtitles, hook text, and SFX together or regenerate all AI layers in one click.',
     keywords: ['ai', 'auto kit', 'regenerate', 'master', 'subtitles', 'hook', 'sfx'],
     normalTab: 'ai',
-    leftCategory: 'ai-tools',
+    leftCategory: 'clips',
     rightTab: 'ai',
     anchorId: 'tool-ai-auto-kit',
     frequent: true,
@@ -149,7 +151,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Analyze scenes, faces, and audio peaks to auto-place zooms, punch-ins, and flashes.',
     keywords: ['auto edit', 'scenes', 'punch in', 'zoom', 'streamer', 'phonk', 'viral podcast'],
     normalTab: 'ai',
-    leftCategory: 'transitions',
+    leftCategory: 'elements',
     rightTab: 'ai',
     anchorId: 'tool-ai-auto-edit',
     frequent: true,
@@ -175,23 +177,23 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Inspect hook/flow/value scores, send hooks to Hook Bar, and AI-rewrite titles.',
     keywords: ['score', 'virality', 'hook', 'rewrite', 'title', 'caption', 'why it works'],
     normalTab: 'score',
-    leftCategory: 'ai-tools',
+    leftCategory: 'clips',
     rightTab: 'ai',
     anchorId: 'tool-ai-score',
   },
   {
     id: 'ai-reanalyze-mode',
-    name: 'AI Mode & Model Selector',
+    name: 'AI Mode & Model Settings',
     category: 'ai-tools',
     studio: 'both',
-    description: 'Switch between Normal, Pro, Smart Hybrid, and Offline modes or pick a specific AI model.',
-    keywords: ['model', 'gemini', 'groq', 'openai', 'pro', 'hybrid', 'offline', 'quota', 'limits'],
+    description: 'Switch between Normal, Pro, Smart Hybrid, and Offline modes or manage AI quota & models.',
+    keywords: ['model', 'gemini', 'groq', 'openai', 'pro', 'hybrid', 'offline', 'quota', 'limits', 'settings'],
     normalTab: 'ai',
-    leftCategory: 'ai-tools',
+    leftCategory: 'clips',
     rightTab: 'ai',
     podcastTab: 'branding',
     anchorId: 'tool-ai-usage',
-    specialAction: 'ai-usage',
+    specialAction: 'settings-modal',
   },
   {
     id: 'podcast-auto-editor',
@@ -239,8 +241,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Apply 4K Ultra, Studio HD, Speed HDR, Crisp, Cinema, or fine Brightness/Contrast/Saturation/Sharpness.',
     keywords: ['color', 'grade', 'lut', 'brightness', 'contrast', 'saturation', 'sharpness', 'hdr'],
     normalTab: 'framing',
-    leftCategory: 'filters',
-    rightTab: 'adjust',
+    leftCategory: 'elements',
+    rightTab: 'effects',
     anchorId: 'tool-normal-color',
     frequent: true,
   },
@@ -345,7 +347,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     keywords: ['captions', 'subtitles', 'kinetic', 'glow', 'color', 'font', 'size', 'position'],
     normalTab: 'captions',
     leftCategory: 'text',
-    rightTab: 'text',
+    rightTab: 'captions',
     anchorId: 'tool-normal-captions',
     frequent: true,
   },
@@ -358,7 +360,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     keywords: ['srt', 'vtt', 'ass', 'upload', 'timeline', 'sync', 'words', 'phrase'],
     normalTab: 'captions',
     leftCategory: 'text',
-    rightTab: 'text',
+    rightTab: 'captions',
     anchorId: 'tool-normal-captions-sync',
   },
   {
@@ -419,7 +421,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Pair a secondary uploaded project or area crop into the split-screen layout.',
     keywords: ['secondary', 'media', 'split', 'b-roll', 'clip', 'source'],
     normalTab: 'streamer',
-    leftCategory: 'stock',
+    leftCategory: 'media',
     rightTab: 'video',
     anchorId: 'tool-normal-streamer',
   },
@@ -445,7 +447,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     keywords: ['hook bar', 'banner', 'gaming hook', 'top bar', 'animation'],
     normalTab: 'hook',
     leftCategory: 'text',
-    rightTab: 'text',
+    rightTab: 'effects',
     anchorId: 'tool-normal-hook',
     frequent: true,
   },
@@ -458,7 +460,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     keywords: ['beat', 'pulse', 'shake', 'flash', 'smoke', 'ending', 'skull', 'phonk', 'freeze'],
     normalTab: 'framing',
     leftCategory: 'elements',
-    rightTab: 'animation',
+    rightTab: 'effects',
     anchorId: 'tool-normal-fx',
   },
   {
@@ -496,7 +498,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     keywords: ['on-screen', 'text', 'overlay', 'callout', 'sticker', 'title'],
     normalTab: 'onscreen',
     leftCategory: 'text',
-    rightTab: 'text',
+    rightTab: 'effects',
     anchorId: 'tool-normal-onscreen',
   },
   {
@@ -519,9 +521,9 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Choose 720p/1080p quality, burn framing and captions into MP4 with FFmpeg, or export SRT.',
     keywords: ['export', 'render', 'mp4', '720p', '1080p', 'download', 'srt', 'ffmpeg'],
     normalTab: 'framing',
-    rightTab: 'export',
+    rightTab: 'video',
     anchorId: 'tool-normal-export',
-    specialAction: 'export-dock',
+    specialAction: 'export-modal',
     frequent: true,
   },
   {

@@ -2555,7 +2555,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#090812] text-slate-100 flex flex-col">
-      {activeTab !== 'home' && (
+      {activeTab !== 'home' && !(activeTab === 'studio' && Boolean(activeProject)) && (
         <TopBar
           activeTab={activeTab}
           onTabChange={setActiveTab}

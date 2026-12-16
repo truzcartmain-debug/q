@@ -551,6 +551,16 @@ export interface ClipCandidate {
   backgroundMusicStartBoundSec?: number; // earliest start in track (default 46s = 0:46)
   backgroundMusicEndSec?: number; // hard stop/end-align target in track (default 113s = 1:53)
   captions: CaptionBeat[];
+  noiseReduction?: number; // 0 to 1
+  voiceEnhance?: boolean;
+  autoLevelAudio?: boolean;
+  voiceDucking?: number; // 0 to 1
+  beatSyncEnabled?: boolean;
+  uploadedAudioName?: string;
+  uploadedAudioUrl?: string;
+  captionBgEnabled?: boolean;
+  captionBgOpacity?: number; // 0 to 1
+  contentType?: StudioContentType;
   aiEditStyle?: AiEditStyle;
   aiEditDecisions?: AiEditDecision[];
   aiVideoUnderstanding?: AiVideoUnderstanding;
@@ -1082,25 +1092,38 @@ export interface PodcastWorkspaceSession {
   };
 }
 
+export type StudioContentType = 'gaming' | 'podcast' | 'talking-head' | 'general';
+
+export type StudioPreviewQuality = 'auto' | '720p' | '1080p';
+
 export type StudioLeftCategory =
   | 'media'
-  | 'stock'
+  | 'clips'
   | 'audio'
   | 'text'
   | 'elements'
-  | 'transitions'
-  | 'filters'
-  | 'brand'
-  | 'ai-tools'
-  | 'clips';
+  | 'brand';
 
 export type StudioRightTab =
   | 'video'
   | 'audio'
-  | 'text'
-  | 'adjust'
-  | 'ai'
-  | 'animation'
-  | 'export';
+  | 'captions'
+  | 'effects'
+  | 'ai';
 
-export type StudioSelectedElement = 'clip' | 'overlay' | 'audio' | 'caption' | 'none';
+export type StudioTimelineTrackId = 'V1' | 'V2' | 'T1' | 'T2' | 'A1' | 'A2' | 'A3';
+
+export interface StudioTimelineItemRef {
+  track: StudioTimelineTrackId;
+  id: string;
+}
+
+export type StudioSelectedElement =
+  | 'clip'
+  | 'broll'
+  | 'caption'
+  | 'overlay'
+  | 'audio'
+  | 'music'
+  | 'sfx'
+  | 'none';
