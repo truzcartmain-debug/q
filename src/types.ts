@@ -499,6 +499,14 @@ export interface ClipCandidate {
   ccBrightness?: number; // -40 to 40
   ccContrast?: number; // -40 to 40
   ccSaturation?: number; // -60 to 60
+  ccTemperature?: number; // -50 to 50 (warm/cool cast)
+  ccTint?: number; // -50 to 50 (green/magenta tint)
+  videoOpacity?: number; // 0.1 to 1.0 (default 1.0)
+  videoRotation?: number; // -180 to 180 degrees (default 0)
+  clipVolume?: number; // 0 to 1.5 (default 1.0)
+  audioFadeInSec?: number; // 0 to 3.0 seconds
+  audioFadeOutSec?: number; // 0 to 3.0 seconds
+  exportFps?: number; // optional export FPS override (24 | 30 | 60)
   beatPulse?: boolean;
   impactShake?: boolean;
   impactFlash?: boolean;
@@ -1074,5 +1082,25 @@ export interface PodcastWorkspaceSession {
   };
 }
 
+export type StudioLeftCategory =
+  | 'media'
+  | 'stock'
+  | 'audio'
+  | 'text'
+  | 'elements'
+  | 'transitions'
+  | 'filters'
+  | 'brand'
+  | 'ai-tools'
+  | 'clips';
 
+export type StudioRightTab =
+  | 'video'
+  | 'audio'
+  | 'text'
+  | 'adjust'
+  | 'ai'
+  | 'animation'
+  | 'export';
 
+export type StudioSelectedElement = 'clip' | 'overlay' | 'audio' | 'caption' | 'none';

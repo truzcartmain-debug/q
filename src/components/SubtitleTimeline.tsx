@@ -4,11 +4,15 @@ import {
   Captions,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
+  Lock,
   Plus,
   RefreshCw,
   Scissors,
   Sparkles,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import { CaptionBeat, ClipCandidate } from '../types';
 import { formatTimecode, RawSubtitleCue, SubtitleUploadTimingMode } from '../utils/format';
@@ -21,6 +25,13 @@ interface SubtitleTimelineProps {
   onAutoSync?: () => void;
   isSyncing?: boolean;
   embedded?: boolean;
+  visible?: boolean;
+  locked?: boolean;
+  isSelectedTrack?: boolean;
+  onToggleVisible?: () => void;
+  onToggleLock?: () => void;
+  onSelectTrack?: () => void;
+  onSelectBeat?: (beatId: string) => void;
   uploadedRawCues?: RawSubtitleCue[] | null;
   uploadTimingMode?: SubtitleUploadTimingMode;
   onReapplyUploadedMode?: (mode: SubtitleUploadTimingMode) => void;
@@ -76,6 +87,13 @@ export function SubtitleTimeline({
   onAutoSync,
   isSyncing = false,
   embedded = false,
+  visible = true,
+  locked = false,
+  isSelectedTrack = false,
+  onToggleVisible,
+  onToggleLock,
+  onSelectTrack,
+  onSelectBeat,
   uploadedRawCues,
   uploadTimingMode = 'clip',
   onReapplyUploadedMode,
@@ -110,7 +128,7 @@ export function SubtitleTimeline({
   );
 
   useEffect(() => {
-    if (!dragState) return;
+    if (!dragState || locked) return;
     const onMove = (e: PointerEvent) => {
       const track = trackRef.current;
       if (!track) return;
@@ -158,7 +176,7 @@ export function SubtitleTimeline({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [dragState, clip.captions, clip.startTime, clip.endTime, clipDur, onUpdateClip]);
+  }, [dragState, locked, clip.captions, clip.startTime, clip.endTime, clipDur, onUpdateClip]);
 
   if (!embedded && captions.length === 0) return null;
 
@@ -299,26 +317,68 @@ export function SubtitleTimeline({
           }
         >
           <div
+            onClick={() => onSelectTrack?.()}
             className={
               embedded
-                ? 'w-[88px] sm:w-[104px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-1.5 flex items-center gap-2 text-xs font-medium text-slate-200'
-                : 'hidden sm:flex w-[88px] shrink-0 rounded-lg border border-[#262344] bg-[#0B0A17] px-2.5 items-center gap-1.5 text-xs font-medium text-slate-300'
+                ? `w-[110px] sm:w-[132px] shrink-0 border-r border-[#201C3B] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
+                    isSelectedTrack
+                      ? 'bg-[#191533] text-white'
+                      : 'bg-[#100E20] text-slate-200 hover:bg-[#141128]'
+                  }`
+                : 'hidden sm:flex w-[112px] shrink-0 rounded-lg border border-[#262344] bg-[#0B0A17] px-2 items-center justify-between gap-1 text-xs font-medium text-slate-300'
             }
           >
-            <Captions className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-            <span className="truncate">Captions</span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Captions className={`w-3.5 h-3.5 shrink-0 ${visible ? 'text-violet-400' : 'text-slate-600'}`} aria-hidden="true" />
+              <span className={`truncate text-[11px] ${visible ? '' : 'text-slate-500 line-through'}`}>
+                Captions
+              </span>
+            </div>
+            {(onToggleVisible || onToggleLock) && (
+              <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                {onToggleVisible && (
+                  <button
+                    type="button"
+                    onClick={onToggleVisible}
+                    aria-label={visible ? 'Hide Captions track' : 'Show Captions track'}
+                    title={visible ? 'Hide Captions track' : 'Show Captions track'}
+                    className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                      visible ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-300'
+                    }`}
+                  >
+                    {visible ? <Eye className="w-3 h-3" aria-hidden="true" /> : <EyeOff className="w-3 h-3" aria-hidden="true" />}
+                  </button>
+                )}
+                {onToggleLock && (
+                  <button
+                    type="button"
+                    onClick={onToggleLock}
+                    aria-label={locked ? 'Unlock Captions track' : 'Lock Captions track'}
+                    title={locked ? 'Unlock Captions track' : 'Lock Captions track'}
+                    className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                      locked ? 'text-amber-400' : 'text-slate-500 hover:text-slate-200'
+                    }`}
+                  >
+                    {locked ? <Lock className="w-3 h-3" aria-hidden="true" /> : <Unlock className="w-3 h-3" aria-hidden="true" />}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className={embedded ? 'flex-1 min-w-0 p-1.5 bg-[#0A0816]' : 'flex-1 min-w-0'}>
+          <div className={embedded ? 'flex-1 min-w-0 p-1 bg-[#0A0816]' : 'flex-1 min-w-0'}>
             <div
               ref={trackRef}
               onClick={(e) => {
+                onSelectTrack?.();
                 const rect = e.currentTarget.getBoundingClientRect();
                 if (rect.width <= 0) return;
                 const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                 onSeekTo(Number((clip.startTime + ratio * clipDur).toFixed(2)));
               }}
-              className="relative w-full h-11 rounded-lg border border-[#242042] bg-[#0D0B1A] overflow-hidden cursor-pointer select-none touch-none"
+              className={`relative w-full h-11 rounded-lg border border-[#242042] bg-[#0D0B1A] overflow-hidden cursor-pointer select-none touch-none transition-opacity ${
+                visible ? 'opacity-100' : 'opacity-40'
+              }`}
             >
               {captions.length === 0 && (
                 <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-500 pointer-events-none">
@@ -347,7 +407,9 @@ export function SubtitleTimeline({
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     setSelectedId(beat.id);
+                    onSelectBeat?.(beat.id);
                     onSeekTo(Math.max(clip.startTime, Math.min(clip.endTime, effStart)));
+                    if (locked) return;
                     setDragState({
                       beatId: beat.id,
                       mode: 'move',
@@ -356,7 +418,9 @@ export function SubtitleTimeline({
                       origEnd: beat.end,
                     });
                   }}
-                  className={`absolute ${rowClass} h-4.5 rounded-md border px-2 flex items-center text-[10px] font-medium truncate cursor-grab active:cursor-grabbing transition-all ${
+                  className={`absolute ${rowClass} h-4.5 rounded-md border px-2 flex items-center text-[10px] font-medium truncate transition-all ${
+                    locked ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'
+                  } ${
                     isPlayingHere
                       ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-300 z-10 shadow-[0_2px_10px_rgba(124,58,237,0.65)]'
                       : isSelected
@@ -365,36 +429,42 @@ export function SubtitleTimeline({
                   }`}
                 >
                   {/* Left resize handle */}
-                  <div
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      setSelectedId(beat.id);
-                      setDragState({
-                        beatId: beat.id,
-                        mode: 'start',
-                        startClientX: e.clientX,
-                        origStart: beat.start,
-                        origEnd: beat.end,
-                      });
-                    }}
-                    className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/40 rounded-l"
-                  />
+                  {!locked && (
+                    <div
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setSelectedId(beat.id);
+                        onSelectBeat?.(beat.id);
+                        setDragState({
+                          beatId: beat.id,
+                          mode: 'start',
+                          startClientX: e.clientX,
+                          origStart: beat.start,
+                          origEnd: beat.end,
+                        });
+                      }}
+                      className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/40 rounded-l"
+                    />
+                  )}
                   <span className="truncate pointer-events-none">{beat.text}</span>
                   {/* Right resize handle */}
-                  <div
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      setSelectedId(beat.id);
-                      setDragState({
-                        beatId: beat.id,
-                        mode: 'end',
-                        startClientX: e.clientX,
-                        origStart: beat.start,
-                        origEnd: beat.end,
-                      });
-                    }}
-                    className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/40 rounded-r"
-                  />
+                  {!locked && (
+                    <div
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setSelectedId(beat.id);
+                        onSelectBeat?.(beat.id);
+                        setDragState({
+                          beatId: beat.id,
+                          mode: 'end',
+                          startClientX: e.clientX,
+                          origStart: beat.start,
+                          origEnd: beat.end,
+                        });
+                      }}
+                      className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/40 rounded-r"
+                    />
+                  )}
                 </div>
               );
             })}
@@ -421,26 +491,30 @@ export function SubtitleTimeline({
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
+              disabled={locked}
               value={selectedBeat.text}
               aria-label="Selected subtitle cue text"
               onChange={(e) => {
+                if (locked) return;
                 const updated = clip.captions.map((c) =>
                   c.id === selectedBeat.id ? updateBeatTokensForText(c, e.target.value) : c
                 );
                 onUpdateClip({ captions: updated });
               }}
-              className="flex-1 min-w-[160px] rounded-md border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:outline-none focus:border-violet-500"
+              className="flex-1 min-w-[160px] rounded-md border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:outline-none focus:border-violet-500 disabled:opacity-50"
             />
 
             <label className="flex items-center gap-1 rounded-md border border-[#312C56] bg-[#0B0A17] px-2 py-1 text-[11px] text-slate-400">
               <span>In</span>
               <input
                 type="number"
+                disabled={locked}
                 step={0.1}
                 min={0}
                 max={Math.max(0, Number((selectedBeat.end - clip.startTime - 0.1).toFixed(2)))}
                 value={Number(Math.max(0, selectedBeat.start - clip.startTime).toFixed(2))}
                 onChange={(e) => {
+                  if (locked) return;
                   const relS = Math.max(
                     0,
                     Math.min(
@@ -460,7 +534,7 @@ export function SubtitleTimeline({
                   );
                   onUpdateClip({ captions: updated });
                 }}
-                className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+                className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none disabled:opacity-50"
               />
             </label>
 
@@ -468,11 +542,13 @@ export function SubtitleTimeline({
               <span>Out</span>
               <input
                 type="number"
+                disabled={locked}
                 step={0.1}
                 min={Number(Math.max(0.1, selectedBeat.start - clip.startTime + 0.1).toFixed(2))}
                 max={Number(clipDur.toFixed(2))}
                 value={Number(Math.max(0, selectedBeat.end - clip.startTime).toFixed(2))}
                 onChange={(e) => {
+                  if (locked) return;
                   const relE = Math.max(
                     selectedBeat.start - clip.startTime + 0.1,
                     Math.min(clipDur, Number(e.target.value) || 0)
@@ -489,7 +565,7 @@ export function SubtitleTimeline({
                   );
                   onUpdateClip({ captions: updated });
                 }}
-                className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+                className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none disabled:opacity-50"
               />
             </label>
 
@@ -497,6 +573,7 @@ export function SubtitleTimeline({
               type="button"
               onClick={splitSelectedAtPlayhead}
               disabled={
+                locked ||
                 currentTime - captionOffset <= selectedBeat.start + 0.15 ||
                 currentTime - captionOffset >= selectedBeat.end - 0.15
               }
@@ -509,14 +586,16 @@ export function SubtitleTimeline({
 
             <button
               type="button"
+              disabled={locked}
               onClick={() => {
+                if (locked) return;
                 const next = clip.captions.filter((c) => c.id !== selectedBeat.id);
                 onUpdateClip({ captions: next });
                 setSelectedId(null);
               }}
               title="Delete selected subtitle cue"
               aria-label="Delete selected subtitle cue"
-              className="p-1.5 rounded-md border border-[#312C56] bg-[#141226] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer"
+              className="p-1.5 rounded-md border border-[#312C56] bg-[#141226] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer disabled:opacity-40"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -591,50 +670,56 @@ export function SubtitleTimeline({
 
           <button
             type="button"
-            onClick={() => shiftAllCaptionsBy(-0.25)}
+            disabled={locked}
+            onClick={() => !locked && shiftAllCaptionsBy(-0.25)}
             title="Shift all subtitles 0.25s earlier"
-            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-mono cursor-pointer"
+            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-mono cursor-pointer disabled:opacity-40"
           >
             -0.25s
           </button>
           <button
             type="button"
-            onClick={() => shiftAllCaptionsBy(0.25)}
+            disabled={locked}
+            onClick={() => !locked && shiftAllCaptionsBy(0.25)}
             title="Shift all subtitles 0.25s later"
-            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-mono cursor-pointer"
+            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-mono cursor-pointer disabled:opacity-40"
           >
             +0.25s
           </button>
           <button
             type="button"
-            onClick={() => alignFirstCueTo(clip.startTime)}
+            disabled={locked}
+            onClick={() => !locked && alignFirstCueTo(clip.startTime)}
             title="Snap first subtitle cue to clip start (0s)"
-            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap disabled:opacity-40"
           >
             Snap 0s
           </button>
           <button
             type="button"
-            onClick={() => alignFirstCueTo(currentTime)}
+            disabled={locked}
+            onClick={() => !locked && alignFirstCueTo(currentTime)}
             title="Align first subtitle cue to current playhead"
-            className="ui-btn-secondary hidden sm:inline-flex px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary hidden sm:inline-flex px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap disabled:opacity-40"
           >
             Align @ Playhead
           </button>
           <button
             type="button"
-            onClick={fitAllCaptionsToClip}
+            disabled={locked}
+            onClick={() => !locked && fitAllCaptionsToClip()}
             title="Stretch or compress all cues to fill the clip timeline"
-            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap disabled:opacity-40"
           >
             <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
             <span>Fit Clip</span>
           </button>
           <button
             type="button"
-            onClick={addSubtitleAtPlayhead}
+            disabled={locked}
+            onClick={() => !locked && addSubtitleAtPlayhead()}
             title="Add a new subtitle cue at playhead"
-            className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-40"
           >
             <Plus className="w-3 h-3 text-violet-400" aria-hidden="true" />
             <span>Add Subtitle</span>

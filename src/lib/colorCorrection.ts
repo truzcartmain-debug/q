@@ -125,6 +125,8 @@ export const HIGH_QUALITY_CC_PATCH = {
   ccBrightness: 2,
   ccContrast: 10,
   ccSaturation: 14,
+  ccTemperature: 0,
+  ccTint: 0,
 };
 
 export interface ColorCorrectionInput {
@@ -134,6 +136,8 @@ export interface ColorCorrectionInput {
   ccBrightness?: number;
   ccContrast?: number;
   ccSaturation?: number;
+  ccTemperature?: number;
+  ccTint?: number;
 }
 
 export interface ResolvedColorCorrectionMath {
@@ -143,6 +147,8 @@ export interface ResolvedColorCorrectionMath {
   safeBrightness: number;
   safeContrast: number;
   safeSaturation: number;
+  safeTemperature: number;
+  safeTint: number;
   combinedContrast: number;
   combinedBrightness: number;
   combinedSaturate: number;
@@ -175,10 +181,17 @@ export function resolveColorCorrectionMath(
   const safeBrightness = Math.round(clampVal(Number(input.ccBrightness ?? 0) || 0, -40, 40));
   const safeContrast = Math.round(clampVal(Number(input.ccContrast ?? 0) || 0, -40, 40));
   const safeSaturation = Math.round(clampVal(Number(input.ccSaturation ?? 0) || 0, -60, 60));
+  const safeTemperature = Math.round(clampVal(Number(input.ccTemperature ?? 0) || 0, -50, 50));
+  const safeTint = Math.round(clampVal(Number(input.ccTint ?? 0) || 0, -50, 50));
 
   const ccB = 1 + safeBrightness / 100;
   const ccC = 1 + safeContrast / 100;
   const ccS = Math.max(0, 1 + safeSaturation / 100);
+
+  // Temperature: positive = warm golden cast (subtle sepia), negative = cool blue/cyan shift (hue-rotate)
+  const tempSepia = safeTemperature > 0 ? Math.min(0.28, (safeTemperature / 50) * 0.24) : 0;
+  const tempCoolHue = safeTemperature < 0 ? (safeTemperature / 50) * 18 : 0;
+  const tintHue = safeTint !== 0 ? (safeTint / 50) * 24 : 0;
 
   // Sharpness adds subtle clarity contrast/saturation; Sharpness Edge adds micro-contrast edge bite
   const sharpC = safeSharpness > 0 ? 1 + (safeSharpness / 100) * 0.12 : 1;
@@ -190,12 +203,16 @@ export function resolveColorCorrectionMath(
   const combinedContrast = spec.contrast * ccC * sharpC * edgeC;
   const combinedBrightness = spec.brightness * ccB * edgeB;
   const combinedSaturate = spec.saturate * ccS * sharpS * edgeS;
+  const combinedSepia = Math.min(0.5, spec.sepia + tempSepia);
+  const combinedHueRotate = Number((spec.hueRotateDeg + tempCoolHue + tintHue).toFixed(1));
 
   const hasRgbStage =
     spec.id !== 'none' ||
     safeBrightness !== 0 ||
     safeContrast !== 0 ||
     safeSaturation !== 0 ||
+    safeTemperature !== 0 ||
+    safeTint !== 0 ||
     safeSharpness > 0 ||
     safeSharpnessEdge > 0;
 
@@ -240,6 +257,12 @@ export function resolveColorCorrectionMath(
       `brightness(${ccB.toFixed(2)}) contrast(${ccC.toFixed(2)}) saturate(${ccS.toFixed(2)})`
     );
   }
+  if (tempSepia > 0) {
+    cssParts.push(`sepia(${tempSepia.toFixed(2)})`);
+  }
+  if (Math.abs(tempCoolHue + tintHue) >= 0.4) {
+    cssParts.push(`hue-rotate(${(tempCoolHue + tintHue).toFixed(1)}deg)`);
+  }
   if (safeSharpness > 0 || safeSharpnessEdge > 0) {
     const sC = (sharpC * edgeC).toFixed(2);
     const sS = (sharpS * edgeS).toFixed(2);
@@ -258,11 +281,13 @@ export function resolveColorCorrectionMath(
     safeBrightness,
     safeContrast,
     safeSaturation,
+    safeTemperature,
+    safeTint,
     combinedContrast,
     combinedBrightness,
     combinedSaturate,
-    sepia: spec.sepia,
-    hueRotateDeg: spec.hueRotateDeg,
+    sepia: combinedSepia,
+    hueRotateDeg: combinedHueRotate,
     hasRgbStage,
     unsharpLuma3x3,
     edgeUnsharpLuma5x5,

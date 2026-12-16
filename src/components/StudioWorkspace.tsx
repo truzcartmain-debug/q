@@ -1,44 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpDown,
-  BarChart3,
-  Bookmark,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Columns2,
-  Copy,
-  Crop,
-  Crown,
-  Download,
-  FileText,
   Film,
-  FolderOpen,
-  Gamepad2,
-  Home,
-  Image as ImageIcon,
-  LayoutGrid,
-  Mic,
-  Music,
+  Minimize2,
   Play,
   Plus,
-  RefreshCw,
-  Scissors,
-  Search,
-  Settings,
-  SlidersHorizontal,
   Sparkles,
-  Subtitles,
   Trash2,
-  Tv,
-  Type,
-  Undo2,
-  Redo2,
   Upload,
-  Volume2,
-  Wand2,
-  Wrench,
-  Zap,
 } from 'lucide-react';
 import type { WorkspaceTab } from './TopBar';
 import {
@@ -49,87 +17,57 @@ import {
   AiRewriteOption,
   AiRewritePlatform,
   AiRewriteTone,
-  AspectRatio,
   AuthUser,
   CaptionAnimation,
-  CaptionBeat,
-  CaptionMode,
-  CaptionPosition,
-  CaptionSize,
   CaptionStyle,
   ClipCandidate,
-  ColorGrade,
   CropMode,
   CustomSkullAsset,
-  EndingEffect,
   ExportQuality,
   ExportRecord,
   FlashColor,
   HookAnalysis,
-  ImpactFlashMode,
   NeonOutlineConfig,
   NeonOutlineFontFamily,
   NeonOutlineFontWeight,
   OnScreenTextAiMode,
   OnScreenTextAnimation,
-  OnScreenTextItem,
-  OnScreenTextPosition,
-  OnScreenTextStyle,
   SavedClipPreset,
   SfxCue,
   SfxId,
   SfxIntensity,
   SkullConfig,
-  SkullFramingMode,
   SkullPosition,
   SkullVariant,
   SplitRegionConfig,
+  StudioLeftCategory,
+  StudioRightTab,
+  StudioSelectedElement,
   SubtitleLanguage,
   VideoMode,
   VideoProject,
   WatermarkConfig,
-  WatermarkPosition,
 } from '../types';
 import {
   DEFAULT_CINEMATIC_NEON_CONFIG,
   DEFAULT_NEON_OUTLINE_CONFIG,
   resolveNeonOutlineConfig,
-  splitBeatIntoTwoLines,
 } from '../lib/neonOutline';
 import {
-  downloadSrtFile,
-  formatDurationLabel,
-  formatTimecode,
-  getHookScoreTone,
-  getScoreLabel,
   mapRawCuesToClipTimeline,
   parseUploadedSubtitleFile,
   RawSubtitleCue,
   SubtitleUploadTimingMode,
 } from '../utils/format';
 import {
-  getClipQualityBadge,
-  getEffectiveHookScore,
-  getEffectiveHookWindow,
-  HOOK_PRIORITY_THRESHOLD,
-  isPriorityHook,
   rankClipsByHookPriority,
 } from '../lib/hookRanking';
 import { ClipPlayer } from './ClipPlayer';
 import { CaptionPositionControls } from './CaptionPositionControls';
-import { CinematicGlowControls } from './CinematicGlowControls';
-import { GamingHookBannerControls } from './GamingHookBannerControls';
-import { ScoreTitleCaptionGenerator } from './ScoreTitleCaptionGenerator';
+import { CompactNumberInput } from './CompactNumberInput';
 import { SubtitleTimeline } from './SubtitleTimeline';
-import { WordPhraseController } from './WordPhraseController';
-import {
-  DEFAULT_GAMING_HOOK_BANNER,
-  formatHookLinesFromText,
-  resolveGamingHookBannerConfig,
-} from '../lib/gamingHookBanner';
 import { AutoEditTimeline } from './AutoEditTimeline';
 import { AreaCropModal } from './AreaCropModal';
-import { CompactNumberInput } from './CompactNumberInput';
 import {
   createFreshCinematicGlowMixConfig,
   createFreshNewColorCombosConfig,
@@ -137,39 +75,24 @@ import {
   nextCinematicGlowColorSeed,
 } from '../lib/cinematicGlow';
 import {
-  COLOR_GRADE_PRESETS,
-  HIGH_QUALITY_CC_PATCH,
-} from '../lib/colorCorrection';
-import { apiUrl, mediaUrl } from '../lib/api';
-import {
   downloadExportFile,
   triggerAnchorDownload,
 } from '../lib/download';
-import {
-  buildPresetExportBundle,
-  describePresetSettings,
-  downloadPresetJsonFile,
-  extractPresetSettingsFromClip,
-  makePresetExportFilename,
-} from '../lib/presets';
 import { AI_EDIT_STYLES } from '../lib/autoEditTimeline';
-import { SFX_BY_ID, SFX_CATALOG } from '../data/sfxLibrary';
-import {
-  computeBackgroundMusicPlan,
-  formatMusicClock,
-} from '../lib/backgroundMusic';
+import { SFX_BY_ID } from '../data/sfxLibrary';
 import {
   getPresetDefaultYPct,
   getSkullEndingTiming,
   normalizeCustomSkullFile,
   resolveSkullConfig,
 } from '../lib/skullEnding';
-import { clampCaptionMaxWords, pickFullOnScreenText } from '../lib/captionPhrase';
-import {
-  CollapsibleToolGroup,
-  StudioToolSearchAndBrowser,
-} from './StudioToolSystem';
 import type { StudioToolItem } from '../lib/toolCatalog';
+import { StudioTopToolbar, type StudioLayoutMode } from './studio/StudioTopToolbar';
+import { StudioLeftSidebar } from './studio/StudioLeftSidebar';
+import {
+  StudioRightInspector,
+  type StudioTextSubTab,
+} from './studio/StudioRightInspector';
 
 interface StudioWorkspaceProps {
   project: VideoProject;
@@ -414,24 +337,47 @@ export function StudioWorkspace({
       : 'standard';
   const [sortBy, setSortBy] = useState<'hook' | 'score' | 'time'>('hook');
   const [searchQuery, setSearchQuery] = useState('');
-  const [inspectorTab, setInspectorTab] = useState<
-    'hook' | 'streamer' | 'sfx' | 'ai' | 'framing' | 'captions' | 'onscreen' | 'score'
-  >(
-    videoMode === 'streamer'
-      ? 'streamer'
-      : videoMode === 'gaming-hook'
-      ? 'hook'
-      : 'sfx'
+  const [layoutMode, setLayoutMode] = useState<StudioLayoutMode>('default');
+  const [leftCategory, setLeftCategory] = useState<StudioLeftCategory>('clips');
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightTab, setRightTab] = useState<StudioRightTab>(
+    videoMode === 'gaming-hook' ? 'text' : 'video'
   );
+  const [textSubTab, setTextSubTab] = useState<StudioTextSubTab>(
+    videoMode === 'gaming-hook' ? 'hook' : 'captions'
+  );
+  const [selectedElement, setSelectedElement] = useState<StudioSelectedElement>('none');
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [trackVisibility, setTrackVisibility] = useState<{
+    video: boolean;
+    overlay: boolean;
+    audio: boolean;
+    captions: boolean;
+  }>({
+    video: true,
+    overlay: true,
+    audio: true,
+    captions: true,
+  });
+  const [trackLocks, setTrackLocks] = useState<{
+    video: boolean;
+    overlay: boolean;
+    audio: boolean;
+    captions: boolean;
+  }>({
+    video: false,
+    overlay: false,
+    audio: false,
+    captions: false,
+  });
+
   useEffect(() => {
-    setInspectorTab(
-      videoMode === 'streamer'
-        ? 'streamer'
-        : videoMode === 'gaming-hook'
-        ? 'hook'
-        : 'sfx'
-    );
+    setRightTab(videoMode === 'gaming-hook' ? 'text' : 'video');
+    setTextSubTab(videoMode === 'gaming-hook' ? 'hook' : 'captions');
+    setSelectedElement('none');
   }, [project.id, videoMode]);
+
   const [cropModalTarget, setCropModalTarget] = useState<'top' | 'bottom' | null>(null);
   const [exportQuality, setExportQuality] = useState<ExportQuality>('720p');
   const [isExporting, setIsExporting] = useState(false);
@@ -450,13 +396,9 @@ export function StudioWorkspace({
   const [isRegeneratingAll, setIsRegeneratingAll] = useState(false);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const subtitleUploadInputRef = useRef<HTMLInputElement | null>(null);
-  const watermarkFileInputRef = useRef<HTMLInputElement | null>(null);
   const skullFileInputRef = useRef<HTMLInputElement | null>(null);
   const [skullUploadBusy, setSkullUploadBusy] = useState(false);
   const [skullUploadError, setSkullUploadError] = useState<string | null>(null);
-  const [watermarkDragOver, setWatermarkDragOver] = useState(false);
-  const [watermarkAppliedNote, setWatermarkAppliedNote] = useState(false);
-  const [watermarkError, setWatermarkError] = useState<string | null>(null);
   const lastCaptionStyleRef = useRef<Record<string, CaptionStyle>>({});
   const [lastExported, setLastExported] = useState<{
     record: ExportRecord;
@@ -481,15 +423,6 @@ export function StudioWorkspace({
   const [aiRewriteTone, setAiRewriteTone] = useState<AiRewriteTone>('viral');
   const [isAiRewriting, setIsAiRewriting] = useState(false);
   const [aiRewriteOptions, setAiRewriteOptions] = useState<AiRewriteOption[]>([]);
-  const [presetsOpen, setPresetsOpen] = useState(false);
-  const [aiRoutingExpanded, setAiRoutingExpanded] = useState(false);
-  const [presetNameInput, setPresetNameInput] = useState('');
-  const [isSavingPreset, setIsSavingPreset] = useState(false);
-  const [presetFeedback, setPresetFeedback] = useState<string | null>(null);
-  const [presetImportError, setPresetImportError] = useState<string | null>(null);
-  const [lastImportedPreset, setLastImportedPreset] = useState<SavedClipPreset | null>(null);
-  const [presetDragOver, setPresetDragOver] = useState(false);
-  const presetFileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedAutoEditStyle, setSelectedAutoEditStyle] = useState<AiEditStyle>(
     videoMode === 'streamer' ? 'streamer-reaction' : 'viral-podcast'
   );
@@ -498,7 +431,6 @@ export function StudioWorkspace({
   const [selectedDecisionId, setSelectedDecisionId] = useState<string | null>(null);
   const [highlightedToolAnchor, setHighlightedToolAnchor] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
-  const inspectorScrollRef = useRef<HTMLDivElement | null>(null);
   const [isDetectingProjectHooks, setIsDetectingProjectHooks] = useState<
     'clips' | 'discover' | null
   >(null);
@@ -506,12 +438,96 @@ export function StudioWorkspace({
   const [hookDetectorNote, setHookDetectorNote] = useState<string | null>(null);
   const [hookDetectorError, setHookDetectorError] = useState<string | null>(null);
 
+  const handleLayoutModeChange = (mode: StudioLayoutMode) => {
+    setLayoutMode(mode);
+    if (mode === 'default') {
+      setLeftCollapsed(false);
+    } else if (mode === 'wide-preview') {
+      setLeftCollapsed(true);
+    }
+  };
+
+  const handleSelectLeftCategory = (cat: StudioLeftCategory) => {
+    setLeftCategory(cat);
+    setLeftCollapsed(false);
+    if (layoutMode === 'wide-preview' || layoutMode === 'cinema') {
+      setLayoutMode('default');
+    }
+  };
+
+  const handleOpenRightTab = (
+    tab: StudioRightTab,
+    subTab?: StudioTextSubTab
+  ) => {
+    setRightTab(tab);
+    if (tab === 'text' && subTab) {
+      setTextSubTab(subTab);
+    }
+    if (layoutMode === 'cinema') {
+      setLayoutMode('default');
+    }
+  };
+
+  const handleSelectElement = (el: StudioSelectedElement) => {
+    setSelectedElement(el);
+    if (el === 'clip') {
+      setRightTab('video');
+    } else if (el === 'overlay') {
+      setRightTab('text');
+      setTextSubTab(activeClip?.gamingHookBanner?.enabled ? 'hook' : 'onscreen');
+    } else if (el === 'audio') {
+      setRightTab('audio');
+    } else if (el === 'caption') {
+      setRightTab('text');
+      setTextSubTab('captions');
+    }
+  };
+
+  const handleToggleTrackVisibility = (
+    track: 'video' | 'overlay' | 'audio' | 'captions'
+  ) => {
+    if (track === 'audio') {
+      setIsMuted((prev) => !prev);
+      return;
+    }
+    setTrackVisibility((prev) => ({
+      ...prev,
+      [track]: !prev[track],
+    }));
+  };
+
+  const handleToggleTrackLock = (
+    track: 'video' | 'overlay' | 'audio' | 'captions'
+  ) => {
+    setTrackLocks((prev) => ({
+      ...prev,
+      [track]: !prev[track],
+    }));
+  };
+
   const handleSelectCatalogTool = (tool: StudioToolItem) => {
     if (tool.specialAction === 'presets') {
-      setPresetsOpen(true);
+      setLeftCategory('brand');
+      setLeftCollapsed(false);
+      if (layoutMode !== 'default') setLayoutMode('default');
+    } else if (tool.leftCategory) {
+      setLeftCategory(tool.leftCategory);
+      setLeftCollapsed(false);
+      if (layoutMode === 'wide-preview' || layoutMode === 'cinema') {
+        setLayoutMode('default');
+      }
     }
-    if (tool.normalTab) {
-      setInspectorTab(tool.normalTab);
+    if (tool.rightTab) {
+      setRightTab(tool.rightTab);
+      if (tool.rightTab === 'text') {
+        if (tool.id === 'tool-normal-hook' || tool.normalTab === 'hook') {
+          setTextSubTab('hook');
+        } else if (tool.id === 'tool-normal-onscreen' || tool.normalTab === 'onscreen') {
+          setTextSubTab('onscreen');
+        } else {
+          setTextSubTab('captions');
+        }
+      }
     }
     setHighlightedToolAnchor(tool.anchorId);
     if (highlightTimerRef.current) {
@@ -547,11 +563,6 @@ export function StudioWorkspace({
     );
   }, [project.clips, sortBy, searchQuery]);
 
-  const priorityHookCount = useMemo(
-    () => project.clips.filter((c) => isPriorityHook(c)).length,
-    [project.clips]
-  );
-
   const activeClip =
     project.clips.find((c) => c.id === selectedClipId) || sortedClips[0] || project.clips[0] || null;
 
@@ -577,8 +588,16 @@ export function StudioWorkspace({
       cb: activeClip.ccBrightness,
       cc: activeClip.ccContrast,
       cs: activeClip.ccSaturation,
+      cct: activeClip.ccTemperature,
+      ccn: activeClip.ccTint,
       fy: activeClip.focusY,
       vz: activeClip.videoZoom,
+      vo: activeClip.videoOpacity,
+      vr: activeClip.videoRotation,
+      cv: activeClip.clipVolume,
+      afi: activeClip.audioFadeInSec,
+      afo: activeClip.audioFadeOutSec,
+      efps: activeClip.exportFps,
       bp: activeClip.beatPulse,
       is: activeClip.impactShake,
       if: activeClip.impactFlash,
@@ -1032,11 +1051,6 @@ export function StudioWorkspace({
     );
   }
 
-  const scoreTone = getScoreLabel(activeClip.viralityScore);
-  const activeHookScore = getEffectiveHookScore(activeClip);
-  const activeHookTone = getHookScoreTone(activeHookScore);
-  const activeHookWindow = getEffectiveHookWindow(activeClip);
-
   const handleRunProjectHookScan = async (scanMode: 'clips' | 'discover') => {
     if (!onDetectProjectHooks || isDetectingProjectHooks) return;
     setIsDetectingProjectHooks(scanMode);
@@ -1089,18 +1103,6 @@ export function StudioWorkspace({
     }
   };
 
-  const aspectChoices: Array<{ id: AspectRatio; label: string }> = [
-    { id: '9:16', label: '9:16' },
-    { id: '1:1', label: '1:1' },
-    { id: '16:9', label: '16:9' },
-  ];
-
-  const cropChoices: Array<{ id: CropMode; label: string }> = [
-    { id: 'fill', label: 'Smart Fill' },
-    { id: 'fit', label: 'Whole Video' },
-    { id: 'split', label: 'Reaction Split' },
-  ];
-
   const captionStyleChoices: Array<{ id: CaptionStyle; label: string }> = [
     { id: 'ae-crimson-halo', label: 'AE Crimson Halo' },
     { id: 'ae-white-halo', label: 'AE Soft White' },
@@ -1114,7 +1116,6 @@ export function StudioWorkspace({
     { id: 'none', label: 'Off' },
   ];
 
-  const otherLibraryProjects = allProjects.filter((p) => p.id !== project.id);
   const topCrop: SplitRegionConfig = activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 };
   const bottomCrop: SplitRegionConfig = activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 };
   const splitRatio = typeof activeClip.splitRatio === 'number' ? activeClip.splitRatio : 0.42;
@@ -1939,7 +1940,7 @@ export function StudioWorkspace({
         {/* Caption Position & X/Y Sliders */}
         <CaptionPositionControls
           clip={activeClip}
-          onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+          onUpdateClip={(patch: Partial<ClipCandidate>) => onUpdateClip(activeClip.id, patch)}
           compact
         />
 

@@ -1,3 +1,5 @@
+import type { StudioLeftCategory, StudioRightTab } from '../types';
+
 export type ToolCategoryId =
   | 'ai-tools'
   | 'video-editing'
@@ -45,6 +47,8 @@ export interface StudioToolItem {
   description: string;
   keywords: string[];
   normalTab?: NormalInspectorTabId;
+  leftCategory?: StudioLeftCategory;
+  rightTab?: StudioRightTab;
   podcastTab?: PodcastInspectorTabId;
   anchorId: string;
   frequent?: boolean;
@@ -132,6 +136,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Toggle subtitles, hook text, and SFX together or regenerate all AI layers in one click.',
     keywords: ['ai', 'auto kit', 'regenerate', 'master', 'subtitles', 'hook', 'sfx'],
     normalTab: 'ai',
+    leftCategory: 'ai-tools',
+    rightTab: 'ai',
     anchorId: 'tool-ai-auto-kit',
     frequent: true,
   },
@@ -143,6 +149,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Analyze scenes, faces, and audio peaks to auto-place zooms, punch-ins, and flashes.',
     keywords: ['auto edit', 'scenes', 'punch in', 'zoom', 'streamer', 'phonk', 'viral podcast'],
     normalTab: 'ai',
+    leftCategory: 'transitions',
+    rightTab: 'ai',
     anchorId: 'tool-ai-auto-edit',
     frequent: true,
   },
@@ -154,6 +162,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Analyze opening 1-2s audio, frames & transcript, score hooks 0-100, and prioritize >80 clips.',
     keywords: ['hook', '2s', 'two second', 'opening', 'priority', '80', 'shock', 'curiosity', 'score'],
     normalTab: 'score',
+    leftCategory: 'clips',
+    rightTab: 'ai',
     anchorId: 'tool-ai-hook-detector',
     frequent: true,
   },
@@ -165,6 +175,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Inspect hook/flow/value scores, send hooks to Hook Bar, and AI-rewrite titles.',
     keywords: ['score', 'virality', 'hook', 'rewrite', 'title', 'caption', 'why it works'],
     normalTab: 'score',
+    leftCategory: 'ai-tools',
+    rightTab: 'ai',
     anchorId: 'tool-ai-score',
   },
   {
@@ -175,6 +187,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Switch between Normal, Pro, Smart Hybrid, and Offline modes or pick a specific AI model.',
     keywords: ['model', 'gemini', 'groq', 'openai', 'pro', 'hybrid', 'offline', 'quota', 'limits'],
     normalTab: 'ai',
+    leftCategory: 'ai-tools',
+    rightTab: 'ai',
     podcastTab: 'branding',
     anchorId: 'tool-ai-usage',
     specialAction: 'ai-usage',
@@ -212,6 +226,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Set 9:16, 1:1, or 16:9 canvas, choose Fit/Fill/Split reframing, and adjust zoom & pan.',
     keywords: ['aspect', '9:16', '1:1', '16:9', 'reframe', 'fit', 'fill', 'zoom', 'pan', 'crop'],
     normalTab: 'framing',
+    leftCategory: 'media',
+    rightTab: 'video',
     anchorId: 'tool-normal-framing',
     frequent: true,
   },
@@ -223,6 +239,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Apply 4K Ultra, Studio HD, Speed HDR, Crisp, Cinema, or fine Brightness/Contrast/Saturation/Sharpness.',
     keywords: ['color', 'grade', 'lut', 'brightness', 'contrast', 'saturation', 'sharpness', 'hdr'],
     normalTab: 'framing',
+    leftCategory: 'filters',
+    rightTab: 'adjust',
     anchorId: 'tool-normal-color',
     frequent: true,
   },
@@ -268,6 +286,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Place timed SFX hits on words or timestamps and trigger flash reactions.',
     keywords: ['sfx', 'sound effect', 'ding', 'boom', 'meme', 'flash', 'audio'],
     normalTab: 'sfx',
+    leftCategory: 'audio',
+    rightTab: 'audio',
     anchorId: 'tool-normal-sfx',
     frequent: true,
   },
@@ -279,6 +299,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Mute or level original audio and mix looping background music tracks with custom time bounds.',
     keywords: ['music', 'bgm', 'background', 'volume', 'mute', 'audio', 'level'],
     normalTab: 'sfx',
+    leftCategory: 'audio',
+    rightTab: 'audio',
     anchorId: 'tool-normal-bgm',
   },
   {
@@ -322,6 +344,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Pick caption animations, Cinematic Glow AE presets, font family, size, colors, and Y position.',
     keywords: ['captions', 'subtitles', 'kinetic', 'glow', 'color', 'font', 'size', 'position'],
     normalTab: 'captions',
+    leftCategory: 'text',
+    rightTab: 'text',
     anchorId: 'tool-normal-captions',
     frequent: true,
   },
@@ -333,6 +357,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Edit word timing directly, import .srt/.vtt/.ass files, or download SRT.',
     keywords: ['srt', 'vtt', 'ass', 'upload', 'timeline', 'sync', 'words', 'phrase'],
     normalTab: 'captions',
+    leftCategory: 'text',
+    rightTab: 'text',
     anchorId: 'tool-normal-captions-sync',
   },
   {
@@ -356,6 +382,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Configure top/bottom facecam & gameplay regions, two-stage split transitions, and dual sources.',
     keywords: ['streamer', 'facecam', 'split', 'crop', 'gameplay', 'webcam', 'two stage'],
     normalTab: 'streamer',
+    leftCategory: 'media',
+    rightTab: 'video',
     anchorId: 'tool-normal-streamer',
     frequent: true,
   },
@@ -391,6 +419,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Pair a secondary uploaded project or area crop into the split-screen layout.',
     keywords: ['secondary', 'media', 'split', 'b-roll', 'clip', 'source'],
     normalTab: 'streamer',
+    leftCategory: 'stock',
+    rightTab: 'video',
     anchorId: 'tool-normal-streamer',
   },
   {
@@ -414,6 +444,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Top white or dark hook bar with custom multi-line text, icon, and pop-in motion.',
     keywords: ['hook bar', 'banner', 'gaming hook', 'top bar', 'animation'],
     normalTab: 'hook',
+    leftCategory: 'text',
+    rightTab: 'text',
     anchorId: 'tool-normal-hook',
     frequent: true,
   },
@@ -425,6 +457,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Enable audio-reactive beat zooms, impact shakes/flashes, smoke backdrop, and ending freeze stamps.',
     keywords: ['beat', 'pulse', 'shake', 'flash', 'smoke', 'ending', 'skull', 'phonk', 'freeze'],
     normalTab: 'framing',
+    leftCategory: 'elements',
+    rightTab: 'animation',
     anchorId: 'tool-normal-fx',
   },
   {
@@ -447,6 +481,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Save, export, or upload portable .klipcut-preset.json setups to apply across clips and devices.',
     keywords: ['preset', 'template', 'json', 'save', 'upload', 'export', 'apply all'],
     normalTab: 'framing',
+    leftCategory: 'brand',
+    rightTab: 'video',
     anchorId: 'tool-normal-presets',
     specialAction: 'presets',
     frequent: true,
@@ -459,6 +495,8 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Add timed on-screen callout text with custom box styling, typography, and X/Y placement.',
     keywords: ['on-screen', 'text', 'overlay', 'callout', 'sticker', 'title'],
     normalTab: 'onscreen',
+    leftCategory: 'text',
+    rightTab: 'text',
     anchorId: 'tool-normal-onscreen',
   },
   {
@@ -481,6 +519,7 @@ export const STUDIO_TOOL_CATALOG: StudioToolItem[] = [
     description: 'Choose 720p/1080p quality, burn framing and captions into MP4 with FFmpeg, or export SRT.',
     keywords: ['export', 'render', 'mp4', '720p', '1080p', 'download', 'srt', 'ffmpeg'],
     normalTab: 'framing',
+    rightTab: 'export',
     anchorId: 'tool-normal-export',
     specialAction: 'export-dock',
     frequent: true,

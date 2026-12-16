@@ -5255,6 +5255,8 @@ export function buildViralFxFilters(opts: {
   ccBrightness?: number;
   ccContrast?: number;
   ccSaturation?: number;
+  ccTemperature?: number;
+  ccTint?: number;
   beatPulse: boolean;
   impactShake: boolean;
   impactFlash?: boolean;
@@ -5282,6 +5284,8 @@ export function buildViralFxFilters(opts: {
     ccBrightness = 0,
     ccContrast = 0,
     ccSaturation = 0,
+    ccTemperature = 0,
+    ccTint = 0,
     beatPulse,
     impactShake,
     impactFlash = false,
@@ -5557,6 +5561,8 @@ export function buildViralFxFilters(opts: {
     ccBrightness,
     ccContrast,
     ccSaturation,
+    ccTemperature,
+    ccTint,
   });
 
   if (ccMath.hasRgbStage || hasEndingFx) {
@@ -12972,6 +12978,12 @@ Rules:
       ccBrightness = 0,
       ccContrast = 0,
       ccSaturation = 0,
+      ccTemperature = 0,
+      ccTint = 0,
+      clipVolume = 1,
+      audioFadeInSec = 0,
+      audioFadeOutSec = 0,
+      exportFps,
       beatPulse = false,
       impactShake = false,
       impactFlash = false,
@@ -13039,6 +13051,12 @@ Rules:
       ccBrightness?: number;
       ccContrast?: number;
       ccSaturation?: number;
+      ccTemperature?: number;
+      ccTint?: number;
+      clipVolume?: number;
+      audioFadeInSec?: number;
+      audioFadeOutSec?: number;
+      exportFps?: number;
       beatPulse?: boolean;
       impactShake?: boolean;
       impactFlash?: boolean;
@@ -13399,7 +13417,11 @@ Rules:
             })
           : [];
 
-      const targetExportFps = Math.round(clamp(project.fps || 30, 24, 60));
+      const safeExportFps =
+        typeof exportFps === "number" && Number.isFinite(exportFps) && exportFps >= 20
+          ? Math.round(clamp(exportFps, 24, 60))
+          : Math.round(clamp(project.fps || 30, 24, 60));
+      const targetExportFps = safeExportFps;
       const resolvedSkullExport = resolveSkullConfig(
         skullConfig,
         cropMode,
@@ -13572,6 +13594,8 @@ Rules:
         ccBrightness,
         ccContrast,
         ccSaturation,
+        ccTemperature,
+        ccTint,
         beatPulse: Boolean(beatPulse),
         impactShake: Boolean(impactShake),
         impactFlash: Boolean(impactFlash),
@@ -14131,6 +14155,17 @@ Rules:
         }
       }
 
+      const safeClipVol = clamp(typeof clipVolume === "number" ? clipVolume : 1, 0, 1.5);
+      const safeFadeIn = clamp(typeof audioFadeInSec === "number" ? audioFadeInSec : 0, 0, 3);
+      const safeFadeOut = clamp(typeof audioFadeOutSec === "number" ? audioFadeOutSec : 0, 0, 3);
+      const clipVolSuffix = Math.abs(safeClipVol - 1) > 0.01 ? `,volume=${safeClipVol.toFixed(2)}` : "";
+      const clipFadeInSuffix = safeFadeIn > 0.04 ? `,afade=t=in:st=0:d=${safeFadeIn.toFixed(2)}` : "";
+      const clipFadeOutSuffix =
+        safeFadeOut > 0.04 && clipDur > safeFadeOut + 0.1
+          ? `,afade=t=out:st=${(clipDur - safeFadeOut).toFixed(2)}:d=${safeFadeOut.toFixed(2)}`
+          : "";
+      const baseAudioFilterSuffix = `${clipVolSuffix}${clipFadeInSuffix}${clipFadeOutSuffix}`;
+
       const profanityRanges =
         censorProfanity && project.hasAudio && Array.isArray(captions)
           ? findProfanityAudioRanges(captions, safeStart, safeEnd)
@@ -14158,7 +14193,7 @@ Rules:
             ? `,volume=0:enable='${censorEnableExpr}'`
             : "";
           filterParts.push(
-            `[0:a]${atrim0},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${duckProfanitySuffix}[basea]`
+            `[0:a]${atrim0},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${baseAudioFilterSuffix}${duckProfanitySuffix}[basea]`
           );
         } else {
           filterParts.push(
@@ -14260,14 +14295,14 @@ Rules:
       } else if (useSimpleVf) {
         args.push("-vf", simpleVfStr);
         if (project.hasAudio) {
-          args.push("-af", atrim0);
+          args.push("-af", `${atrim0}${baseAudioFilterSuffix}`);
         }
         args.push("-t", clipDur.toFixed(3));
       } else {
         if (project.hasAudio) {
           args.push(
             "-filter_complex",
-            `${videoFilterGraph};[0:a]${atrim0}[aout]`,
+            `${videoFilterGraph};[0:a]${atrim0}${baseAudioFilterSuffix}[aout]`,
             "-map",
             "[vout]",
             "-map",

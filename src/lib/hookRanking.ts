@@ -215,3 +215,32 @@ export function getClipQualityBadge(
   return 'Good';
 }
 
+export function getHookScoreTone(hookScore: number): {
+  isPriority: boolean;
+  label: string;
+  textClass: string;
+  barClass: string;
+} {
+  if (hookScore > HOOK_PRIORITY_THRESHOLD) {
+    return {
+      isPriority: true,
+      label: 'Priority Hook',
+      textClass: 'text-emerald-300',
+      barClass: 'bg-emerald-400',
+    };
+  }
+  if (hookScore >= 65) {
+    return {
+      isPriority: false,
+      label: 'Strong Hook',
+      textClass: 'text-violet-300',
+      barClass: 'bg-violet-500',
+    };
+  }
+  return {
+    isPriority: false,
+    label: 'Standard Hook',
+    textClass: 'text-amber-300',
+    barClass: 'bg-amber-400',
+  };
+}

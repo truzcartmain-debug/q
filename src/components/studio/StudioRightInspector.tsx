@@ -1,0 +1,3778 @@
+import React, { useRef, useState } from 'react';
+import {
+  ArrowUpDown,
+  Crop,
+  Download,
+  FileText,
+  Film,
+  Gamepad2,
+  Gauge,
+  Mic,
+  Music,
+  Palette,
+  Play,
+  Plus,
+  RotateCw,
+  Scissors,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Subtitles,
+  Trash2,
+  Tv,
+  Type,
+  Upload,
+  Volume2,
+  VolumeX,
+  Wand2,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  AiEditStyle,
+  AiExecutionMode,
+  AiRewriteOption,
+  AiRewritePlatform,
+  AiRewriteTone,
+  AspectRatio,
+  CaptionAnimation,
+  CaptionBeat,
+  CaptionSize,
+  CaptionStyle,
+  ClipCandidate,
+  CropMode,
+  EndingEffect,
+  ExportQuality,
+  ExportRecord,
+  FlashColor,
+  GamingHookBannerAnimation,
+  ImpactFlashMode,
+  OnScreenTextAiMode,
+  OnScreenTextAnimation,
+  OnScreenTextItem,
+  OnScreenTextPosition,
+  OnScreenTextStyle,
+  SfxId,
+  SfxIntensity,
+  SkullFramingMode,
+  SplitRegionConfig,
+  StudioRightTab,
+  StudioSelectedElement,
+  SubtitleLanguage,
+  VideoMode,
+  VideoProject,
+} from '../../types';
+import {
+  COLOR_GRADE_PRESETS,
+  HIGH_QUALITY_CC_PATCH,
+} from '../../lib/colorCorrection';
+import {
+  DEFAULT_GAMING_HOOK_BANNER,
+  formatHookLinesFromText,
+  resolveGamingHookBannerConfig,
+} from '../../lib/gamingHookBanner';
+import { AI_EDIT_STYLES } from '../../lib/autoEditTimeline';
+import { computeBackgroundMusicPlan, formatMusicClock } from '../../lib/backgroundMusic';
+import { splitBeatIntoTwoLines } from '../../lib/neonOutline';
+import { clampCaptionMaxWords, pickFullOnScreenText } from '../../lib/captionPhrase';
+import { getSkullEndingTiming, resolveSkullConfig } from '../../lib/skullEnding';
+import {
+  getEffectiveHookScore,
+  getEffectiveHookWindow,
+  getHookScoreTone,
+  HOOK_PRIORITY_THRESHOLD,
+} from '../../lib/hookRanking';
+import { SFX_BY_ID, SFX_CATALOG } from '../../data/sfxLibrary';
+import {
+  downloadSrtFile,
+  formatDurationLabel,
+  formatTimecode,
+  getScoreLabel,
+  RawSubtitleCue,
+  SubtitleUploadTimingMode,
+} from '../../utils/format';
+import { CaptionPositionControls } from '../CaptionPositionControls';
+import { CinematicGlowControls } from '../CinematicGlowControls';
+import { CompactNumberInput } from '../CompactNumberInput';
+import { GamingHookBannerControls } from '../GamingHookBannerControls';
+import { ScoreTitleCaptionGenerator } from '../ScoreTitleCaptionGenerator';
+import { CollapsibleToolGroup } from '../StudioToolSystem';
+import { WordPhraseController } from '../WordPhraseController';
+
+export type StudioTextSubTab = 'captions' | 'onscreen' | 'hook';
+
+const RIGHT_TABS: Array<{
+  id: StudioRightTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
+  tooltip: string;
+}> = [
+  { id: 'video', label: 'Video', icon: Film, tooltip: 'Transform, position, scale, split facecam, speed & opacity' },
+  { id: 'audio', label: 'Audio', icon: Volume2, tooltip: 'Volume, fades, censor, BGM music & voiceover SFX' },
+  { id: 'text', label: 'Text', icon: Type, tooltip: 'Subtitles, on-screen overlays & gaming hook banner' },
+  { id: 'adjust', label: 'Adjust', icon: Palette, tooltip: 'Color grades, brightness, contrast, temperature, tint & sharpening' },
+  { id: 'ai', label: 'AI Tools', icon: Sparkles, tooltip: 'Auto Edit, 2s Hook Detector, Virality Score & AI rewriters' },
+  { id: 'animation', label: 'Anim', icon: Wand2, tooltip: 'Subtitle animations, cinematic glow, motion beat FX & ending stamps' },
+  { id: 'export', label: 'Export', icon: Download, tooltip: 'Format, resolution, frame rate & MP4 / SRT rendering' },
+];
+
+export interface StudioRightInspectorProps {
+  activeTab: StudioRightTab;
+  onTabChange: (tab: StudioRightTab) => void;
+  textSubTab: StudioTextSubTab;
+  onTextSubTabChange: (sub: StudioTextSubTab) => void;
+  selectedElement: StudioSelectedElement;
+  onClearSelectedElement: () => void;
+  project: VideoProject;
+  allProjects: VideoProject[];
+  activeClip: ClipCandidate;
+  videoMode: VideoMode;
+  onSwitchVideoMode?: (mode: VideoMode) => void;
+  onUpdateClip: (clipId: string, patch: Partial<ClipCandidate>) => void;
+  currentTime: number;
+  onSeekTo: (time: number) => void;
+  playbackRate: number;
+  onPlaybackRateChange: (rate: number) => void;
+  isMuted: boolean;
+  onToggleMute: () => void;
+  setCropModalTarget: (target: 'top' | 'bottom' | null) => void;
+  topCrop: SplitRegionConfig;
+  bottomCrop: SplitRegionConfig;
+  splitRatio: number;
+  handleTurnOffSplitScreen: () => void;
+  buildDisableSplitDecisions: (clip: ClipCandidate) => ClipCandidate['aiEditDecisions'];
+  // Audio / SFX
+  previewSfx: (sfxId: SfxId) => void;
+  addSfxAtPlayhead: (sfxId: SfxId, explicitFlash?: FlashColor) => void;
+  updateSfxCue: (cueId: string, patch: Partial<import('../../types').SfxCue>) => void;
+  removeSfxCue: (cueId: string) => void;
+  sfxIntensity: SfxIntensity;
+  onSfxIntensityChange: (intensity: SfxIntensity) => void;
+  sfxSearch: string;
+  onSfxSearchChange: (q: string) => void;
+  isGeneratingSfx: boolean;
+  onAutoSfxWithFeedback: () => Promise<void>;
+  // Captions / Subtitles
+  activeSubtitleLang: SubtitleLanguage;
+  onSubtitleLangChange: (lang: SubtitleLanguage) => void;
+  isSyncingCaptions: boolean;
+  onSyncCaptions: (clip: ClipCandidate, language?: SubtitleLanguage) => Promise<void>;
+  isAutoSubtitlingAll: boolean;
+  onAutoSubtitleAll?: (language?: SubtitleLanguage, forceAll?: boolean) => Promise<void>;
+  onAutoSubtitleAllClips: (forceAll?: boolean) => Promise<void>;
+  toggleCaptionsEnabled: () => void;
+  resolveVisibleCaptionStyle: (clip: ClipCandidate) => CaptionStyle;
+  captionStyleChoices: Array<{ id: CaptionStyle; label: string }>;
+  captionAnimationChoices: Array<{ id: CaptionAnimation; label: string }>;
+  selectCaptionAnimation: (animId: CaptionAnimation) => void;
+  isCinematicGlowMixActive: boolean;
+  isNewColorCombosActive: boolean;
+  selectCinematicGlowMixAll: () => void;
+  selectNewColorCombosMix: () => void;
+  shuffleCinematicGlowColors: () => void;
+  renderNeonOutlineControls: () => React.ReactNode;
+  renderSkullPackControls: (compact?: boolean) => React.ReactNode;
+  subtitleUploadTiming: SubtitleUploadTimingMode;
+  onSubtitleUploadTimingChange: (mode: SubtitleUploadTimingMode) => void;
+  subtitleUploadStatus: string | null;
+  subtitleUploadError: string | null;
+  uploadedSrtCache: Record<string, { rawCues: RawSubtitleCue[]; fileName: string; mode: SubtitleUploadTimingMode }>;
+  onReapplyUploadedSubtitles: (
+    targetClip: ClipCandidate,
+    rawCues: RawSubtitleCue[],
+    fileName: string,
+    mode: SubtitleUploadTimingMode
+  ) => void;
+  onTriggerSubtitleUpload: () => void;
+  // On-Screen text
+  onScreenAiMode: OnScreenTextAiMode;
+  onOnScreenAiModeChange: (mode: OnScreenTextAiMode) => void;
+  onScreenPrompt: string;
+  onOnScreenPromptChange: (val: string) => void;
+  isGeneratingOnScreen: boolean;
+  onGenerateOnScreen: () => Promise<void>;
+  onScreenAnimationChoices: Array<{ id: OnScreenTextAnimation; label: string }>;
+  // AI Tools & Hook Detector & Rewrite
+  aiMode: AiExecutionMode;
+  onAiModeChange?: (mode: AiExecutionMode) => void;
+  isRegeneratingAll: boolean;
+  onRegenerateAllAiWithFeedback: () => Promise<void>;
+  toggleAllAiLayers: () => void;
+  selectedAutoEditStyle: AiEditStyle;
+  onSelectAutoEditStyle: (style: AiEditStyle) => void;
+  isRunningAutoEdit: boolean;
+  onAutoEditClip?: (
+    clip: ClipCandidate,
+    style: AiEditStyle
+  ) => Promise<{ summary: string; decisionsCount: number } | null>;
+  onRunAutoEdit: (styleOverride?: AiEditStyle) => Promise<void>;
+  autoEditStatusNote: string | null;
+  isAiTrimming: boolean;
+  onAiSmartTrim: () => Promise<void>;
+  aiTrimNote: string | null;
+  isAiEditing: boolean;
+  onAiEditAction: (mode: 'polish' | 'custom', customText?: string) => Promise<void>;
+  aiEditPrompt: string;
+  onAiEditPromptChange: (val: string) => void;
+  aiEditNote: string | null;
+  applyViralReactionPreset: () => void;
+  aiRewriteTone: AiRewriteTone;
+  onAiRewriteToneChange: (t: AiRewriteTone) => void;
+  isAiRewriting: boolean;
+  onAiRewrite: () => Promise<void>;
+  aiRewriteOptions: AiRewriteOption[];
+  onAiRewriteClip: (
+    clip: ClipCandidate,
+    tone: AiRewriteTone,
+    options?: {
+      platform?: AiRewritePlatform;
+      includeHashtags?: boolean;
+      customFocus?: string;
+    }
+  ) => Promise<AiRewriteOption[]>;
+  onDetectClipHook?: (clip: ClipCandidate) => Promise<import('../../types').HookAnalysis | null>;
+  onDetectProjectHooks?: (scanMode: 'clips' | 'discover') => Promise<unknown>;
+  isDetectingClipHook: boolean;
+  isDetectingProjectHooks: 'clips' | 'discover' | null;
+  onRunSingleClipHookScan: () => Promise<void>;
+  onRunProjectHookScan: (scanMode: 'clips' | 'discover') => Promise<void>;
+  hookDetectorError: string | null;
+  hookDetectorNote: string | null;
+  // Export
+  exportQuality: ExportQuality;
+  onExportQualityChange: (q: ExportQuality) => void;
+  isExporting: boolean;
+  exportStage: string | null;
+  exportError: string | null;
+  onExport: () => Promise<void>;
+  latestExportForActive: { record: ExportRecord; isOutdated: boolean } | null;
+  exportDownloadBlobUrl: { exportId: string; url: string } | null;
+  isDownloadingExport: boolean;
+  downloadProgressPct: number | null;
+  onDownloadRecord: (record: ExportRecord) => Promise<void>;
+  highlightedToolAnchor: string | null;
+}
+
+export function StudioRightInspector({
+  activeTab,
+  onTabChange,
+  textSubTab,
+  onTextSubTabChange,
+  selectedElement,
+  onClearSelectedElement,
+  project,
+  allProjects,
+  activeClip,
+  videoMode,
+  onSwitchVideoMode,
+  onUpdateClip,
+  currentTime,
+  onSeekTo,
+  playbackRate,
+  onPlaybackRateChange,
+  isMuted,
+  onToggleMute,
+  setCropModalTarget,
+  topCrop,
+  bottomCrop,
+  splitRatio,
+  handleTurnOffSplitScreen,
+  buildDisableSplitDecisions,
+  previewSfx,
+  addSfxAtPlayhead,
+  updateSfxCue,
+  removeSfxCue,
+  sfxIntensity,
+  onSfxIntensityChange,
+  sfxSearch,
+  onSfxSearchChange,
+  isGeneratingSfx,
+  onAutoSfxWithFeedback,
+  activeSubtitleLang,
+  onSubtitleLangChange,
+  isSyncingCaptions,
+  onSyncCaptions,
+  isAutoSubtitlingAll,
+  onAutoSubtitleAll,
+  onAutoSubtitleAllClips,
+  toggleCaptionsEnabled,
+  resolveVisibleCaptionStyle,
+  captionStyleChoices,
+  captionAnimationChoices,
+  selectCaptionAnimation,
+  isCinematicGlowMixActive,
+  isNewColorCombosActive,
+  selectCinematicGlowMixAll,
+  selectNewColorCombosMix,
+  shuffleCinematicGlowColors,
+  renderNeonOutlineControls,
+  renderSkullPackControls,
+  subtitleUploadTiming,
+  onSubtitleUploadTimingChange,
+  subtitleUploadStatus,
+  subtitleUploadError,
+  uploadedSrtCache,
+  onReapplyUploadedSubtitles,
+  onTriggerSubtitleUpload,
+  onScreenAiMode,
+  onOnScreenAiModeChange,
+  onScreenPrompt,
+  onOnScreenPromptChange,
+  isGeneratingOnScreen,
+  onGenerateOnScreen,
+  onScreenAnimationChoices,
+  aiMode,
+  onAiModeChange,
+  isRegeneratingAll,
+  onRegenerateAllAiWithFeedback,
+  toggleAllAiLayers,
+  selectedAutoEditStyle,
+  onSelectAutoEditStyle,
+  isRunningAutoEdit,
+  onAutoEditClip,
+  onRunAutoEdit,
+  autoEditStatusNote,
+  isAiTrimming,
+  onAiSmartTrim,
+  aiTrimNote,
+  isAiEditing,
+  onAiEditAction,
+  aiEditPrompt,
+  onAiEditPromptChange,
+  aiEditNote,
+  applyViralReactionPreset,
+  aiRewriteTone,
+  onAiRewriteToneChange,
+  isAiRewriting,
+  onAiRewrite,
+  aiRewriteOptions,
+  onAiRewriteClip,
+  onDetectClipHook,
+  onDetectProjectHooks,
+  isDetectingClipHook,
+  isDetectingProjectHooks,
+  onRunSingleClipHookScan,
+  onRunProjectHookScan,
+  hookDetectorError,
+  hookDetectorNote,
+  exportQuality,
+  onExportQualityChange,
+  isExporting,
+  exportStage,
+  exportError,
+  onExport,
+  latestExportForActive,
+  exportDownloadBlobUrl,
+  isDownloadingExport,
+  downloadProgressPct,
+  onDownloadRecord,
+  highlightedToolAnchor,
+}: StudioRightInspectorProps) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [exportFormat, setExportFormat] = useState<'mp4' | 'srt'>('mp4');
+
+  const aspectChoices: Array<{ id: AspectRatio; label: string }> = [
+    { id: '9:16', label: '9:16' },
+    { id: '1:1', label: '1:1' },
+    { id: '16:9', label: '16:9' },
+  ];
+
+  const cropChoices: Array<{ id: CropMode; label: string }> = [
+    { id: 'fill', label: 'Smart Fill' },
+    { id: 'fit', label: 'Whole Video' },
+    { id: 'split', label: 'Reaction Split' },
+  ];
+
+  const otherLibraryProjects = allProjects.filter((p) => p.id !== project.id);
+  const scoreTone = getScoreLabel(activeClip.viralityScore);
+  const activeHookScore = getEffectiveHookScore(activeClip);
+  const activeHookTone = getHookScoreTone(activeHookScore);
+  const activeHookWindow = getEffectiveHookWindow(activeClip);
+  const resolvedSkullCfg = resolveSkullConfig(
+    activeClip.skullConfig,
+    activeClip.cropMode,
+    activeClip.splitRatio
+  );
+
+  const selectedContextLabel =
+    selectedElement === 'clip'
+      ? 'Video Clip Properties'
+      : selectedElement === 'overlay'
+      ? 'Overlay Block Properties'
+      : selectedElement === 'audio'
+      ? 'Audio & SFX Track Properties'
+      : selectedElement === 'caption'
+      ? 'Caption Track Properties'
+      : 'Clip & Project Inspector';
+
+  const clipDur = Math.max(0.5, activeClip.endTime - activeClip.startTime);
+
+  const renderVideoTab = () => {
+    const vidZoom = Number(activeClip.videoZoom ?? 1);
+    const focusY = Number(activeClip.focusY ?? 0.5);
+    const vidRotation = Number(activeClip.videoRotation ?? 0);
+    const vidOpacity = typeof activeClip.videoOpacity === 'number' ? activeClip.videoOpacity : 1;
+    const isTransformModified =
+      Math.abs(vidZoom - 1) > 0.01 ||
+      Math.abs(activeClip.focusX - 0.5) > 0.01 ||
+      Math.abs(focusY - 0.5) > 0.01 ||
+      Math.abs(vidRotation) > 0.1 ||
+      Math.abs(vidOpacity - 1) > 0.01;
+
+    return (
+      <div className="space-y-3 animate-ui-enter">
+        {/* Studio Editing Mode Switcher */}
+        <div className="rounded-xl border border-[#262344] bg-[#141226] p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-200">Workflow Preset</span>
+            <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+              {activeClip.aspectRatio} · {formatDurationLabel(clipDur)}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0B0A17] border border-[#242042]">
+            <button
+              type="button"
+              onClick={() => onSwitchVideoMode?.('standard')}
+              className={`py-1.5 px-1 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+                videoMode === 'standard'
+                  ? 'bg-violet-600 text-white'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Voiceover</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchVideoMode?.('streamer')}
+              className={`py-1.5 px-1 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+                videoMode === 'streamer'
+                  ? 'bg-violet-600 text-white'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              <Tv className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Streamer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchVideoMode?.('gaming-hook')}
+              className={`py-1.5 px-1 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+                videoMode === 'gaming-hook'
+                  ? 'bg-violet-600 text-white'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              <Gamepad2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Hook Mode</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Transform & Crop */}
+        <CollapsibleToolGroup
+          title="Transform & Crop"
+          summary={`${activeClip.aspectRatio} · ${activeClip.cropMode}`}
+          icon={Crop}
+          defaultOpen={true}
+          forceOpen={highlightedToolAnchor === 'tool-normal-framing'}
+          toolAnchorId="tool-normal-framing"
+          isHighlighted={highlightedToolAnchor === 'tool-normal-framing'}
+          headerRight={
+            isTransformModified ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateClip(activeClip.id, {
+                    videoZoom: 1,
+                    focusX: 0.5,
+                    focusY: 0.5,
+                    videoRotation: 0,
+                    videoOpacity: 1,
+                  })
+                }
+                className="text-[10px] font-semibold text-violet-300 hover:text-white underline cursor-pointer"
+              >
+                Reset
+              </button>
+            ) : undefined
+          }
+        >
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-medium text-slate-300">Aspect Ratio</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {aspectChoices.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateClip(activeClip.id, { aspectRatio: opt.id })}
+                  className={`py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer border ${
+                    activeClip.aspectRatio === opt.id
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+            <label className="block text-[11px] font-medium text-slate-300">Reframe Mode</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {cropChoices.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    if (opt.id === 'split') {
+                      onUpdateClip(activeClip.id, {
+                        cropMode: 'split',
+                        splitSource: activeClip.splitSource || 'self',
+                        splitRatio: activeClip.splitRatio ?? 0.42,
+                        splitDivider: activeClip.splitDivider ?? true,
+                        splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
+                        splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 },
+                      });
+                    } else if (opt.id === 'fit') {
+                      const curZ = Number(activeClip.videoZoom ?? 1);
+                      onUpdateClip(
+                        activeClip.id,
+                        curZ > 1.02
+                          ? { cropMode: 'fit', videoZoom: 1, focusX: 0.5, focusY: 0.5 }
+                          : { cropMode: 'fit' }
+                      );
+                    } else {
+                      onUpdateClip(activeClip.id, { cropMode: opt.id });
+                    }
+                  }}
+                  className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
+                    activeClip.cropMode === opt.id
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeClip.cropMode !== 'split' && (
+            <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#262344]">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateClip(activeClip.id, {
+                    cropMode: 'fit',
+                    videoZoom: 1,
+                    focusX: 0.5,
+                    focusY: 0.5,
+                  })
+                }
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                  activeClip.cropMode === 'fit' && Math.abs(vidZoom - 1) <= 0.02
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                    : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                }`}
+              >
+                Blur Backdrop
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateClip(activeClip.id, {
+                    cropMode: 'fill',
+                    videoZoom: 0.8,
+                    focusX: 0.5,
+                    focusY: 0.5,
+                  })
+                }
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                  activeClip.cropMode === 'fill' && vidZoom <= 0.82
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                    : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                }`}
+              >
+                Black Frame (0.8x)
+              </button>
+            </div>
+          )}
+        </CollapsibleToolGroup>
+
+        {/* Position, Scale & Rotation */}
+        <CollapsibleToolGroup
+          title="Position, Scale & Rotation"
+          summary={`${Math.round(vidZoom * 100)}% · ${Math.round(vidRotation)}°`}
+          icon={RotateCw}
+          defaultOpen={true}
+        >
+          {activeClip.cropMode !== 'split' && (
+            <>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-300">Scale (Zoom)</span>
+                  <CompactNumberInput
+                    ariaLabel="Video scale zoom level"
+                    value={vidZoom}
+                    min={0.5}
+                    max={3}
+                    step={0.02}
+                    decimals={2}
+                    suffix="x"
+                    onChange={(v) => onUpdateClip(activeClip.id, { videoZoom: v })}
+                  />
+                </div>
+                <input
+                  id="video-zoom-slider"
+                  type="range"
+                  min={0.5}
+                  max={3}
+                  step={0.02}
+                  value={vidZoom}
+                  onChange={(e) => onUpdateClip(activeClip.id, { videoZoom: Number(e.target.value) })}
+                  className="w-full accent-violet-500 cursor-pointer"
+                />
+                <div className="grid grid-cols-5 gap-1 text-[10px] font-mono">
+                  {[0.8, 1, 1.25, 1.5, 2].map((zOpt) => (
+                    <button
+                      key={zOpt}
+                      type="button"
+                      onClick={() => onUpdateClip(activeClip.id, { videoZoom: zOpt })}
+                      className={`py-1 rounded border cursor-pointer whitespace-nowrap ${
+                        Math.abs(vidZoom - zOpt) < 0.015
+                          ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                          : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50'
+                      }`}
+                    >
+                      {zOpt === 0.8 ? 'Full' : zOpt === 1 ? '1.0x' : `${zOpt}x`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#262344]">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300">Position X</span>
+                    <CompactNumberInput
+                      ariaLabel="Horizontal focus percentage"
+                      value={activeClip.focusX}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      displayScale={100}
+                      decimals={0}
+                      suffix="%"
+                      onChange={(v) => onUpdateClip(activeClip.id, { focusX: v })}
+                    />
+                  </div>
+                  <input
+                    id="focus-x-slider"
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={activeClip.focusX}
+                    onChange={(e) => onUpdateClip(activeClip.id, { focusX: Number(e.target.value) })}
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300">Position Y</span>
+                    <CompactNumberInput
+                      ariaLabel="Vertical focus percentage"
+                      value={focusY}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      displayScale={100}
+                      decimals={0}
+                      suffix="%"
+                      onChange={(v) => onUpdateClip(activeClip.id, { focusY: v })}
+                    />
+                  </div>
+                  <input
+                    id="focus-y-slider"
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={focusY}
+                    onChange={(e) => onUpdateClip(activeClip.id, { focusY: Number(e.target.value) })}
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Rotation */}
+          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">Rotation</span>
+              <CompactNumberInput
+                ariaLabel="Video rotation in degrees"
+                value={vidRotation}
+                min={-180}
+                max={180}
+                step={1}
+                decimals={0}
+                suffix="°"
+                onChange={(v) => onUpdateClip(activeClip.id, { videoRotation: v })}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Video rotation"
+              min={-180}
+              max={180}
+              step={1}
+              value={vidRotation}
+              onChange={(e) => onUpdateClip(activeClip.id, { videoRotation: Number(e.target.value) })}
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+            <div className="grid grid-cols-4 gap-1 text-[10px] font-mono">
+              {[0, -90, 90, 180].map((deg) => (
+                <button
+                  key={deg}
+                  type="button"
+                  onClick={() => onUpdateClip(activeClip.id, { videoRotation: deg })}
+                  className={`py-1 rounded border cursor-pointer ${
+                    Math.round(vidRotation) === deg
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50'
+                  }`}
+                >
+                  {deg}°
+                </button>
+              ))}
+            </div>
+          </div>
+        </CollapsibleToolGroup>
+
+        {/* Split-Screen Streamer Framing (when Split mode is active or Streamer mode) */}
+        {(activeClip.cropMode === 'split' || videoMode === 'streamer') && (
+          <CollapsibleToolGroup
+            title="Facecam Split-Screen Studio"
+            summary={activeClip.cropMode === 'split' ? `${Math.round(splitRatio * 100)}/${Math.round((1 - splitRatio) * 100)}` : 'Inactive'}
+            icon={Tv}
+            defaultOpen={activeClip.cropMode === 'split'}
+            forceOpen={highlightedToolAnchor === 'tool-normal-streamer'}
+            toolAnchorId="tool-normal-streamer"
+            isHighlighted={highlightedToolAnchor === 'tool-normal-streamer'}
+            headerRight={
+              activeClip.cropMode === 'split' ? (
+                <button
+                  type="button"
+                  onClick={handleTurnOffSplitScreen}
+                  className="px-2 py-0.5 rounded border border-[#312C56] bg-[#1B1833] text-[10px] font-semibold text-slate-200 hover:text-white cursor-pointer"
+                >
+                  Split Off
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateClip(activeClip.id, {
+                      cropMode: 'split',
+                      splitSource: activeClip.splitSource || 'self',
+                      splitRatio: activeClip.splitRatio ?? 0.42,
+                      splitDivider: activeClip.splitDivider ?? true,
+                      splitTopCrop: topCrop,
+                      splitBottomCrop: bottomCrop,
+                    })
+                  }
+                  className="px-2 py-0.5 rounded bg-violet-600 text-white text-[10px] font-semibold cursor-pointer"
+                >
+                  Enable
+                </button>
+              )
+            }
+          >
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCropModalTarget('top')}
+                className="ui-btn-primary py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Crop className="w-3 h-3" aria-hidden="true" />
+                <span>Select Facecam</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCropModalTarget('bottom')}
+                className="ui-btn-secondary border py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Crop className="w-3 h-3" aria-hidden="true" />
+                <span>Select Main Area</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+              <span>Top: {Math.round(topCrop.x * 100)}%, {Math.round(topCrop.y * 100)}% ({topCrop.zoom.toFixed(1)}x)</span>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateClip(activeClip.id, {
+                    splitTopCrop: bottomCrop,
+                    splitBottomCrop: topCrop,
+                  })
+                }
+                className="inline-flex items-center gap-1 text-violet-300 hover:text-white cursor-pointer"
+              >
+                <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                Swap
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: 'self', label: 'Same Video' },
+                  { id: 'project', label: '2nd Library Video' },
+                ] as Array<{ id: 'self' | 'project'; label: string }>
+              ).map((srcOpt) => (
+                <button
+                  key={srcOpt.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateClip(activeClip.id, {
+                      splitSource: srcOpt.id,
+                      splitSecondaryProjectId:
+                        srcOpt.id === 'project'
+                          ? activeClip.splitSecondaryProjectId || otherLibraryProjects[0]?.id
+                          : activeClip.splitSecondaryProjectId,
+                    })
+                  }
+                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                    (activeClip.splitSource || 'self') === srcOpt.id
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                  }`}
+                >
+                  {srcOpt.label}
+                </button>
+              ))}
+            </div>
+
+            {activeClip.splitSource === 'project' && otherLibraryProjects.length > 0 && (
+              <select
+                aria-label="Secondary library video for bottom pane"
+                value={activeClip.splitSecondaryProjectId || otherLibraryProjects[0]?.id || ''}
+                onChange={(e) =>
+                  onUpdateClip(activeClip.id, { splitSecondaryProjectId: e.target.value })
+                }
+                className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+              >
+                {otherLibraryProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.originalName} ({formatDurationLabel(p.duration)})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <div className="flex flex-wrap gap-1">
+              {[
+                { label: 'Top Half', cfg: { x: 0.5, y: 0.25, zoom: 1 } },
+                { label: 'BL Cam', cfg: { x: 0.16, y: 0.78, zoom: 2.4 } },
+                { label: 'TL Cam', cfg: { x: 0.16, y: 0.22, zoom: 2.4 } },
+                { label: 'TR Cam', cfg: { x: 0.84, y: 0.22, zoom: 2.4 } },
+                { label: 'BR Cam', cfg: { x: 0.84, y: 0.78, zoom: 2.4 } },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => onUpdateClip(activeClip.id, { cropMode: 'split', splitTopCrop: p.cfg })}
+                  className="px-2 py-1 rounded bg-[#1B1833] border border-[#312C56] hover:border-violet-400/50 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5 pt-1 border-t border-[#262344]">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-300">Split Ratio</span>
+                <CompactNumberInput
+                  ariaLabel="Split ratio percentage"
+                  value={splitRatio}
+                  min={0.25}
+                  max={0.75}
+                  step={0.01}
+                  displayScale={100}
+                  decimals={0}
+                  suffix="%"
+                  onChange={(v) => onUpdateClip(activeClip.id, { splitRatio: v })}
+                />
+              </div>
+              <input
+                type="range"
+                min={0.25}
+                max={0.75}
+                step={0.01}
+                value={splitRatio}
+                onChange={(e) => onUpdateClip(activeClip.id, { splitRatio: Number(e.target.value) })}
+                className="w-full accent-violet-500 cursor-pointer"
+              />
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] text-slate-300">Divider Seam Line</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={activeClip.splitDivider !== false}
+                  onClick={() =>
+                    onUpdateClip(activeClip.id, { splitDivider: !(activeClip.splitDivider !== false) })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
+                    activeClip.splitDivider !== false
+                      ? 'bg-violet-600 border-violet-500'
+                      : 'bg-slate-700 border-slate-600'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full transition-transform mt-[1px] bg-white ${
+                      activeClip.splitDivider !== false ? 'translate-x-4' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </CollapsibleToolGroup>
+        )}
+
+        {/* Speed & Opacity */}
+        <CollapsibleToolGroup
+          title="Speed & Opacity"
+          summary={`${playbackRate}x · ${Math.round(vidOpacity * 100)}%`}
+          icon={Gauge}
+          defaultOpen={true}
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">Preview Playback Speed</span>
+              <span className="font-mono text-[11px] text-violet-300 tabular-nums">{playbackRate}x</span>
+            </div>
+            <div className="grid grid-cols-6 gap-1 text-[10px] font-mono">
+              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => onPlaybackRateChange(spd)}
+                  className={`py-1 rounded border cursor-pointer ${
+                    Math.abs(playbackRate - spd) < 0.02
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50'
+                  }`}
+                >
+                  {spd}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">Video Opacity</span>
+              <CompactNumberInput
+                ariaLabel="Video opacity percentage"
+                value={vidOpacity}
+                min={0.1}
+                max={1}
+                step={0.05}
+                displayScale={100}
+                decimals={0}
+                suffix="%"
+                onChange={(v) => onUpdateClip(activeClip.id, { videoOpacity: v })}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Video opacity"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={vidOpacity}
+              onChange={(e) => onUpdateClip(activeClip.id, { videoOpacity: Number(e.target.value) })}
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+          </div>
+        </CollapsibleToolGroup>
+
+        {/* Video FX & Bottom Tag */}
+        <CollapsibleToolGroup
+          title="Motion FX & Tag"
+          icon={Zap}
+          defaultOpen={false}
+          forceOpen={highlightedToolAnchor === 'tool-normal-fx'}
+          toolAnchorId="tool-normal-fx"
+          isHighlighted={highlightedToolAnchor === 'tool-normal-fx'}
+        >
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onUpdateClip(activeClip.id, { beatPulse: !activeClip.beatPulse })}
+              className={`py-2 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                activeClip.beatPulse
+                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                  : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+              }`}
+            >
+              Beat Zoom
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateClip(activeClip.id, { impactShake: !activeClip.impactShake })}
+              className={`py-2 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                activeClip.impactShake
+                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                  : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+              }`}
+            >
+              Impact Shake
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateClip(activeClip.id, { impactFlash: !activeClip.impactFlash })}
+              className={`py-2 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                activeClip.impactFlash
+                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                  : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+              }`}
+            >
+              Rage Flash
+            </button>
+          </div>
+
+          {activeClip.impactFlash && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'auto', label: 'Auto' },
+                  { id: 'white', label: 'White' },
+                  { id: 'green', label: 'Green' },
+                  { id: 'red', label: 'Red' },
+                  { id: 'police', label: 'Police' },
+                ] as Array<{ id: ImpactFlashMode; label: string }>
+              ).map((fm) => (
+                <button
+                  key={fm.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateClip(activeClip.id, {
+                      impactFlashMode: fm.id,
+                      ...(fm.id === 'white' ? { impactShake: false } : {}),
+                    })
+                  }
+                  className={`py-1 px-1.5 rounded-md text-[10px] font-semibold border cursor-pointer ${
+                    (activeClip.impactFlashMode || 'auto') === fm.id
+                      ? 'bg-violet-600 text-white border-violet-500'
+                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  }`}
+                >
+                  {fm.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+            <div className="flex items-center justify-between">
+              <label htmlFor="pinned-tag-input" className="text-[11px] font-medium text-slate-300">
+                Pinned Bottom Tag
+              </label>
+              {activeClip.pinnedTag && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateClip(activeClip.id, { pinnedTag: '' })}
+                  className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <input
+              id="pinned-tag-input"
+              type="text"
+              maxLength={40}
+              value={activeClip.pinnedTag || ''}
+              onChange={(e) => onUpdateClip(activeClip.id, { pinnedTag: e.target.value })}
+              placeholder="e.g. GTA 6, VALORANT, LIVE CLIP"
+              className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+            />
+          </div>
+        </CollapsibleToolGroup>
+      </div>
+    );
+  };
+
+  const renderAudioTab = () => {
+    const musicOn = Boolean(
+      activeClip.backgroundMusicEnabled &&
+        activeClip.backgroundMusicTrack &&
+        activeClip.backgroundMusicTrack !== 'none'
+    );
+    const hitClipSec =
+      activeClip.endingEffect === 'skull'
+        ? (() => {
+            const t = getSkullEndingTiming(clipDur, activeClip.skullConfig?.freezeDurationSec);
+            return t.active ? t.revealStartSec : undefined;
+          })()
+        : undefined;
+    const musicPlan = computeBackgroundMusicPlan(
+      clipDur,
+      'joyful-chess',
+      activeClip.backgroundMusicStartBoundSec ?? 46,
+      activeClip.backgroundMusicEndSec ?? 113,
+      hitClipSec
+    );
+    const clipVol = typeof activeClip.clipVolume === 'number' ? activeClip.clipVolume : 1;
+    const fadeIn = typeof activeClip.audioFadeInSec === 'number' ? activeClip.audioFadeInSec : 0;
+    const fadeOut = typeof activeClip.audioFadeOutSec === 'number' ? activeClip.audioFadeOutSec : 0;
+
+    return (
+      <div className="space-y-3 animate-ui-enter">
+        {/* Track Volume, Fade In / Out & Voice Enhancements */}
+        <CollapsibleToolGroup
+          title="Clip Audio, Fades & Cleanup"
+          summary={isMuted ? 'Muted' : `${Math.round(clipVol * 100)}%`}
+          icon={isMuted ? VolumeX : Volume2}
+          defaultOpen={true}
+          headerRight={
+            <button
+              type="button"
+              onClick={onToggleMute}
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                isMuted
+                  ? 'bg-red-600/80 text-white border-red-500'
+                  : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+              }`}
+            >
+              {isMuted ? 'Unmute' : 'Mute'}
+            </button>
+          }
+        >
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">Main Audio Volume</span>
+              <CompactNumberInput
+                ariaLabel="Main clip audio volume"
+                value={clipVol}
+                min={0}
+                max={1.5}
+                step={0.05}
+                displayScale={100}
+                decimals={0}
+                suffix="%"
+                onChange={(v) => onUpdateClip(activeClip.id, { clipVolume: v })}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Main clip audio volume"
+              min={0}
+              max={1.5}
+              step={0.05}
+              value={clipVol}
+              onChange={(e) => onUpdateClip(activeClip.id, { clipVolume: Number(e.target.value) })}
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#262344]">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-300">Fade In</span>
+                <CompactNumberInput
+                  ariaLabel="Audio fade in seconds"
+                  value={fadeIn}
+                  min={0}
+                  max={3}
+                  step={0.1}
+                  decimals={1}
+                  suffix="s"
+                  onChange={(v) => onUpdateClip(activeClip.id, { audioFadeInSec: v })}
+                />
+              </div>
+              <input
+                type="range"
+                aria-label="Audio fade in"
+                min={0}
+                max={3}
+                step={0.1}
+                value={fadeIn}
+                onChange={(e) =>
+                  onUpdateClip(activeClip.id, { audioFadeInSec: Number(e.target.value) })
+                }
+                className="w-full accent-violet-500 cursor-pointer"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-300">Fade Out</span>
+                <CompactNumberInput
+                  ariaLabel="Audio fade out seconds"
+                  value={fadeOut}
+                  min={0}
+                  max={3}
+                  step={0.1}
+                  decimals={1}
+                  suffix="s"
+                  onChange={(v) => onUpdateClip(activeClip.id, { audioFadeOutSec: v })}
+                />
+              </div>
+              <input
+                type="range"
+                aria-label="Audio fade out"
+                min={0}
+                max={3}
+                step={0.1}
+                value={fadeOut}
+                onChange={(e) =>
+                  onUpdateClip(activeClip.id, { audioFadeOutSec: Number(e.target.value) })
+                }
+                className="w-full accent-violet-500 cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#262344]">
+            <span className="text-[11px] font-medium text-slate-300">Profanity Bleep Censor</span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateClip(activeClip.id, { censorProfanity: !Boolean(activeClip.censorProfanity) })
+              }
+              className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
+                activeClip.censorProfanity
+                  ? 'bg-violet-600 text-white border-violet-500'
+                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+              }`}
+            >
+              {activeClip.censorProfanity ? 'Censor: ON' : 'Censor: OFF'}
+            </button>
+          </div>
+        </CollapsibleToolGroup>
+
+        {/* Phonk Background Music Sync */}
+        <CollapsibleToolGroup
+          title="Phonk Music Sync"
+          summary={musicOn ? 'ON' : 'OFF'}
+          subtitle="joyful — chess (super slowed) · drop locked to ending"
+          icon={Music}
+          defaultOpen={true}
+          forceOpen={highlightedToolAnchor === 'tool-normal-bgm'}
+          toolAnchorId="tool-normal-bgm"
+          isHighlighted={highlightedToolAnchor === 'tool-normal-bgm'}
+          headerRight={
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateClip(activeClip.id, {
+                  backgroundMusicEnabled: !musicOn,
+                  backgroundMusicTrack: !musicOn ? 'joyful-chess' : 'none',
+                  backgroundMusicVolume: activeClip.backgroundMusicVolume ?? 0.42,
+                  backgroundMusicStartBoundSec: activeClip.backgroundMusicStartBoundSec ?? 46,
+                  backgroundMusicEndSec: activeClip.backgroundMusicEndSec ?? 113,
+                })
+              }
+              className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
+                musicOn
+                  ? 'bg-violet-600 text-white border-violet-500'
+                  : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+              }`}
+            >
+              {musicOn ? 'Music: ON' : 'Music: OFF'}
+            </button>
+          }
+        >
+          {musicOn && musicPlan && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-mono text-slate-200 bg-[#0F0E1E] border border-[#262344] rounded-md px-2.5 py-1.5">
+                <span>
+                  Slice: {formatMusicClock(musicPlan.effectiveStartSec)} →{' '}
+                  {formatMusicClock(musicPlan.effectiveEndSec)}
+                </span>
+                <span className="text-slate-400">
+                  Drop: {formatMusicClock(musicPlan.hitTrackSec)}
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-medium text-slate-300">Music Volume</span>
+                  <span className="font-mono text-slate-100 tabular-nums">
+                    {Math.round((activeClip.backgroundMusicVolume ?? 0.42) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Background music volume"
+                  min={0.05}
+                  max={1}
+                  step={0.02}
+                  value={activeClip.backgroundMusicVolume ?? 0.42}
+                  onChange={(e) =>
+                    onUpdateClip(activeClip.id, { backgroundMusicVolume: Number(e.target.value) })
+                  }
+                  className="w-full accent-violet-500 cursor-pointer"
+                />
+              </div>
+            </div>
+          )}
+        </CollapsibleToolGroup>
+
+        {/* AI Voiceover SFX Analyzer & Soundboard */}
+        <CollapsibleToolGroup
+          title="AI Voiceover SFX & Soundboard"
+          summary={`${activeClip.sfxCues?.length || 0} cues`}
+          icon={Volume2}
+          defaultOpen={true}
+          forceOpen={highlightedToolAnchor === 'tool-normal-sfx'}
+          toolAnchorId="tool-normal-sfx"
+          isHighlighted={highlightedToolAnchor === 'tool-normal-sfx'}
+          headerRight={
+            <button
+              type="button"
+              onClick={() => onUpdateClip(activeClip.id, { sfxEnabled: !activeClip.sfxEnabled })}
+              className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
+                activeClip.sfxEnabled
+                  ? 'bg-violet-600 text-white border-violet-500'
+                  : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+              }`}
+            >
+              {activeClip.sfxEnabled ? 'SFX: ON' : 'SFX: OFF'}
+            </button>
+          }
+        >
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'subtle', label: 'Subtle' },
+                { id: 'balanced', label: 'Balanced' },
+                { id: 'hype', label: 'High Energy' },
+              ] as Array<{ id: SfxIntensity; label: string }>
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => onSfxIntensityChange(mode.id)}
+                className={`py-1.5 px-2 rounded text-[11px] font-medium cursor-pointer border ${
+                  sfxIntensity === mode.id
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                    : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-semibold text-slate-200">SFX Master Volume</span>
+              <CompactNumberInput
+                ariaLabel="Master SFX volume"
+                value={activeClip.sfxVolume ?? 1}
+                min={0}
+                max={1.5}
+                step={0.05}
+                displayScale={100}
+                decimals={0}
+                suffix="%"
+                onChange={(v) => onUpdateClip(activeClip.id, { sfxVolume: v })}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Master SFX volume"
+              min={0}
+              max={1.5}
+              step={0.05}
+              value={activeClip.sfxVolume ?? 1}
+              onChange={(e) => onUpdateClip(activeClip.id, { sfxVolume: Number(e.target.value) })}
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={isGeneratingSfx}
+            onClick={onAutoSfxWithFeedback}
+            className="ui-btn-primary w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {isGeneratingSfx
+                ? 'Analyzing Voiceover & Placing SFX...'
+                : (activeClip.sfxCues?.length || 0) > 0
+                ? 'Re-Analyze Voiceover & Place SFX'
+                : 'Analyze Voiceover & Auto-Place SFX'}
+            </span>
+          </button>
+
+          {(activeClip.sfxCues?.length || 0) > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-slate-200">
+                  Placed SFX Cues ({activeClip.sfxCues?.length || 0})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateClip(activeClip.id, { sfxCues: [] })}
+                  className="text-slate-400 hover:text-red-400 cursor-pointer"
+                >
+                  Clear All
+                </button>
+              </div>
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                {(activeClip.sfxCues || []).map((cue) => (
+                  <div
+                    key={cue.id}
+                    className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <select
+                        aria-label="SFX sound"
+                        value={cue.sfxId}
+                        onChange={(e) => {
+                          const nextId = e.target.value as SfxId;
+                          previewSfx(nextId);
+                          updateSfxCue(cue.id, { sfxId: nextId });
+                        }}
+                        className="flex-1 min-w-0 rounded border border-[#312C56] bg-[#141226] px-1.5 py-1 text-[11px] font-semibold text-slate-100 focus:outline-none focus:border-violet-500"
+                      >
+                        {SFX_CATALOG.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => onSeekTo(cue.time)}
+                        className="px-1.5 py-1 rounded bg-[#1B1833] border border-[#312C56] text-[10px] font-mono text-slate-200 tabular-nums cursor-pointer shrink-0"
+                      >
+                        {formatTimecode(cue.time, true)}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Remove SFX cue"
+                        onClick={() => removeSfxCue(cue.id)}
+                        className="p-1 text-slate-400 hover:text-red-400 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                    {cue.reason && (
+                      <p className="text-[10px] text-slate-400 truncate" title={cue.reason}>
+                        Trigger: {cue.reason}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSfxCue(cue.id, {
+                              time: Number(Math.max(activeClip.startTime, cue.time - 0.15).toFixed(2)),
+                            })
+                          }
+                          className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#312C56] font-mono text-slate-300 cursor-pointer"
+                        >
+                          -0.15s
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSfxCue(cue.id, {
+                              time: Number(Math.min(activeClip.endTime - 0.1, cue.time + 0.15).toFixed(2)),
+                            })
+                          }
+                          className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#312C56] font-mono text-slate-300 cursor-pointer"
+                        >
+                          +0.15s
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {(['none', 'white', 'green', 'red', 'police'] as FlashColor[]).map((fc) => (
+                          <button
+                            key={fc}
+                            type="button"
+                            onClick={() => updateSfxCue(cue.id, { flashColor: fc })}
+                            className={`px-1 py-0.5 rounded text-[9px] font-semibold border cursor-pointer capitalize ${
+                              (cue.flashColor || 'none') === fc
+                                ? 'bg-violet-600 text-white border-violet-500'
+                                : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                            }`}
+                          >
+                            {fc}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Flash + Sound Combos & Soundboard */}
+          <div className="space-y-2 pt-2 border-t border-[#262344]">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => addSfxAtPlayhead('ding', 'green')}
+                className="px-2 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 text-emerald-200 text-[11px] font-semibold cursor-pointer"
+              >
+                Green + Ding
+              </button>
+              <button
+                type="button"
+                onClick={() => addSfxAtPlayhead('boom', 'red')}
+                className="px-2 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 text-red-200 text-[11px] font-semibold cursor-pointer"
+              >
+                Red + Boom
+              </button>
+            </div>
+            <div className="relative">
+              <Search className="w-3 h-3 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <input
+                type="text"
+                value={sfxSearch}
+                onChange={(e) => onSfxSearchChange(e.target.value)}
+                placeholder="Filter SFX soundboard..."
+                className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] pl-7 pr-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
+              {SFX_CATALOG.filter((sfx) => {
+                const q = sfxSearch.trim().toLowerCase();
+                return (
+                  !q ||
+                  sfx.label.toLowerCase().includes(q) ||
+                  sfx.vibe.toLowerCase().includes(q) ||
+                  sfx.id.toLowerCase().includes(q)
+                );
+              }).map((sfx) => (
+                <div
+                  key={sfx.id}
+                  className="flex items-center rounded-lg border border-[#262344] bg-[#1B1833] overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    aria-label={`Preview ${sfx.label}`}
+                    onClick={() => previewSfx(sfx.id)}
+                    className="p-1.5 text-violet-300 hover:bg-violet-600 hover:text-white border-r border-[#262344] cursor-pointer shrink-0"
+                  >
+                    <Play className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addSfxAtPlayhead(sfx.id)}
+                    className="flex-1 text-left px-2 py-1 text-[11px] text-slate-200 hover:bg-[#252145] truncate cursor-pointer"
+                  >
+                    + {sfx.label}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </CollapsibleToolGroup>
+      </div>
+    );
+  };
+
+  const renderTextTab = () => {
+    const curSize = Math.max(0.5, Math.min(2.5, Number(activeClip.onScreenTextSize ?? 1) || 1));
+    const curBoxW =
+      typeof activeClip.onScreenTextBoxWidth === 'number' &&
+      Number.isFinite(activeClip.onScreenTextBoxWidth) &&
+      activeClip.onScreenTextBoxWidth >= 1
+        ? Math.round(activeClip.onScreenTextBoxWidth)
+        : 0;
+    const curBoxH =
+      typeof activeClip.onScreenTextBoxHeight === 'number' &&
+      Number.isFinite(activeClip.onScreenTextBoxHeight) &&
+      activeClip.onScreenTextBoxHeight >= 1
+        ? Math.round(activeClip.onScreenTextBoxHeight)
+        : 0;
+    const activePos = activeClip.onScreenTextPosition || 'top';
+    const defaultY = activePos === 'upper-middle' ? 25 : activePos === 'lower-middle' ? 72 : 12;
+    const curX = typeof activeClip.onScreenTextX === 'number' ? activeClip.onScreenTextX : 50;
+    const curY = typeof activeClip.onScreenTextY === 'number' ? activeClip.onScreenTextY : defaultY;
+
+    return (
+      <div className="space-y-3 animate-ui-enter">
+        {/* Sub-Switcher: Captions | On-Screen Text | Hook Banner */}
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#141226] border border-[#262344]">
+          {(
+            [
+              { id: 'captions', label: `Captions (${activeClip.captions.length})` },
+              { id: 'onscreen', label: `Overlay (${activeClip.onScreenTexts?.length || 0})` },
+              { id: 'hook', label: 'Hook Bar' },
+            ] as const
+          ).map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              onClick={() => onTextSubTabChange(sub.id)}
+              className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap truncate transition-all ${
+                textSubTab === sub.id
+                  ? 'bg-violet-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {sub.label}
+            </button>
+          ))}
+        </div>
+
+        {/* SUB-VIEW 1: CAPTIONS */}
+        {textSubTab === 'captions' && (
+          <div className="space-y-3">
+            <CollapsibleToolGroup
+              title="AI Auto Subtitles & Presets"
+              summary={`${activeClip.captions.length} beats`}
+              icon={Subtitles}
+              defaultOpen={true}
+              forceOpen={highlightedToolAnchor === 'tool-normal-captions'}
+              toolAnchorId="tool-normal-captions"
+              isHighlighted={highlightedToolAnchor === 'tool-normal-captions'}
+              headerRight={
+                <button
+                  type="button"
+                  onClick={toggleCaptionsEnabled}
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                    activeClip.captionStyle !== 'none'
+                      ? 'bg-violet-600 text-white border-violet-500'
+                      : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+                  }`}
+                >
+                  {activeClip.captionStyle !== 'none' ? 'ON' : 'OFF'}
+                </button>
+              }
+            >
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: 'auto', label: 'Auto' },
+                    { id: 'en', label: 'English' },
+                    { id: 'hinglish', label: 'Hinglish' },
+                    { id: 'hi', label: 'Hindi' },
+                    { id: 'es', label: 'Spanish' },
+                  ] as Array<{ id: SubtitleLanguage; label: string }>
+                ).map((lang) => (
+                  <button
+                    key={lang.id}
+                    type="button"
+                    onClick={() => {
+                      onSubtitleLangChange(lang.id);
+                      onUpdateClip(activeClip.id, { subtitleLanguage: lang.id });
+                    }}
+                    className={`px-2 py-1 rounded text-[11px] font-medium cursor-pointer border ${
+                      activeSubtitleLang === lang.id
+                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                        : 'bg-[#1B1833] border-[#262344] text-slate-300'
+                    }`}
+                  >
+                    {lang.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isSyncingCaptions}
+                  onClick={() => void onSyncCaptions(activeClip, activeSubtitleLang)}
+                  className="ui-btn-primary flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {isSyncingCaptions
+                      ? 'Syncing Words...'
+                      : activeClip.captions.length > 0
+                      ? 'Regenerate Subtitles'
+                      : 'Generate AI Subtitles'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const start = Number(
+                      Math.min(
+                        Math.max(activeClip.startTime, currentTime),
+                        Math.max(activeClip.startTime, activeClip.endTime - 0.6)
+                      ).toFixed(2)
+                    );
+                    const end = Number(Math.min(activeClip.endTime, start + Math.min(2.2, clipDur)).toFixed(2));
+                    const newBeat: CaptionBeat = {
+                      id: `cap_man_${Date.now().toString(36)}`,
+                      start,
+                      end,
+                      text: 'New caption beat',
+                    };
+                    onUpdateClip(activeClip.id, {
+                      captions: [...activeClip.captions, newBeat].sort((a, b) => a.start - b.start),
+                      captionStyle: resolveVisibleCaptionStyle(activeClip),
+                    });
+                  }}
+                  className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              {onAutoSubtitleAll && project.clips.length > 1 && (
+                <button
+                  type="button"
+                  disabled={isAutoSubtitlingAll}
+                  onClick={() => void onAutoSubtitleAllClips(true)}
+                  className="ui-btn-secondary border w-full py-1.5 px-2.5 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                >
+                  {isAutoSubtitlingAll
+                    ? 'Auto-Subtitling All Clips...'
+                    : `AI Auto-Subtitle All ${project.clips.length} Clips`}
+                </button>
+              )}
+
+              <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={selectNewColorCombosMix}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+                      isNewColorCombosActive
+                        ? 'bg-violet-600 text-white border-violet-500'
+                        : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+                    }`}
+                  >
+                    New 5-Color Glow Subtitles
+                  </button>
+                  {(isNewColorCombosActive || isCinematicGlowMixActive) && (
+                    <button
+                      type="button"
+                      onClick={shuffleCinematicGlowColors}
+                      className="ui-btn-secondary border py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer"
+                    >
+                      New Colors
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={selectCinematicGlowMixAll}
+                  className={`w-full py-1.5 px-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+                    isCinematicGlowMixActive
+                      ? 'bg-violet-600 text-white border-violet-500'
+                      : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+                  }`}
+                >
+                  Mix 3 Cinematic Glow Subtitles
+                </button>
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  {captionStyleChoices.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => onUpdateClip(activeClip.id, { captionStyle: st.id })}
+                      className={`py-1.5 px-2 rounded-lg text-xs font-medium text-left border cursor-pointer ${
+                        activeClip.captionStyle === st.id
+                          ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                          : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </CollapsibleToolGroup>
+
+            {/* Caption Layout, Size & Alignment */}
+            {activeClip.captionStyle !== 'none' && (
+              <CollapsibleToolGroup
+                title="Caption Layout & Typography"
+                icon={SlidersHorizontal}
+                defaultOpen={true}
+              >
+                <WordPhraseController
+                  clip={activeClip}
+                  onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+                  compact
+                />
+                <CaptionPositionControls
+                  clip={activeClip}
+                  onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+                />
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-200">Text Size</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['sm', 'md', 'lg'] as CaptionSize[]).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => onUpdateClip(activeClip.id, { captionSize: sz })}
+                        className={`py-1.5 rounded text-[11px] uppercase cursor-pointer border ${
+                          activeClip.captionSize === sz
+                            ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                            : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </CollapsibleToolGroup>
+            )}
+
+            {/* SRT Upload & Audio Sync Offset */}
+            <CollapsibleToolGroup
+              title="SRT Import & Audio Sync"
+              summary={`${(activeClip.captionOffset || 0).toFixed(2)}s`}
+              icon={Upload}
+              defaultOpen={false}
+              forceOpen={highlightedToolAnchor === 'tool-normal-captions-sync'}
+              toolAnchorId="tool-normal-captions-sync"
+              isHighlighted={highlightedToolAnchor === 'tool-normal-captions-sync'}
+            >
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: 'clip', label: 'Start (0s)' },
+                    { id: 'auto', label: 'Auto' },
+                    { id: 'video', label: 'Video' },
+                    { id: 'fit', label: 'Fit Clip' },
+                  ] as Array<{ id: SubtitleUploadTimingMode; label: string }>
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => {
+                      onSubtitleUploadTimingChange(mode.id);
+                      const cached = uploadedSrtCache[activeClip.id];
+                      if (cached) {
+                        onReapplyUploadedSubtitles(activeClip, cached.rawCues, cached.fileName, mode.id);
+                      }
+                    }}
+                    className={`py-1 px-1 rounded text-[11px] font-medium cursor-pointer border ${
+                      subtitleUploadTiming === mode.id
+                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                        : 'bg-[#1B1833] border-[#262344] text-slate-300'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={onTriggerSubtitleUpload}
+                className="ui-btn-secondary border w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Choose Subtitle File (.srt / .vtt / .ass)</span>
+              </button>
+              {subtitleUploadStatus && (
+                <p className="text-[11px] text-emerald-400 font-medium">{subtitleUploadStatus}</p>
+              )}
+              {subtitleUploadError && (
+                <p className="text-[11px] text-red-400 font-medium">{subtitleUploadError}</p>
+              )}
+
+              {project.transcript.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const overlapping = project.transcript.filter(
+                      (line) => line.end > activeClip.startTime && line.start < activeClip.endTime
+                    );
+                    const generated: CaptionBeat[] = [];
+                    overlapping.forEach((line, lIdx) => {
+                      const lStart = Math.max(activeClip.startTime, line.start);
+                      const lEnd = Math.min(activeClip.endTime, line.end);
+                      const words = line.text.trim().split(/\s+/).filter(Boolean);
+                      if (words.length === 0 || lEnd - lStart < 0.2) return;
+                      const lineWeights = words.map(
+                        (w) => Math.max(2, w.replace(/[^a-z0-9]/gi, '').length) + 1.5
+                      );
+                      const totalW = Math.max(1, lineWeights.reduce((acc, v) => acc + v, 0));
+                      let cursor = lStart;
+                      const spans = words.map((w, wi) => {
+                        const dur =
+                          wi === words.length - 1
+                            ? Math.max(0.05, lEnd - cursor)
+                            : (lineWeights[wi] / totalW) * (lEnd - lStart);
+                        const wEnd = Math.min(lEnd, Math.max(cursor + 0.05, cursor + dur));
+                        const item = {
+                          word: w,
+                          start: Number(cursor.toFixed(3)),
+                          end: Number(wEnd.toFixed(3)),
+                        };
+                        cursor = wEnd;
+                        return item;
+                      });
+                      const chunkSize = clampCaptionMaxWords(activeClip.captionMaxWords, 3);
+                      for (let c = 0; c < spans.length; c += chunkSize) {
+                        const chunkWords = spans.slice(c, c + chunkSize);
+                        if (chunkWords.length === 0) continue;
+                        generated.push({
+                          id: `cap_tx_${Date.now()}_${lIdx}_${c}`,
+                          start: chunkWords[0].start,
+                          end: chunkWords[chunkWords.length - 1].end,
+                          text: chunkWords.map((cw) => cw.word).join(' '),
+                          words: chunkWords,
+                        });
+                      }
+                    });
+                    if (generated.length > 0) {
+                      onUpdateClip(activeClip.id, {
+                        captions: generated,
+                        captionStyle: resolveVisibleCaptionStyle(activeClip),
+                      });
+                    }
+                  }}
+                  className="ui-btn-secondary border w-full py-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer"
+                >
+                  Fill Beats from Transcript (Instant)
+                </button>
+              )}
+
+              <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-200">Audio Sync Offset</span>
+                  <CompactNumberInput
+                    ariaLabel="Audio sync offset in seconds"
+                    value={activeClip.captionOffset || 0}
+                    min={-15}
+                    max={15}
+                    step={0.05}
+                    decimals={2}
+                    suffix="s"
+                    onChange={(v) => onUpdateClip(activeClip.id, { captionOffset: v })}
+                  />
+                </div>
+                <input
+                  type="range"
+                  aria-label="Audio sync offset in seconds"
+                  min={-10}
+                  max={10}
+                  step={0.05}
+                  value={Math.max(-10, Math.min(10, activeClip.captionOffset || 0))}
+                  onChange={(e) => onUpdateClip(activeClip.id, { captionOffset: Number(e.target.value) })}
+                  className="w-full accent-violet-500 cursor-pointer"
+                />
+                <div className="grid grid-cols-5 gap-1 text-[10px] font-mono">
+                  {[-0.5, -0.05, 0, 0.05, 0.5].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() =>
+                        onUpdateClip(activeClip.id, {
+                          captionOffset:
+                            d === 0
+                              ? 0
+                              : Number(Math.max(-15, Math.min(15, (activeClip.captionOffset || 0) + d)).toFixed(2)),
+                        })
+                      }
+                      className="py-1 rounded bg-[#1B1833] border border-[#262344] text-slate-300 cursor-pointer"
+                    >
+                      {d === 0 ? 'Reset' : d > 0 ? `+${d}s` : `${d}s`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </CollapsibleToolGroup>
+
+            {/* Caption Beats List */}
+            {activeClip.captions.length > 0 && (
+              <CollapsibleToolGroup
+                title="Edit Caption Beats"
+                summary={`${activeClip.captions.length}`}
+                icon={Type}
+                defaultOpen={true}
+              >
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+                  {activeClip.captions.map((beat, idx) => {
+                    const adjTime = currentTime - (activeClip.captionOffset || 0);
+                    const isCurrent = adjTime >= beat.start && adjTime <= beat.end;
+                    const relStart = Number(Math.max(0, beat.start - activeClip.startTime).toFixed(1));
+                    const relEnd = Number(Math.max(0, beat.end - activeClip.startTime).toFixed(1));
+                    const maxRel = Number(Math.max(0.5, activeClip.endTime - activeClip.startTime).toFixed(1));
+                    const isDualLine =
+                      activeClip.captionAnimation === 'neon-outline' ||
+                      activeClip.captionAnimation === 'cinematic-neon' ||
+                      activeClip.captionAnimation === 'cinematic-glow';
+                    const split = isDualLine ? splitBeatIntoTwoLines(beat) : null;
+
+                    return (
+                      <div
+                        key={beat.id}
+                        className={`rounded-lg border p-2 space-y-1.5 ${
+                          isCurrent ? 'border-violet-500/70 bg-violet-500/12' : 'border-[#262344] bg-[#0F0E1E]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                          <button
+                            type="button"
+                            onClick={() => onSeekTo(beat.start)}
+                            className="hover:text-violet-300 cursor-pointer"
+                          >
+                            {formatTimecode(beat.start, true)} → {formatTimecode(beat.end, true)}
+                          </button>
+                          <div className="flex items-center gap-2">
+                            <span>#{idx + 1}</span>
+                            <button
+                              type="button"
+                              aria-label={`Delete caption beat ${idx + 1}`}
+                              onClick={() => {
+                                onUpdateClip(activeClip.id, {
+                                  captions: activeClip.captions.filter((c) => c.id !== beat.id),
+                                });
+                              }}
+                              className="text-slate-500 hover:text-red-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={beat.text}
+                          aria-label={`Caption beat ${idx + 1}`}
+                          onChange={(e) => {
+                            const nextText = e.target.value;
+                            const nextTokens = nextText.trim().split(/\s+/).filter(Boolean);
+                            const updated = activeClip.captions.map((c) => {
+                              if (c.id !== beat.id) return c;
+                              if (c.words && c.words.length === nextTokens.length && nextTokens.length > 0) {
+                                return {
+                                  ...c,
+                                  text: nextText,
+                                  line1: undefined,
+                                  line2: undefined,
+                                  words: c.words.map((w, wi) => ({ ...w, word: nextTokens[wi] })),
+                                };
+                              }
+                              return { ...c, text: nextText, line1: undefined, line2: undefined, words: undefined };
+                            });
+                            onUpdateClip(activeClip.id, { captions: updated });
+                          }}
+                          className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                        />
+
+                        {split && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="text"
+                              value={beat.line1 ?? split.line1}
+                              aria-label={`Caption beat ${idx + 1} line 1`}
+                              onChange={(e) => {
+                                const nextL1 = e.target.value;
+                                const curL2 = beat.line2 ?? split.line2;
+                                const joined = [nextL1.trim(), curL2.trim()].filter(Boolean).join(' ');
+                                onUpdateClip(activeClip.id, {
+                                  captions: activeClip.captions.map((c) =>
+                                    c.id === beat.id
+                                      ? { ...c, line1: nextL1, line2: curL2, text: joined || c.text }
+                                      : c
+                                  ),
+                                });
+                              }}
+                              className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
+                            />
+                            <input
+                              type="text"
+                              value={beat.line2 ?? split.line2}
+                              aria-label={`Caption beat ${idx + 1} line 2`}
+                              onChange={(e) => {
+                                const nextL2 = e.target.value;
+                                const curL1 = beat.line1 ?? split.line1;
+                                const joined = [curL1.trim(), nextL2.trim()].filter(Boolean).join(' ');
+                                onUpdateClip(activeClip.id, {
+                                  captions: activeClip.captions.map((c) =>
+                                    c.id === beat.id
+                                      ? { ...c, line1: curL1, line2: nextL2, text: joined || c.text }
+                                      : c
+                                  ),
+                                });
+                              }}
+                              className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
+                            />
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                          <label className="flex items-center justify-between gap-1 bg-[#141226] border border-[#312C56] rounded px-1.5 py-0.5 text-slate-400">
+                            <span>In</span>
+                            <input
+                              type="number"
+                              step={0.1}
+                              min={0}
+                              max={Math.max(0, Number((relEnd - 0.1).toFixed(1)))}
+                              value={relStart}
+                              onChange={(e) => {
+                                const v = Math.max(0, Math.min(relEnd - 0.1, Number(e.target.value) || 0));
+                                const absStart = Number((activeClip.startTime + v).toFixed(2));
+                                const updated = activeClip.captions.map((c) => {
+                                  if (c.id !== beat.id) return c;
+                                  const oldSpan = Math.max(0.05, c.end - c.start);
+                                  const newSpan = Math.max(0.05, c.end - absStart);
+                                  const nextWords = c.words?.map((w) => ({
+                                    ...w,
+                                    start: Number((absStart + ((w.start - c.start) / oldSpan) * newSpan).toFixed(3)),
+                                    end: Number((absStart + ((w.end - c.start) / oldSpan) * newSpan).toFixed(3)),
+                                  }));
+                                  return { ...c, start: absStart, words: nextWords };
+                                });
+                                onUpdateClip(activeClip.id, { captions: updated });
+                              }}
+                              className="w-10 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+                            />
+                          </label>
+                          <label className="flex items-center justify-between gap-1 bg-[#141226] border border-[#312C56] rounded px-1.5 py-0.5 text-slate-400">
+                            <span>Out</span>
+                            <input
+                              type="number"
+                              step={0.1}
+                              min={Number((relStart + 0.1).toFixed(1))}
+                              max={maxRel}
+                              value={relEnd}
+                              onChange={(e) => {
+                                const v = Math.max(relStart + 0.1, Math.min(maxRel, Number(e.target.value) || 0));
+                                const absEnd = Number((activeClip.startTime + v).toFixed(2));
+                                const updated = activeClip.captions.map((c) => {
+                                  if (c.id !== beat.id) return c;
+                                  const oldSpan = Math.max(0.05, c.end - c.start);
+                                  const newSpan = Math.max(0.05, absEnd - c.start);
+                                  const nextWords = c.words?.map((w) => ({
+                                    ...w,
+                                    start: Number((c.start + ((w.start - c.start) / oldSpan) * newSpan).toFixed(3)),
+                                    end: Number((c.start + ((w.end - c.start) / oldSpan) * newSpan).toFixed(3)),
+                                  }));
+                                  return { ...c, end: absEnd, words: nextWords };
+                                });
+                                onUpdateClip(activeClip.id, { captions: updated });
+                              }}
+                              className="w-10 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+                            />
+                          </label>
+                          <input
+                            type="text"
+                            value={beat.emphasisWord || ''}
+                            placeholder="Highlight"
+                            onChange={(e) =>
+                              onUpdateClip(activeClip.id, {
+                                captions: activeClip.captions.map((c) =>
+                                  c.id === beat.id ? { ...c, emphasisWord: e.target.value } : c
+                                ),
+                              })
+                            }
+                            className="bg-[#141226] border border-[#312C56] rounded px-1.5 py-0.5 text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CollapsibleToolGroup>
+            )}
+          </div>
+        )}
+
+        {/* SUB-VIEW 2: ON-SCREEN OVERLAY TEXT */}
+        {textSubTab === 'onscreen' && (
+          <div className="space-y-3">
+            <CollapsibleToolGroup
+              title="On-Screen Headline & Style"
+              icon={Type}
+              defaultOpen={true}
+              forceOpen={highlightedToolAnchor === 'tool-normal-onscreen'}
+              toolAnchorId="tool-normal-onscreen"
+              isHighlighted={highlightedToolAnchor === 'tool-normal-onscreen'}
+              headerRight={
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(activeClip.onScreenTextEnabled)}
+                  onClick={() =>
+                    onUpdateClip(activeClip.id, { onScreenTextEnabled: !activeClip.onScreenTextEnabled })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
+                    activeClip.onScreenTextEnabled
+                      ? 'bg-violet-600 border-violet-500'
+                      : 'bg-slate-700 border-slate-600'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full transition-transform mt-[1px] bg-white ${
+                      activeClip.onScreenTextEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              }
+            >
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'hook', label: 'Hook' },
+                    { id: 'callouts', label: 'Callouts' },
+                    { id: 'full', label: 'Full Title' },
+                  ] as Array<{ id: OnScreenTextAiMode; label: string }>
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onOnScreenAiModeChange(m.id)}
+                    className={`py-1.5 px-2 rounded-md text-xs font-medium border cursor-pointer ${
+                      onScreenAiMode === m.id
+                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                        : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="text"
+                value={onScreenPrompt}
+                onChange={(e) => onOnScreenPromptChange(e.target.value)}
+                placeholder="Topic / angle (e.g. Highlight the #1 mistake)"
+                className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+              />
+
+              <button
+                type="button"
+                disabled={isGeneratingOnScreen}
+                onClick={onGenerateOnScreen}
+                className="ui-btn-primary w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {isGeneratingOnScreen
+                    ? 'Generating Text...'
+                    : (activeClip.onScreenTexts?.length || 0) > 0
+                    ? 'Regenerate On-Screen Text'
+                    : 'Generate AI On-Screen Text'}
+                </span>
+              </button>
+
+              {activeClip.hook && activeClip.hook.trim() && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateClip(activeClip.id, {
+                      onScreenTextEnabled: true,
+                      onScreenTexts: [
+                        {
+                          id: `ost_hook_${Date.now().toString(36)}`,
+                          text: activeClip.hook.trim(),
+                          start: activeClip.startTime,
+                          end: activeClip.endTime,
+                        },
+                      ],
+                    })
+                  }
+                  className="ui-btn-secondary border w-full py-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer"
+                >
+                  Use Score Opening Hook Line
+                </button>
+              )}
+
+              <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+                <label className="block text-xs font-semibold text-slate-200">Overlay Style</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: 'ae-crimson-halo', label: 'AE Crimson Halo' },
+                      { id: 'ae-white-halo', label: 'AE Soft White' },
+                      { id: 'ae-ember-red', label: 'AE Crimson Neon' },
+                      { id: 'white-box', label: 'White Label' },
+                      { id: 'banner', label: 'Dark Banner' },
+                      { id: 'bold-white', label: 'Bold White' },
+                      { id: 'lime-box', label: 'Lime Box' },
+                      { id: 'minimal', label: 'Minimal' },
+                    ] as Array<{ id: OnScreenTextStyle; label: string }>
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => onUpdateClip(activeClip.id, { onScreenTextStyle: st.id })}
+                      className={`py-1.5 px-2 rounded-lg text-xs font-medium text-left border cursor-pointer ${
+                        (activeClip.onScreenTextStyle || 'white-box') === st.id
+                          ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                          : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Size, Box Size & Position */}
+              <div className="space-y-2.5 pt-2 border-t border-[#262344]">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-300">Size</span>
+                    <CompactNumberInput
+                      ariaLabel="On-screen text size percentage"
+                      value={curSize}
+                      min={0.5}
+                      max={2.5}
+                      step={0.05}
+                      displayScale={100}
+                      decimals={0}
+                      suffix="%"
+                      onChange={(v) => onUpdateClip(activeClip.id, { onScreenTextSize: v })}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.5}
+                    step={0.05}
+                    value={curSize}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, { onScreenTextSize: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300">Box Width</span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {curBoxW > 0 ? `${curBoxW}%` : 'Auto'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={250}
+                      step={1}
+                      value={curBoxW > 0 ? Math.min(250, curBoxW) : 64}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { onScreenTextBoxWidth: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300">Box Height</span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {curBoxH > 0 ? `${curBoxH}%` : 'Auto'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={150}
+                      step={1}
+                      value={curBoxH > 0 ? Math.min(150, curBoxH) : 10}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { onScreenTextBoxHeight: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: 'top', label: 'Top', y: 12 },
+                      { id: 'upper-middle', label: 'Upper Mid', y: 25 },
+                      { id: 'lower-middle', label: 'Lower Mid', y: 72 },
+                    ] as Array<{ id: OnScreenTextPosition; label: string; y: number }>
+                  ).map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateClip(activeClip.id, {
+                          onScreenTextPosition: pos.id,
+                          onScreenTextX: 50,
+                          onScreenTextY: pos.y,
+                        })
+                      }
+                      className={`py-1 px-1.5 rounded text-[11px] font-medium border cursor-pointer ${
+                        activePos === pos.id
+                          ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                          : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                      }`}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">Pos X</span>
+                      <span className="font-mono text-slate-200">{curX}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={90}
+                      value={curX}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { onScreenTextX: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">Pos Y</span>
+                      <span className="font-mono text-slate-200">{curY}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={90}
+                      value={curY}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { onScreenTextY: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+            </CollapsibleToolGroup>
+
+            {/* Editable Overlay Items List */}
+            <CollapsibleToolGroup
+              title="Overlay Text Blocks"
+              summary={`${activeClip.onScreenTexts?.length || 0}`}
+              icon={Type}
+              defaultOpen={true}
+              headerRight={
+                <button
+                  type="button"
+                  onClick={() => {
+                    const start = Number(
+                      Math.min(
+                        Math.max(activeClip.startTime, currentTime),
+                        Math.max(activeClip.startTime, activeClip.endTime - 1)
+                      ).toFixed(2)
+                    );
+                    const end = Number(Math.min(activeClip.endTime, start + Math.min(4, clipDur)).toFixed(2));
+                    const newItem: OnScreenTextItem = {
+                      id: `os_${Date.now().toString(36)}`,
+                      text: 'Watch till the end',
+                      start,
+                      end,
+                    };
+                    onUpdateClip(activeClip.id, {
+                      onScreenTextEnabled: true,
+                      onScreenTexts: [...(activeClip.onScreenTexts || []), newItem],
+                    });
+                  }}
+                  className="px-2 py-0.5 rounded bg-[#1B1833] border border-[#312C56] text-[10px] font-semibold text-white cursor-pointer"
+                >
+                  + Add
+                </button>
+              }
+            >
+              {(activeClip.onScreenTexts || []).map((item, idx) => (
+                <div key={item.id} className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                    <button
+                      type="button"
+                      onClick={() => onSeekTo(item.start)}
+                      className="hover:text-violet-300 cursor-pointer"
+                    >
+                      {formatTimecode(item.start, true)} → {formatTimecode(item.end, true)}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete overlay ${idx + 1}`}
+                      onClick={() =>
+                        onUpdateClip(activeClip.id, {
+                          onScreenTexts: (activeClip.onScreenTexts || []).filter((t) => t.id !== item.id),
+                        })
+                      }
+                      className="text-slate-500 hover:text-red-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={item.text}
+                    aria-label={`On-screen text ${idx + 1}`}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, {
+                        onScreenTexts: (activeClip.onScreenTexts || []).map((t) =>
+                          t.id === item.id ? { ...t, text: e.target.value } : t
+                        ),
+                      })
+                    }
+                    className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                  />
+                </div>
+              ))}
+            </CollapsibleToolGroup>
+          </div>
+        )}
+
+        {/* SUB-VIEW 3: GAMING HOOK BANNER */}
+        {textSubTab === 'hook' && (
+          <div className="space-y-3">
+            <div
+              id="tool-normal-hook"
+              data-tool-anchor="tool-normal-hook"
+              className={`rounded-xl border bg-[#141226] p-3 space-y-2.5 ${
+                highlightedToolAnchor === 'tool-normal-hook'
+                  ? 'border-violet-500 ring-2 ring-violet-500/30'
+                  : 'border-[#262344]'
+              }`}
+            >
+              <h3 className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                <Gamepad2 className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <span>Gaming Hook Clean Mode</span>
+              </h3>
+              <p className="text-[11px] text-slate-400 leading-snug">
+                Animated full-width white top banner with natural footage (zero zoom, shake, or flash).
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateClip(activeClip.id, {
+                    cropMode: activeClip.cropMode === 'split' ? 'fill' : activeClip.cropMode,
+                    aiEditDecisions: buildDisableSplitDecisions(activeClip) ?? activeClip.aiEditDecisions,
+                    colorGrade: 'none',
+                    sharpness: 0,
+                    sharpnessEdge: 0,
+                    ccBrightness: 0,
+                    ccContrast: 0,
+                    ccSaturation: 0,
+                    ccTemperature: 0,
+                    ccTint: 0,
+                    beatPulse: false,
+                    impactShake: false,
+                    impactFlash: false,
+                    endingEffect: 'none',
+                    endingEmoji: '',
+                    onScreenTextEnabled: false,
+                    captionStyle: 'none',
+                    captionAnimation: 'none',
+                    sfxEnabled: false,
+                    gamingHookBanner: {
+                      ...DEFAULT_GAMING_HOOK_BANNER,
+                      enabled: true,
+                      text:
+                        activeClip.gamingHookBanner?.text?.trim() ||
+                        formatHookLinesFromText(
+                          activeClip.hook || activeClip.title || DEFAULT_GAMING_HOOK_BANNER.text
+                        ),
+                    },
+                  })
+                }
+                className="ui-btn-primary w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                Apply Clean Reference Setup (Zero Zoom / FX)
+              </button>
+            </div>
+
+            <GamingHookBannerControls
+              clip={activeClip}
+              onUpdate={(patch) => onUpdateClip(activeClip.id, { gamingHookBanner: patch })}
+            />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderAdjustTab = () => (
+    <div className="space-y-3 animate-ui-enter">
+      <CollapsibleToolGroup
+        title="Color Grade & 4K CC Presets"
+        icon={Palette}
+        defaultOpen={true}
+        forceOpen={highlightedToolAnchor === 'tool-normal-color'}
+        toolAnchorId="tool-normal-color"
+        isHighlighted={highlightedToolAnchor === 'tool-normal-color'}
+        headerRight={
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onUpdateClip(activeClip.id, HIGH_QUALITY_CC_PATCH)}
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                activeClip.colorGrade === 'ultra-4k' && (activeClip.sharpnessEdge ?? 0) >= 50
+                  ? 'bg-violet-600 text-white border-violet-500'
+                  : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+              }`}
+            >
+              4K HQ CC
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateClip(activeClip.id, {
+                  colorGrade: 'none',
+                  sharpness: 0,
+                  sharpnessEdge: 0,
+                  ccBrightness: 0,
+                  ccContrast: 0,
+                  ccSaturation: 0,
+                  ccTemperature: 0,
+                  ccTint: 0,
+                })
+              }
+              className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+            >
+              Reset
+            </button>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-2 gap-1.5">
+          {COLOR_GRADE_PRESETS.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => onUpdateClip(activeClip.id, { colorGrade: g.id })}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                (activeClip.colorGrade || 'none') === g.id
+                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                  : 'bg-[#1B1833] text-slate-300 border-[#262344] hover:border-violet-400/50'
+              }`}
+            >
+              {g.label}
+            </button>
+          ))}
+        </div>
+      </CollapsibleToolGroup>
+
+      <CollapsibleToolGroup title="Tone, Temperature & Tint" icon={SlidersHorizontal} defaultOpen={true}>
+        {[
+          { key: 'ccBrightness', label: 'Brightness', min: -40, max: 40, step: 2, val: activeClip.ccBrightness ?? 0 },
+          { key: 'ccContrast', label: 'Contrast', min: -40, max: 40, step: 2, val: activeClip.ccContrast ?? 0 },
+          { key: 'ccSaturation', label: 'Saturation', min: -60, max: 60, step: 2, val: activeClip.ccSaturation ?? 0 },
+          { key: 'ccTemperature', label: 'Temperature (Cool / Warm)', min: -50, max: 50, step: 2, val: activeClip.ccTemperature ?? 0 },
+          { key: 'ccTint', label: 'Tint (Green / Magenta)', min: -50, max: 50, step: 2, val: activeClip.ccTint ?? 0 },
+        ].map((ctrl) => (
+          <div key={ctrl.key} className="space-y-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">{ctrl.label}</span>
+              <CompactNumberInput
+                ariaLabel={ctrl.label}
+                value={ctrl.val}
+                min={ctrl.min}
+                max={ctrl.max}
+                step={ctrl.step}
+                decimals={0}
+                onChange={(v) => onUpdateClip(activeClip.id, { [ctrl.key]: v })}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label={ctrl.label}
+              min={ctrl.min}
+              max={ctrl.max}
+              step={ctrl.step}
+              value={ctrl.val}
+              onChange={(e) => onUpdateClip(activeClip.id, { [ctrl.key]: Number(e.target.value) })}
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+          </div>
+        ))}
+      </CollapsibleToolGroup>
+
+      <CollapsibleToolGroup title="Clarity & Sharpening" icon={Zap} defaultOpen={true}>
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">Sharpness</span>
+              <CompactNumberInput
+                ariaLabel="Sharpness"
+                value={activeClip.sharpness ?? 0}
+                min={0}
+                max={100}
+                step={5}
+                decimals={0}
+                suffix="%"
+                onChange={(v) => onUpdateClip(activeClip.id, { sharpness: v })}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Sharpness"
+              min={0}
+              max={100}
+              step={5}
+              value={activeClip.sharpness ?? 0}
+              onChange={(e) => onUpdateClip(activeClip.id, { sharpness: Number(e.target.value) })}
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">Sharpness Edge</span>
+              <CompactNumberInput
+                ariaLabel="Sharpness Edge"
+                value={activeClip.sharpnessEdge ?? 0}
+                min={0}
+                max={100}
+                step={5}
+                decimals={0}
+                suffix="%"
+                onChange={(v) => onUpdateClip(activeClip.id, { sharpnessEdge: v })}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Sharpness Edge"
+              min={0}
+              max={100}
+              step={5}
+              value={activeClip.sharpnessEdge ?? 0}
+              onChange={(e) => onUpdateClip(activeClip.id, { sharpnessEdge: Number(e.target.value) })}
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+          </div>
+        </div>
+      </CollapsibleToolGroup>
+    </div>
+  );
+
+  const renderAiTab = () => {
+    const subsOn = activeClip.captionStyle !== 'none';
+    const hookOn = Boolean(activeClip.onScreenTextEnabled);
+    const sfxOn = Boolean(activeClip.sfxEnabled);
+    const anyAiOn = subsOn || hookOn || sfxOn;
+
+    return (
+      <div className="space-y-3 animate-ui-enter">
+        {aiMode === 'offline' && (
+          <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 text-[11px] text-slate-300 space-y-1.5">
+            <p className="leading-snug">
+              <strong className="text-white">Offline Mode Active:</strong> Auto-Edit, Smart Trim, Captions, and Auto SFX run locally.
+            </p>
+            {onAiModeChange && (
+              <button
+                type="button"
+                onClick={() => onAiModeChange('normal')}
+                className="ui-btn-secondary border px-2 py-1 rounded text-[10px] font-semibold cursor-pointer"
+              >
+                Switch to Normal Mode
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Master AI Auto-Kit */}
+        <CollapsibleToolGroup
+          title="Master AI Auto-Kit"
+          icon={Sparkles}
+          defaultOpen={true}
+          forceOpen={highlightedToolAnchor === 'tool-ai-auto-kit'}
+          toolAnchorId="tool-ai-auto-kit"
+          isHighlighted={highlightedToolAnchor === 'tool-ai-auto-kit'}
+          headerRight={
+            <button
+              type="button"
+              onClick={toggleAllAiLayers}
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                anyAiOn ? 'bg-violet-600 text-white border-violet-500' : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+              }`}
+            >
+              {anyAiOn ? 'All AI: ON' : 'All AI: OFF'}
+            </button>
+          }
+        >
+          <div className="grid grid-cols-3 gap-1">
+            <button
+              type="button"
+              onClick={toggleCaptionsEnabled}
+              className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                subsOn ? 'bg-violet-600 border-violet-500 text-white' : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+              }`}
+            >
+              Subtitles: {subsOn ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateClip(activeClip.id, { onScreenTextEnabled: !hookOn })}
+              className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                hookOn ? 'bg-violet-600 border-violet-500 text-white' : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+              }`}
+            >
+              Hook: {hookOn ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateClip(activeClip.id, { sfxEnabled: !sfxOn })}
+              className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                sfxOn ? 'bg-violet-600 border-violet-500 text-white' : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+              }`}
+            >
+              SFX: {sfxOn ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={isRegeneratingAll}
+            onClick={onRegenerateAllAiWithFeedback}
+            className="ui-btn-primary w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {isRegeneratingAll ? 'Regenerating AI Layers...' : 'Regenerate All AI Layers'}
+          </button>
+        </CollapsibleToolGroup>
+
+        {/* AI Auto Edit Studio */}
+        {onAutoEditClip && (
+          <CollapsibleToolGroup
+            title="AI Auto Edit Studio"
+            summary={
+              activeClip.aiEditDecisions?.length
+                ? `${activeClip.aiEditDecisions.filter((d) => d.enabled !== false).length} cuts`
+                : undefined
+            }
+            icon={Wand2}
+            defaultOpen={true}
+            forceOpen={highlightedToolAnchor === 'tool-ai-auto-edit'}
+            toolAnchorId="tool-ai-auto-edit"
+            isHighlighted={highlightedToolAnchor === 'tool-ai-auto-edit'}
+          >
+            <div className="space-y-1.5">
+              {AI_EDIT_STYLES.map((styleMeta) => {
+                const active = selectedAutoEditStyle === styleMeta.id;
+                return (
+                  <button
+                    key={styleMeta.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectAutoEditStyle(styleMeta.id);
+                      if (styleMeta.id === 'phonk-skull') {
+                        const nextPatch: Partial<ClipCandidate> = {
+                          skullFraming:
+                            activeClip.skullFraming || (activeClip.cropMode === 'split' ? 'split' : 'auto'),
+                          skullConfig: activeClip.skullConfig || {},
+                          censorProfanity: activeClip.censorProfanity ?? true,
+                          endingEffect: 'skull',
+                          impactFlash: true,
+                          impactFlashMode:
+                            resolvedSkullCfg.variant === 'gta-police'
+                              ? 'police'
+                              : activeClip.impactFlashMode || 'white',
+                          impactShake: false,
+                        };
+                        if (!activeClip.backgroundMusicEnabled) {
+                          nextPatch.backgroundMusicEnabled = true;
+                          nextPatch.backgroundMusicTrack = 'joyful-chess';
+                          nextPatch.backgroundMusicVolume = activeClip.backgroundMusicVolume ?? 0.42;
+                          nextPatch.backgroundMusicStartBoundSec = 46;
+                          nextPatch.backgroundMusicEndSec = 113;
+                        }
+                        onUpdateClip(activeClip.id, nextPatch);
+                      }
+                    }}
+                    className={`w-full text-left rounded-lg border p-2 cursor-pointer transition-all ${
+                      active
+                        ? 'bg-violet-600 border-violet-500 text-white'
+                        : 'bg-[#1B1833] border-[#312C56] text-slate-200 hover:border-violet-400/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span>{styleMeta.label}</span>
+                      {activeClip.aiEditStyle === styleMeta.id && (
+                        <span className="text-[10px] font-mono text-emerald-300">Applied</span>
+                      )}
+                    </div>
+                    <p className={`text-[10px] mt-0.5 ${active ? 'text-violet-100' : 'text-slate-400'}`}>
+                      {styleMeta.summary}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(selectedAutoEditStyle === 'phonk-skull' ||
+              activeClip.aiEditStyle === 'phonk-skull' ||
+              activeClip.endingEffect === 'skull') && (
+              <div className="space-y-2 pt-1">
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'auto', label: 'Auto' },
+                      { id: 'split', label: 'Split Screen' },
+                      { id: 'fill', label: 'Full Screen' },
+                    ] as Array<{ id: SkullFramingMode; label: string }>
+                  ).map((fr) => (
+                    <button
+                      key={fr.id}
+                      type="button"
+                      onClick={() => {
+                        const patch: Partial<ClipCandidate> = { skullFraming: fr.id };
+                        if (fr.id === 'split') {
+                          patch.cropMode = 'split';
+                          patch.splitSource = activeClip.splitSource || 'self';
+                          patch.splitRatio = activeClip.splitRatio ?? 0.42;
+                          patch.splitDivider = activeClip.splitDivider ?? true;
+                          patch.splitTopCrop = topCrop;
+                          patch.splitBottomCrop = bottomCrop;
+                        } else if (fr.id === 'fill') {
+                          patch.cropMode = 'fill';
+                          const cleaned = buildDisableSplitDecisions(activeClip);
+                          if (cleaned) patch.aiEditDecisions = cleaned;
+                        }
+                        onUpdateClip(activeClip.id, patch);
+                      }}
+                      className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                        (activeClip.skullFraming || 'auto') === fr.id
+                          ? 'bg-violet-600 text-white border-violet-500'
+                          : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                      }`}
+                    >
+                      {fr.label}
+                    </button>
+                  ))}
+                </div>
+                {renderSkullPackControls(true)}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={isRunningAutoEdit}
+              onClick={() => void onRunAutoEdit()}
+              className="ui-btn-primary w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {isRunningAutoEdit ? 'Building AI Auto-Edit...' : 'Run AI Auto-Edit'}
+            </button>
+            {autoEditStatusNote && (
+              <p className="text-[11px] text-slate-200 bg-[#0F0E1E] border border-[#262344] rounded-lg p-2">
+                {autoEditStatusNote}
+              </p>
+            )}
+          </CollapsibleToolGroup>
+        )}
+
+        {/* AI 2-Second Hook Detector & Virality Score */}
+        <CollapsibleToolGroup
+          title="2s Hook Detector & Virality Score"
+          summary={`Hook ${activeHookScore} · Score ${activeClip.viralityScore}`}
+          icon={Zap}
+          defaultOpen={true}
+          forceOpen={
+            highlightedToolAnchor === 'tool-ai-hook-detector' ||
+            highlightedToolAnchor === 'tool-ai-score'
+          }
+          toolAnchorId="tool-ai-hook-detector"
+          isHighlighted={
+            highlightedToolAnchor === 'tool-ai-hook-detector' ||
+            highlightedToolAnchor === 'tool-ai-score'
+          }
+        >
+          <div id="tool-ai-score" className="space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className={`text-xs font-semibold ${activeHookTone.textClass}`}>
+                  {activeHookTone.label} · {activeClip.hookType || activeClip.hookAnalysis?.hookType || 'Unscanned'}
+                </p>
+                <p className="text-[10px] font-mono text-slate-400 tabular-nums mt-0.5">
+                  Window: {formatTimecode(activeHookWindow.hookTimestampStart, true)} –{' '}
+                  {formatTimecode(activeHookWindow.hookTimestampEnd, true)}
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <div className={`text-xl font-mono font-bold tabular-nums ${activeHookTone.textClass}`}>
+                  {activeHookScore}<span className="text-[11px] text-slate-500">/100</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSeekTo(activeHookWindow.hookTimestampStart)}
+                  className="text-[10px] font-semibold text-violet-300 hover:text-white cursor-pointer"
+                >
+                  Play 2s Hook
+                </button>
+              </div>
+            </div>
+
+            <div className="h-1.5 rounded-full bg-[#1B1833] overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${activeHookTone.barClass}`}
+                style={{ width: `${activeHookScore}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {onDetectClipHook && (
+                <button
+                  type="button"
+                  disabled={isDetectingClipHook || Boolean(isDetectingProjectHooks)}
+                  onClick={() => void onRunSingleClipHookScan()}
+                  className="ui-btn-primary py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {isDetectingClipHook ? 'Analyzing...' : 'Analyze Clip 2s Hook'}
+                </button>
+              )}
+              {onDetectProjectHooks && (
+                <button
+                  type="button"
+                  disabled={Boolean(isDetectingProjectHooks) || isDetectingClipHook}
+                  onClick={() => void onRunProjectHookScan('clips')}
+                  className="ui-btn-secondary border py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {isDetectingProjectHooks === 'clips' ? 'Scanning...' : 'Scan & Rank All'}
+                </button>
+              )}
+            </div>
+
+            {onDetectProjectHooks && (
+              <button
+                type="button"
+                disabled={Boolean(isDetectingProjectHooks) || isDetectingClipHook}
+                onClick={() => void onRunProjectHookScan('discover')}
+                className="ui-btn-secondary border w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {isDetectingProjectHooks === 'discover'
+                  ? 'Discovering High-Hook Clips...'
+                  : `Discover New >${HOOK_PRIORITY_THRESHOLD} Hook Clips`}
+              </button>
+            )}
+
+            {hookDetectorError && (
+              <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+                {hookDetectorError}
+              </p>
+            )}
+            {hookDetectorNote && !hookDetectorError && (
+              <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-200">
+                {hookDetectorNote}
+              </p>
+            )}
+
+            {/* Virality Score Breakdown */}
+            <div className="pt-2 border-t border-[#262344] space-y-2">
+              <div className="flex items-baseline justify-between text-xs">
+                <span className={`font-semibold ${scoreTone.textClass}`}>Virality: {scoreTone.label}</span>
+                <span className="font-mono font-bold text-white tabular-nums">{activeClip.viralityScore}/100</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { label: 'Hook', val: activeClip.scoreBreakdown.hook },
+                    { label: 'Flow', val: activeClip.scoreBreakdown.flow },
+                    { label: 'Value', val: activeClip.scoreBreakdown.value },
+                    { label: 'Share', val: activeClip.scoreBreakdown.trend },
+                  ] as const
+                ).map((m) => (
+                  <div key={m.label} className="space-y-0.5">
+                    <div className="flex justify-between text-[10px]">
+                      <span className="text-slate-400">{m.label}</span>
+                      <span className="font-mono text-slate-200">{m.val}</span>
+                    </div>
+                    <div className="h-1 rounded-full bg-[#1B1833] overflow-hidden">
+                      <div className="h-full bg-violet-500 rounded-full" style={{ width: `${m.val}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {activeClip.hook && (
+              <div className="pt-2 border-t border-[#262344] space-y-1.5">
+                <p className="text-[11px] text-slate-200 bg-[#0F0E1E] border border-[#262344] rounded p-2">
+                  “{activeClip.hook}”
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateClip(activeClip.id, {
+                        onScreenTextEnabled: true,
+                        onScreenTexts: [
+                          {
+                            id: `ost_hook_${Date.now().toString(36)}`,
+                            text: activeClip.hook.trim(),
+                            start: activeClip.startTime,
+                            end: activeClip.endTime,
+                          },
+                        ],
+                      });
+                    }}
+                    className="ui-btn-secondary border py-1 px-2 rounded text-[11px] font-semibold cursor-pointer"
+                  >
+                    Use as Overlay Text
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const baseBanner = resolveGamingHookBannerConfig(activeClip.gamingHookBanner);
+                      onUpdateClip(activeClip.id, {
+                        gamingHookBanner: {
+                          ...baseBanner,
+                          enabled: true,
+                          text: formatHookLinesFromText(activeClip.hook.trim()),
+                        },
+                      });
+                    }}
+                    className="ui-btn-secondary border py-1 px-2 rounded text-[11px] font-semibold cursor-pointer"
+                  >
+                    Put in Hook Bar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <ScoreTitleCaptionGenerator
+              clip={activeClip}
+              onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+              onGenerateTitleAndCaption={onAiRewriteClip}
+              onOpenHookBar={() => {
+                onTabChange('text');
+                onTextSubTabChange('hook');
+              }}
+            />
+          </div>
+        </CollapsibleToolGroup>
+
+        {/* One-Click Enhancers & AI Custom Prompt / Rewriter */}
+        <CollapsibleToolGroup title="Smart Enhancers, Prompt & Hook Rewriter" icon={Scissors} defaultOpen={false}>
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={isAiTrimming}
+              onClick={onAiSmartTrim}
+              className="ui-btn-secondary border w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {isAiTrimming ? 'Trimming Silence...' : 'AI Smart Trim Dead Air'}
+            </button>
+            <button
+              type="button"
+              disabled={isAiEditing}
+              onClick={() => void onAiEditAction('polish')}
+              className="ui-btn-primary w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {isAiEditing ? 'Polishing Clip...' : 'AI Auto-Style & Highlight Words'}
+            </button>
+            <button
+              type="button"
+              onClick={applyViralReactionPreset}
+              className="ui-btn-secondary border w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              Viral Reaction Split (HDR + Pop + Busted)
+            </button>
+            {aiTrimNote && <p className="text-[11px] text-slate-300 bg-[#0F0E1E] p-2 rounded">{aiTrimNote}</p>}
+            {aiEditNote && <p className="text-[11px] text-slate-100 bg-[#0F0E1E] border border-violet-500/40 p-2 rounded">{aiEditNote}</p>}
+
+            <div className="pt-2 border-t border-[#262344] space-y-2">
+              <textarea
+                rows={2}
+                value={aiEditPrompt}
+                onChange={(e) => onAiEditPromptChange(e.target.value)}
+                placeholder="Ask AI to edit this clip (e.g. square 1:1 with amber captions)"
+                className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 resize-none"
+              />
+              <button
+                type="button"
+                disabled={isAiEditing || !aiEditPrompt.trim()}
+                onClick={() => void onAiEditAction('custom')}
+                className="ui-btn-primary w-full py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {isAiEditing ? 'Applying AI Edits...' : 'Apply Custom AI Edit'}
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-[#262344] space-y-2">
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: 'viral', label: 'Viral' },
+                    { id: 'curiosity', label: 'Curiosity' },
+                    { id: 'bold', label: 'Bold' },
+                    { id: 'educational', label: 'How-To' },
+                  ] as Array<{ id: AiRewriteTone; label: string }>
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onAiRewriteToneChange(t.id)}
+                    className={`py-1 px-1 rounded text-[10px] font-medium border cursor-pointer ${
+                      aiRewriteTone === t.id
+                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                        : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={isAiRewriting}
+                onClick={onAiRewrite}
+                className="ui-btn-secondary border w-full py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {isAiRewriting ? 'Generating Rewrites...' : 'Generate 3 Hook Variations'}
+              </button>
+              {aiRewriteOptions.map((opt, idx) => {
+                const effectiveOnScreen = pickFullOnScreenText(opt.onScreenBanner, opt.title, opt.hook);
+                return (
+                  <div key={idx} className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1.5">
+                    <p className="text-xs font-semibold text-white">{opt.title}</p>
+                    <p className="text-[11px] text-slate-300">{effectiveOnScreen}</p>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateClip(activeClip.id, { title: opt.title, hook: opt.hook })}
+                        className="ui-btn-secondary border py-1 px-2 rounded text-[10px] font-medium cursor-pointer"
+                      >
+                        Use Title
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(activeClip.id, {
+                            title: opt.title,
+                            hook: opt.hook,
+                            onScreenTextEnabled: true,
+                            onScreenTexts: [
+                              {
+                                id: `ost_rw_${Date.now().toString(36)}`,
+                                text: effectiveOnScreen,
+                                start: activeClip.startTime,
+                                end: Number(activeClip.endTime.toFixed(2)),
+                              },
+                            ],
+                          })
+                        }
+                        className="ui-btn-primary py-1 px-2 rounded text-[10px] font-semibold cursor-pointer"
+                      >
+                        + Overlay Text
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </CollapsibleToolGroup>
+      </div>
+    );
+  };
+
+  const renderAnimationTab = () => {
+    const resolvedBanner = resolveGamingHookBannerConfig(activeClip.gamingHookBanner);
+    return (
+      <div className="space-y-3 animate-ui-enter">
+        {/* Caption Animations & Glow Systems */}
+        <CollapsibleToolGroup
+          title="Caption In / Out & Kinetic Glow"
+          summary={activeClip.captionAnimation || 'word-pop'}
+          icon={Wand2}
+          defaultOpen={true}
+        >
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={selectNewColorCombosMix}
+              className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                isNewColorCombosActive
+                  ? 'bg-violet-600 text-white border-violet-500'
+                  : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+              }`}
+            >
+              5-Color Glow Combos
+            </button>
+            <button
+              type="button"
+              onClick={selectCinematicGlowMixAll}
+              className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                isCinematicGlowMixActive
+                  ? 'bg-violet-600 text-white border-violet-500'
+                  : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+              }`}
+            >
+              Mix 3 Cinematic Glow
+            </button>
+          </div>
+          {(isNewColorCombosActive || isCinematicGlowMixActive) && (
+            <button
+              type="button"
+              onClick={shuffleCinematicGlowColors}
+              className="ui-btn-secondary border w-full py-1 px-2 rounded-lg text-[11px] font-semibold cursor-pointer"
+            >
+              Shuffle Dynamic Beat Colors
+            </button>
+          )}
+          <div className="grid grid-cols-2 gap-1.5">
+            {captionAnimationChoices.map((anim) => {
+              const currentAnim = activeClip.captionAnimation || 'word-pop';
+              const isSel =
+                anim.id === 'cinematic-glow'
+                  ? currentAnim === 'cinematic-glow' && !isCinematicGlowMixActive && !isNewColorCombosActive
+                  : currentAnim === anim.id;
+              return (
+                <button
+                  key={anim.id}
+                  type="button"
+                  onClick={() => selectCaptionAnimation(anim.id)}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-medium text-center cursor-pointer border whitespace-nowrap ${
+                    anim.id === 'neon-outline' || anim.id === 'cinematic-neon' || anim.id === 'cinematic-glow'
+                      ? 'col-span-2'
+                      : ''
+                  } ${
+                    isSel
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  }`}
+                >
+                  {anim.label}
+                </button>
+              );
+            })}
+          </div>
+          {renderNeonOutlineControls()}
+          {activeClip.captionAnimation === 'cinematic-glow' && (
+            <CinematicGlowControls
+              clip={activeClip}
+              currentTime={currentTime}
+              onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+            />
+          )}
+        </CollapsibleToolGroup>
+
+        {/* On-Screen Overlay Text Animation */}
+        <CollapsibleToolGroup
+          title="On-Screen Overlay Animation"
+          summary={activeClip.onScreenTextAnimation || 'none'}
+          icon={Type}
+          defaultOpen={true}
+        >
+          <div className="grid grid-cols-2 gap-1.5">
+            {onScreenAnimationChoices.map((anim) => (
+              <button
+                key={anim.id}
+                type="button"
+                onClick={() => onUpdateClip(activeClip.id, { onScreenTextAnimation: anim.id })}
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                  (activeClip.onScreenTextAnimation || 'none') === anim.id
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                    : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                }`}
+              >
+                {anim.label}
+              </button>
+            ))}
+          </div>
+        </CollapsibleToolGroup>
+
+        {/* Hook Banner Animation & Ending Freeze Stamps */}
+        <CollapsibleToolGroup
+          title="Hook Banner & Ending Stamp Animation"
+          summary={activeClip.endingEffect || 'none'}
+          icon={Sparkles}
+          defaultOpen={true}
+        >
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-medium text-slate-300">Hook Banner Entrance</span>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: 'slide-down', label: 'Slide Down' },
+                  { id: 'pop-slam', label: 'Pop Slam' },
+                  { id: 'wipe-reveal', label: 'Wipe' },
+                  { id: 'fade-rise', label: 'Fade Rise' },
+                  { id: 'kinetic-pulse', label: 'Pulse' },
+                  { id: 'none', label: 'Static' },
+                ] as Array<{ id: GamingHookBannerAnimation; label: string }>
+              ).map((anim) => (
+                <button
+                  key={anim.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateClip(activeClip.id, {
+                      gamingHookBanner: { ...resolvedBanner, animation: anim.id },
+                    })
+                  }
+                  className={`py-1 px-1.5 rounded text-[10px] font-medium border cursor-pointer ${
+                    resolvedBanner.animation === anim.id
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  }`}
+                >
+                  {anim.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between text-[11px] pt-1">
+              <span className="text-slate-300">Entrance Duration</span>
+              <span className="font-mono text-slate-200 tabular-nums">
+                {resolvedBanner.animationDuration.toFixed(2)}s
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label="Hook banner entrance duration"
+              min={0.15}
+              max={1.2}
+              step={0.05}
+              value={resolvedBanner.animationDuration}
+              onChange={(e) =>
+                onUpdateClip(activeClip.id, {
+                  gamingHookBanner: { ...resolvedBanner, animationDuration: Number(e.target.value) },
+                })
+              }
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+            <span className="block text-[11px] font-medium text-slate-300">Ending Freeze Stamp</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'none', label: 'None' },
+                  { id: 'busted', label: 'Busted' },
+                  { id: 'wasted', label: 'Wasted' },
+                  { id: 'tbc', label: 'To Be Cont.' },
+                  { id: 'skull', label: 'Skull' },
+                ] as Array<{ id: EndingEffect; label: string }>
+              ).map((ef) => (
+                <button
+                  key={ef.id}
+                  type="button"
+                  onClick={() => onUpdateClip(activeClip.id, { endingEffect: ef.id })}
+                  className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                    (activeClip.endingEffect || 'none') === ef.id
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  }`}
+                >
+                  {ef.label}
+                </button>
+              ))}
+            </div>
+            {activeClip.endingEffect && activeClip.endingEffect !== 'none' && (
+              <div className="space-y-2 pt-1">
+                {activeClip.endingEffect !== 'skull' ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">Stamp Emoji</span>
+                    <div className="flex items-center gap-1">
+                      {['', '😂', '💀', '🔥', '🤯'].map((em) => (
+                        <button
+                          key={em || 'none'}
+                          type="button"
+                          onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
+                          className={`px-2 py-1 rounded text-xs border cursor-pointer ${
+                            (activeClip.endingEmoji || '') === em
+                              ? 'bg-violet-600 border-violet-500 text-white font-semibold'
+                              : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+                          }`}
+                        >
+                          {em || 'None'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  renderSkullPackControls(true)
+                )}
+              </div>
+            )}
+          </div>
+        </CollapsibleToolGroup>
+      </div>
+    );
+  };
+
+  const renderExportTab = () => {
+    const selectedFps = activeClip.exportFps || 0;
+    return (
+      <div
+        id="tool-normal-export"
+        data-tool-anchor="tool-normal-export"
+        className={`space-y-3 animate-ui-enter ${
+          highlightedToolAnchor === 'tool-normal-export' ? 'ring-2 ring-violet-500/40 rounded-xl p-1' : ''
+        }`}
+      >
+        <CollapsibleToolGroup title="Export Settings" icon={Download} defaultOpen={true}>
+          {/* Format */}
+          <div className="space-y-1">
+            <label className="block text-[11px] font-medium text-slate-300">Format</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setExportFormat('mp4')}
+                className={`py-1.5 px-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  exportFormat === 'mp4'
+                    ? 'bg-violet-600 text-white border-violet-500'
+                    : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                }`}
+              >
+                MP4 Video (H.264)
+              </button>
+              <button
+                type="button"
+                onClick={() => setExportFormat('srt')}
+                className={`py-1.5 px-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  exportFormat === 'srt'
+                    ? 'bg-violet-600 text-white border-violet-500'
+                    : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                }`}
+              >
+                SRT Subtitles
+              </button>
+            </div>
+          </div>
+
+          {/* Resolution / Quality */}
+          <div className="space-y-1 pt-1">
+            <label className="block text-[11px] font-medium text-slate-300">Resolution &amp; Quality</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: '720p', label: '720p HD' },
+                  { id: '1080p', label: '1080p Full HD' },
+                ] as Array<{ id: ExportQuality; label: string }>
+              ).map((q) => (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => onExportQualityChange(q.id)}
+                  className={`py-1.5 px-2 rounded-lg font-mono text-xs border cursor-pointer ${
+                    exportQuality === q.id
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  }`}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Frame Rate */}
+          <div className="space-y-1 pt-1">
+            <label className="block text-[11px] font-medium text-slate-300">Frame Rate</label>
+            <div className="grid grid-cols-4 gap-1 font-mono text-[11px]">
+              {[
+                { val: 0, label: 'Auto' },
+                { val: 24, label: '24 fps' },
+                { val: 30, label: '30 fps' },
+                { val: 60, label: '60 fps' },
+              ].map((fpsOpt) => (
+                <button
+                  key={fpsOpt.val}
+                  type="button"
+                  onClick={() =>
+                    onUpdateClip(activeClip.id, {
+                      exportFps: fpsOpt.val === 0 ? undefined : fpsOpt.val,
+                    })
+                  }
+                  className={`py-1.5 rounded border cursor-pointer ${
+                    selectedFps === fpsOpt.val
+                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  }`}
+                >
+                  {fpsOpt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Clean Tabular Spec Readout */}
+          <div className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2.5 space-y-1.5 text-[11px]">
+            <div className="flex justify-between text-slate-400">
+              <span>Aspect Ratio</span>
+              <span className="font-mono text-slate-200 tabular-nums">{activeClip.aspectRatio}</span>
+            </div>
+            <div className="flex justify-between text-slate-400">
+              <span>Duration</span>
+              <span className="font-mono text-slate-200 tabular-nums">
+                {formatDurationLabel(clipDur)}
+              </span>
+            </div>
+            <div className="flex justify-between text-slate-400">
+              <span>Burned Layers</span>
+              <span className="text-slate-200 text-right truncate max-w-[165px]">
+                {[
+                  activeClip.captionStyle !== 'none' ? 'Captions' : null,
+                  activeClip.onScreenTextEnabled ? 'Overlay' : null,
+                  activeClip.gamingHookBanner?.enabled ? 'Hook Bar' : null,
+                  activeClip.sfxEnabled ? 'SFX' : null,
+                ]
+                  .filter(Boolean)
+                  .join(', ') || 'Clean Video'}
+              </span>
+            </div>
+          </div>
+
+          {exportError && (
+            <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+              {exportError}
+            </div>
+          )}
+
+          {exportFormat === 'mp4' ? (
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={() => void onExport()}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-60 shadow-md shadow-violet-950/60"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              <span>{isExporting ? exportStage || 'Rendering MP4...' : 'Export MP4 Clip'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => downloadSrtFile(activeClip)}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-semibold cursor-pointer shadow-md shadow-violet-950/60"
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              <span>Download SRT Subtitles</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => downloadSrtFile(activeClip)}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 text-[11px] font-medium cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Export Companion .SRT File</span>
+          </button>
+
+          {latestExportForActive && !isExporting && (() => {
+            const rec = latestExportForActive.record;
+            const directHref =
+              exportDownloadBlobUrl?.exportId === rec.id ? exportDownloadBlobUrl.url : null;
+            if (directHref) {
+              return (
+                <a
+                  href={directHref}
+                  download={rec.filename}
+                  className="w-full flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-3 py-2 text-xs text-emerald-200 hover:bg-emerald-500/20 cursor-pointer"
+                >
+                  <span className="truncate font-medium">
+                    {latestExportForActive.isOutdated ? 'Previous: ' : 'Ready: '}
+                    {rec.filename}
+                  </span>
+                  <span className="font-semibold underline shrink-0 ml-2">Download MP4</span>
+                </a>
+              );
+            }
+            return (
+              <button
+                type="button"
+                disabled={isDownloadingExport}
+                onClick={() => void onDownloadRecord(rec)}
+                className="w-full flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-3 py-2 text-xs text-emerald-200 hover:bg-emerald-500/20 cursor-pointer disabled:opacity-60 text-left"
+              >
+                <span className="truncate font-medium">
+                  {latestExportForActive.isOutdated ? 'Previous: ' : 'Ready: '}
+                  {rec.filename}
+                </span>
+                <span className="font-semibold underline shrink-0 ml-2">
+                  {isDownloadingExport
+                    ? `Saving${downloadProgressPct !== null ? ` (${downloadProgressPct}%)` : ''}...`
+                    : 'Download MP4'}
+                </span>
+              </button>
+            );
+          })()}
+        </CollapsibleToolGroup>
+      </div>
+    );
+  };
+
+  return (
+    <aside
+      aria-label="Contextual property inspector"
+      className="border-t lg:border-t-0 lg:border-l border-[#1E1A36] bg-[#0D0B1B] flex flex-col lg:h-full lg:min-h-0"
+    >
+      {/* Contextual Selection Header */}
+      <div className="px-3 py-2 border-b border-[#1E1A36] bg-[#110F22] flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold text-white truncate">{selectedContextLabel}</p>
+          <p className="text-[10px] text-slate-400 truncate">
+            {activeClip.title} · <span className="font-mono">{formatDurationLabel(clipDur)}</span>
+          </p>
+        </div>
+        {selectedElement !== 'none' && (
+          <button
+            type="button"
+            onClick={onClearSelectedElement}
+            title="Clear timeline track focus"
+            aria-label="Clear timeline selection"
+            className="p-1 rounded-md border border-[#2B274B] bg-[#17142D] text-slate-300 hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* 7 Independent Tab Navigation */}
+      <div
+        role="tablist"
+        aria-label="Property inspector tabs"
+        className="px-2 py-1.5 border-b border-[#1E1A36] bg-[#0B0A16] flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0"
+      >
+        {RIGHT_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              title={tab.tooltip}
+              onClick={() => {
+                onTabChange(tab.id);
+                scrollContainerRef.current?.scrollTo({ top: 0 });
+              }}
+              className={`px-2 py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                active
+                  ? 'bg-gradient-to-br from-violet-600 to-purple-600 border-violet-400/60 text-white font-semibold shadow-sm shadow-violet-950/60'
+                  : 'bg-[#131124] border-[#242042] text-slate-400 hover:text-white hover:border-violet-400/40'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="leading-none">{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Strictly ONE Tab Content Rendered at a Time */}
+      <div
+        ref={scrollContainerRef}
+        className="lg:flex-1 lg:overflow-y-auto p-3 bg-[#0B0A17]"
+      >
+        {activeTab === 'video' && renderVideoTab()}
+        {activeTab === 'audio' && renderAudioTab()}
+        {activeTab === 'text' && renderTextTab()}
+        {activeTab === 'adjust' && renderAdjustTab()}
+        {activeTab === 'ai' && renderAiTab()}
+        {activeTab === 'animation' && renderAnimationTab()}
+        {activeTab === 'export' && renderExportTab()}
+      </div>
+    </aside>
+  );
+}
