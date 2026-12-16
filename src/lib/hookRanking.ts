@@ -202,3 +202,16 @@ export function buildHookAnalysisSummary(input: {
     analyzedAt: input.analyzedAt || new Date().toISOString(),
   };
 }
+
+export function getClipQualityBadge(
+  clip: Pick<HookRankableClip, 'hookScore' | 'scoreBreakdown' | 'viralityScore' | 'hookAnalysis'>,
+  isTopRanked = false
+): 'Best' | 'Good' {
+  if (isTopRanked) return 'Best';
+  const hookScore = getEffectiveHookScore(clip);
+  if (hookScore > HOOK_PRIORITY_THRESHOLD || (clip.viralityScore || 0) >= 88) {
+    return 'Best';
+  }
+  return 'Good';
+}
+

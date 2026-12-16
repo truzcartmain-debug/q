@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  formatRelativeTimeLabel,
   mapRawCuesToClipTimeline,
   parseRawSubtitleCues,
   parseUploadedSubtitleFile,
+  snapTimeToStep,
 } from './format.ts';
 
 test('parseRawSubtitleCues parses both double-newline and single-newline separated SRT cues', () => {
@@ -119,5 +121,19 @@ Closing line`;
   assert.equal(subClip.captions[0].start, 31.5);
   assert.equal(subClip.captions[1].start, 92);
   assert.equal(subClip.captions[2].end, 152);
+});
+
+test('formatRelativeTimeLabel and snapTimeToStep format and quantize timestamps cleanly', () => {
+  const now = Date.UTC(2026, 5, 10, 12, 0, 0);
+  assert.equal(formatRelativeTimeLabel(now - 20_000, now), 'Just now');
+  assert.equal(formatRelativeTimeLabel(now - 18 * 60_000, now), '18m ago');
+  assert.equal(formatRelativeTimeLabel(now - 2 * 3600_000, now), '2h ago');
+  assert.equal(formatRelativeTimeLabel(now - 3 * 86400_000, now), '3d ago');
+  assert.equal(formatRelativeTimeLabel(undefined, now), 'Saved');
+
+  assert.equal(snapTimeToStep(12.37, 0.25, 0, 30), 12.25);
+  assert.equal(snapTimeToStep(12.42, 0.25, 0, 30), 12.5);
+  assert.equal(snapTimeToStep(-2, 0.25, 0, 30), 0);
+  assert.equal(snapTimeToStep(35, 0.25, 0, 30), 30);
 });
 

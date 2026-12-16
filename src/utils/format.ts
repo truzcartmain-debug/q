@@ -18,6 +18,37 @@ export function formatDurationLabel(seconds: number): string {
   return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
 }
 
+export function formatRelativeTimeLabel(
+  isoOrMs?: string | number | null,
+  nowMs = Date.now()
+): string {
+  if (isoOrMs === undefined || isoOrMs === null || isoOrMs === '') return 'Saved';
+  const ts = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs);
+  if (!Number.isFinite(ts)) return 'Saved';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  const diffMonth = Math.floor(diffDay / 30);
+  return `${diffMonth}mo ago`;
+}
+
+export function snapTimeToStep(
+  rawSec: number,
+  stepSec = 0.25,
+  minSec = 0,
+  maxSec = Number.POSITIVE_INFINITY
+): number {
+  const safeStep = stepSec > 0 ? stepSec : 0.25;
+  const snapped = Math.round(rawSec / safeStep) * safeStep;
+  const clamped = Math.max(minSec, Math.min(maxSec, snapped));
+  return Number(clamped.toFixed(2));
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
+  BarChart3,
   Bookmark,
   Check,
   ChevronDown,
@@ -107,6 +108,7 @@ import {
   SubtitleUploadTimingMode,
 } from '../utils/format';
 import {
+  getClipQualityBadge,
   getEffectiveHookScore,
   getEffectiveHookWindow,
   HOOK_PRIORITY_THRESHOLD,
@@ -204,6 +206,7 @@ interface StudioWorkspaceProps {
   onDeleteCustomSkull?: (skullId: string) => void;
   onCreateCustomClip: (startTime: number, endTime: number) => void;
   onDuplicateClip: (clip: ClipCandidate) => void;
+  onSplitClipAtTime?: (clip: ClipCandidate, splitTime: number) => void;
   onDeleteClip: (clipId: string) => void;
   onSyncCaptions: (clip: ClipCandidate, language?: SubtitleLanguage) => Promise<void>;
   onAutoSubtitleAll?: (language?: SubtitleLanguage, forceAll?: boolean) => Promise<void>;
@@ -340,6 +343,7 @@ export function StudioWorkspace({
   onDeleteCustomSkull,
   onCreateCustomClip,
   onDuplicateClip,
+  onSplitClipAtTime,
   onDeleteClip,
   onSyncCaptions,
   onAutoSubtitleAll,
@@ -494,6 +498,7 @@ export function StudioWorkspace({
   const [selectedDecisionId, setSelectedDecisionId] = useState<string | null>(null);
   const [highlightedToolAnchor, setHighlightedToolAnchor] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const inspectorScrollRef = useRef<HTMLDivElement | null>(null);
   const [isDetectingProjectHooks, setIsDetectingProjectHooks] = useState<
     'clips' | 'discover' | null
   >(null);
@@ -2220,733 +2225,812 @@ export function StudioWorkspace({
   ];
 
   return (
-    <div className="min-h-[calc(100dvh-7rem)] lg:h-[calc(100vh-3.5rem)] flex flex-col lg:grid lg:grid-cols-[272px_1fr_360px] xl:grid-cols-[72px_292px_1fr_382px] lg:overflow-hidden bg-[#080712] text-slate-100">
-      {/* FAR-LEFT SLIM WORKSPACE RAIL (Desktop XL) */}
-      <nav
-        aria-label="Studio workspace rail"
-        className="hidden xl:flex flex-col items-center justify-between py-3 px-2 border-r border-[#201C3B] bg-[#0B0A16] shrink-0"
-      >
-        <div className="flex flex-col items-center gap-2 w-full">
-          <button
-            type="button"
-            onClick={() => onNavigateTab?.('home')}
-            title="Home"
-            className="w-full py-2 px-1 rounded-xl text-slate-400 hover:text-white hover:bg-[#17142D] flex flex-col items-center gap-1 transition-colors cursor-pointer"
-          >
-            <Home className="w-4 h-4" aria-hidden="true" />
-            <span className="text-[10px] font-medium leading-none">Home</span>
-          </button>
-
-          <button
-            type="button"
-            aria-current="page"
-            title="Video Studio"
-            className="w-full py-2 px-1 rounded-xl bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-md shadow-violet-950/70 flex flex-col items-center gap-1 cursor-pointer"
-          >
-            <Film className="w-4 h-4" aria-hidden="true" />
-            <span className="text-[10px] font-semibold leading-none">Studio</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab?.('library')}
-            title="Projects & Library"
-            className="w-full py-2 px-1 rounded-xl text-slate-400 hover:text-white hover:bg-[#17142D] flex flex-col items-center gap-1 transition-colors cursor-pointer"
-          >
-            <LayoutGrid className="w-4 h-4" aria-hidden="true" />
-            <span className="text-[10px] font-medium leading-none">Library</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const input = document.querySelector<HTMLInputElement>('input[aria-label="Search studio tools"]');
-              input?.focus();
-            }}
-            title="Quick Jump to Tools (/)"
-            className="w-full py-2 px-1 rounded-xl text-slate-400 hover:text-white hover:bg-[#17142D] flex flex-col items-center gap-1 transition-colors cursor-pointer"
-          >
-            <Wrench className="w-4 h-4" aria-hidden="true" />
-            <span className="text-[10px] font-medium leading-none">Tools</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenAiUsage) {
-                onOpenAiUsage();
-              } else {
-                setAiRoutingExpanded(true);
-              }
-            }}
-            title="AI Engine & Limits"
-            className="w-full py-2 px-1 rounded-xl text-slate-400 hover:text-white hover:bg-[#17142D] flex flex-col items-center gap-1 transition-colors cursor-pointer"
-          >
-            <Settings className="w-4 h-4" aria-hidden="true" />
-            <span className="text-[10px] font-medium leading-none">Settings</span>
-          </button>
-        </div>
-
-        <div className="flex flex-col items-center gap-2.5 w-full pt-3 border-t border-[#201C3B]">
-          <button
-            type="button"
-            onClick={() => onOpenAiUsage?.()}
-            title="AI Usage & Model Status"
-            className="w-full py-2 px-1 rounded-xl border border-violet-500/35 bg-gradient-to-b from-violet-600/20 to-purple-700/20 hover:from-violet-600/35 hover:to-purple-700/35 text-violet-200 flex flex-col items-center gap-1 transition-all cursor-pointer"
-          >
-            <Crown className="w-4 h-4 text-violet-300" aria-hidden="true" />
-            <span className="text-[10px] font-semibold leading-tight text-center">AI Pro</span>
-          </button>
-
-          {onOpenAuth && (
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              title={authUser ? `Signed in as ${authUser.name || authUser.email}` : 'Sign in or create account'}
-              className="w-9 h-9 rounded-full border border-violet-400/50 bg-[#1A1634] hover:border-violet-300 text-xs font-bold text-violet-200 flex items-center justify-center cursor-pointer transition-colors"
-            >
-              {authUser?.name
-                ? authUser.name.charAt(0).toUpperCase()
-                : authUser?.email
-                  ? authUser.email.charAt(0).toUpperCase()
-                  : 'G'}
-            </button>
-          )}
-        </div>
-      </nav>
-      {/* MOBILE CLIP SWITCHER BAR */}
-      <div className="lg:hidden bg-[#141226] border-b border-[#262344] px-3 py-2.5 space-y-2 shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-100 shrink-0">
-              Clips ({project.clips.length})
-            </span>
-            {allProjects.length > 1 && onSwitchProject ? (
-              <select
-                aria-label="Switch uploaded video"
-                value={project.id}
-                onChange={(e) => onSwitchProject(e.target.value)}
-                className="text-[11px] text-slate-200 bg-[#0F0E1E] border border-[#312C56] rounded-md px-1.5 py-0.5 max-w-[160px] truncate focus:outline-none focus:border-violet-500"
-              >
-                {allProjects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.originalName} ({p.clips.length}c)
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="text-[11px] text-slate-400 truncate">{project.originalName}</span>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onDetectProjectHooks && (
-              <button
-                type="button"
-                disabled={Boolean(isDetectingProjectHooks)}
-                onClick={() => handleRunProjectHookScan('clips')}
-                className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <Zap
-                  className={`w-3 h-3 text-emerald-400 ${
-                    isDetectingProjectHooks ? 'animate-pulse' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{isDetectingProjectHooks ? 'Scanning...' : '2s Hooks'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={reanalyzing}
-              onClick={onReanalyzeProject}
-              className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
-            >
-              <RefreshCw className={`w-3 h-3 ${reanalyzing ? 'animate-spin' : ''}`} aria-hidden="true" />
-              <span>{reanalyzing ? 'Running...' : 'Re-detect'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const start = Math.max(0, Math.min(currentTime, Math.max(0, project.duration - 15)));
-                const end = Math.min(project.duration, start + Math.min(30, project.duration - start));
-                onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
-              }}
-              className="ui-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-3 h-3" aria-hidden="true" />
-              <span>New</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
-          {sortedClips.map((clip, index) => {
-            const isActive = clip.id === activeClip.id;
-            const hookScore = getEffectiveHookScore(clip);
-            const hookTone = getHookScoreTone(hookScore);
-            const hookWin = getEffectiveHookWindow(clip);
-            return (
-              <button
-                key={clip.id}
-                type="button"
-                onClick={() => onSelectClip(clip.id)}
-                className={`ui-card-hover min-w-[185px] max-w-[215px] text-left rounded-lg border px-2.5 py-2 shrink-0 transition-all cursor-pointer ${
-                  isActive
-                    ? 'border-violet-500 bg-violet-600/20 text-white shadow-xs shadow-violet-950/60'
-                    : 'border-[#262344] bg-[#1B1833] text-slate-200 hover:border-violet-400/50'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
-                  <span className={`truncate ${isActive ? 'text-violet-200' : 'text-slate-400'}`}>
-                    #{String(index + 1).padStart(2, '0')} · {clip.hookType || clip.category}
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-0.5 font-semibold shrink-0 ${
-                      isActive ? 'text-white' : hookTone.textClass
-                    }`}
-                  >
-                    {hookTone.isPriority && <Zap className="w-2.5 h-2.5" aria-hidden="true" />}
-                    Hook {hookScore}
-                  </span>
-                </div>
-                <p className={`text-xs font-semibold truncate mt-0.5 ${isActive ? 'text-white' : 'text-slate-100'}`}>
-                  {clip.title}
-                </p>
-                <p className="text-[10px] font-mono text-slate-400 tabular-nums mt-0.5">
-                  2s Hook {formatTimecode(hookWin.hookTimestampStart, true)}–{formatTimecode(hookWin.hookTimestampEnd, true)}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* LEFT RAIL (Desktop): Detected Clips Queue */}
-      <aside className="hidden lg:flex border-r border-[#201C3B] bg-[#0F0D1E] flex-col min-h-0">
-        <div className="p-3.5 border-b border-[#201C3B] space-y-2.5 shrink-0 bg-[#121024]">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-white">
-                  Detected Clips ({project.clips.length})
-                </h2>
-              </div>
-              {allProjects.length > 1 && onSwitchProject ? (
-                <select
-                  aria-label="Switch uploaded video"
-                  value={project.id}
-                  onChange={(e) => onSwitchProject(e.target.value)}
-                  className="w-full text-[11px] font-medium text-slate-300 bg-[#0B0A17] border border-[#2B274B] rounded-lg px-2 py-1 truncate cursor-pointer mt-1.5 focus:outline-none focus:border-violet-500"
-                >
-                  {allProjects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.originalName} ({p.clips.length} {p.clips.length === 1 ? 'clip' : 'clips'})
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <p className="text-[11px] text-slate-400 truncate mt-0.5">{project.originalName}</p>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                disabled={reanalyzing}
-                onClick={onReanalyzeProject}
-                title={aiMode === 'offline' ? 'Create offline segments' : 'Refresh AI clip detection'}
-                className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center gap-1 text-xs font-medium cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${reanalyzing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span className="hidden xl:inline">Refresh</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const start = Math.max(0, Math.min(currentTime, Math.max(0, project.duration - 15)));
-                  const end = Math.min(project.duration, start + Math.min(30, project.duration - start));
-                  onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
-                }}
-                title="Create new custom clip at playhead"
-                className="h-8 px-2.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-violet-950/60"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>New</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
-              <Search
-                className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter clips..."
-                className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#0B0A17] pl-8 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 transition-colors"
-              />
-            </div>
-            <div className="flex items-center rounded-lg bg-[#17142D] p-0.5 border border-[#28244A] shrink-0">
-              {(
-                [
-                  { id: 'hook', label: 'Hook' },
-                  { id: 'score', label: 'Score' },
-                  { id: 'time', label: 'Time' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSortBy(opt.id)}
-                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
-                    sortBy === opt.id
-                      ? 'bg-violet-600 text-white font-semibold shadow-xs shadow-violet-950/60'
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {onDetectProjectHooks && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={Boolean(isDetectingProjectHooks)}
-                onClick={() => handleRunProjectHookScan('clips')}
-                title="Analyze every clip's first 1–2 seconds with AI audio, visual frames & transcript and rank priority >80 hooks first"
-                className="flex-1 h-8 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center justify-center gap-1.5 px-2 text-xs font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <Zap
-                  className={`w-3.5 h-3.5 text-emerald-400 ${
-                    isDetectingProjectHooks === 'clips' ? 'animate-pulse' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>
-                  {isDetectingProjectHooks === 'clips' ? 'Scanning...' : 'Scan 2s Hooks'}
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(isDetectingProjectHooks)}
-                onClick={() => handleRunProjectHookScan('discover')}
-                title="Scan full video to discover new clips opening with strong 1–2s hooks"
-                className="h-8 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <Sparkles
-                  className={`w-3.5 h-3.5 text-violet-400 ${
-                    isDetectingProjectHooks === 'discover' ? 'animate-pulse' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{isDetectingProjectHooks === 'discover' ? 'Finding...' : 'Find Hooks'}</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
-          {sortedClips.map((clip, index) => {
-            const isActive = clip.id === activeClip.id;
-            const hookScore = getEffectiveHookScore(clip);
-            const hookTone = getHookScoreTone(hookScore);
-            const hookWin = getEffectiveHookWindow(clip);
-            const isClipExported = exportsForProject.some((e) => e.clipId === clip.id);
-            return (
-              <div
-                key={clip.id}
-                onClick={() => onSelectClip(clip.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectClip(clip.id);
-                  }
-                }}
-                className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center gap-3 ${
-                  isActive
-                    ? 'bg-[#191533] border-violet-500/80 shadow-[0_0_20px_rgba(124,58,237,0.2)]'
-                    : 'bg-[#131124] border-[#232040] hover:border-violet-400/50 hover:bg-[#17142E]'
-                }`}
-              >
-                <div className="w-14 h-16 rounded-lg overflow-hidden bg-[#080712] border border-[#2D2850] shrink-0 relative flex items-center justify-center">
-                  <Film className="w-5 h-5 text-slate-600" aria-hidden="true" />
-                  <img
-                    src={apiUrl(clip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`)}
-                    alt={clip.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover relative z-10"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                    }}
-                  />
-                  <span className="absolute bottom-1 right-1 z-20 px-1 py-0.5 rounded bg-black/85 font-mono text-[10px] text-white tabular-nums">
-                    {formatDurationLabel(clip.endTime - clip.startTime)}
-                  </span>
-                </div>
-
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-white truncate leading-snug">
-                        {clip.title}
-                      </p>
-                      <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
-                        {formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)}
-                      </p>
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                        isActive
-                          ? 'bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-sm shadow-violet-950/70'
-                          : 'border border-[#322D58] bg-[#0E0C1D] text-slate-400'
-                      }`}
-                    >
-                      {isActive ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectClip(clip.id);
-                        onSeekTo(hookWin.hookTimestampStart);
-                      }}
-                      title="Jump to 2-second hook window"
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold tabular-nums cursor-pointer ${
-                        hookTone.isPriority
-                          ? 'bg-emerald-500/18 text-emerald-300 border border-emerald-400/40'
-                          : 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-xs shadow-violet-950/60'
-                      }`}
-                    >
-                      {hookTone.isPriority && <Zap className="w-3 h-3" aria-hidden="true" />}
-                      <span>Hook: {hookScore}</span>
-                    </button>
-
-                    <span className="text-[10px] font-mono text-slate-400 truncate">
-                      #{String(index + 1).padStart(2, '0')} · {clip.hookType || clip.category}
-                      {isClipExported ? ' · Exported' : ''}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Collapsible AI Mode & Model Routing Footer */}
-        <div
-          id="tool-ai-usage"
-          data-tool-anchor="tool-ai-usage"
-          className={`border-t border-[#201C3B] shrink-0 bg-[#0B0A17] transition-all duration-150 ${
-            highlightedToolAnchor === 'tool-ai-usage' ? 'ring-2 ring-inset ring-violet-500' : ''
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setAiRoutingExpanded((v) => !v)}
-            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2 min-w-0">
-              <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                AI Engine: <strong className="text-white uppercase">{aiMode}</strong>
-                {priorityHookCount > 0 ? ` · ${priorityHookCount} Priority >80` : ''}
-              </span>
-            </span>
-            {aiRoutingExpanded ? (
-              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-            ) : (
-              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-            )}
-          </button>
-
-          {(aiRoutingExpanded || highlightedToolAnchor === 'tool-ai-usage') && (
-            <div className="px-3.5 pb-3 pt-1 space-y-2.5 border-t border-[#1D1A36]">
-              {onAiModeChange && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
-                    <span>AI Execution Mode</span>
-                    {aiMode !== 'offline' && onProbeModels && (
-                      <button
-                        type="button"
-                        disabled={probingModels}
-                        onClick={onProbeModels}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200 cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw
-                          className={`w-3 h-3 ${probingModels ? 'animate-spin' : ''}`}
-                          aria-hidden="true"
-                        />
-                        <span>{probingModels ? 'Checking...' : 'Check Limits'}</span>
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-4 gap-1">
-                    {(
-                      [
-                        { id: 'normal', label: 'Normal' },
-                        { id: 'pro', label: 'Pro' },
-                        { id: 'resilient', label: 'Hybrid' },
-                        { id: 'offline', label: 'Offline' },
-                      ] as Array<{ id: AiExecutionMode; label: string }>
-                    ).map((mOpt) => {
-                      const active = aiMode === mOpt.id;
-                      return (
-                        <button
-                          key={mOpt.id}
-                          type="button"
-                          onClick={() => onAiModeChange(mOpt.id)}
-                          className={`py-1 px-1.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer border ${
-                            active
-                              ? 'bg-violet-600 border-violet-500 text-white'
-                              : 'bg-[#17142D] border-[#2B274B] text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          {mOpt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {aiMode === 'offline' ? (
-                <p className="text-[11px] text-slate-300 bg-[#141226] border border-[#262344] rounded-lg px-2.5 py-1.5 leading-snug">
-                  Offline editing active — zero AI models called.
-                </p>
-              ) : (
-                onAiModelChange && (
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <label
-                        htmlFor="studio-ai-model"
-                        className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0"
-                      >
-                        AI Model
-                      </label>
-                      <select
-                        id="studio-ai-model"
-                        value={aiModel}
-                        onChange={(e) => onAiModelChange(e.target.value)}
-                        className="flex-1 min-w-0 rounded-lg border border-[#2B274B] bg-[#141226] px-2 py-1 text-[11px] font-medium text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer truncate"
-                      >
-                        <option value="auto">
-                          {aiMode === 'pro'
-                            ? 'Auto (Pro Best)'
-                            : aiMode === 'resilient'
-                              ? 'Auto (Hybrid Safe)'
-                              : 'Auto (Normal Healthy)'}
-                        </option>
-                        {aiModels
-                          .filter((m) => m.id !== 'auto')
-                          .map((m) => {
-                            const tag =
-                              m.status === 'limit_hit'
-                                ? ' [Limit]'
-                                : m.status === 'overloaded'
-                                  ? ' [Busy]'
-                                  : m.status === 'available'
-                                    ? ' [OK]'
-                                    : '';
-                            return (
-                              <option key={m.id} value={m.id}>
-                                {m.label}
-                                {tag}
-                              </option>
-                            );
-                          })}
-                        {aiModel !== 'auto' && !aiModels.some((m) => m.id === aiModel) && (
-                          <option value={aiModel}>{aiModel}</option>
-                        )}
-                      </select>
-                    </div>
-                    {aiModel === 'auto' && aiProviderStatus?.activeBestModel && (
-                      <p className="text-[10px] font-mono text-slate-400 truncate">
-                        Active: {aiModels.find((m) => m.id === aiProviderStatus.activeBestModel)?.label || aiProviderStatus.activeBestModel}
-                      </p>
-                    )}
-                  </div>
-                )
-              )}
-
-              <button
-                type="button"
-                disabled={reanalyzing}
-                onClick={onReanalyzeProject}
-                className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center justify-center gap-2 px-3 text-xs font-medium cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${reanalyzing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>
-                  {reanalyzing
-                    ? aiMode === 'offline'
-                      ? 'Segmenting Locally...'
-                      : 'Re-analyzing Video...'
-                    : aiMode === 'offline'
-                      ? 'Create Offline Segments'
-                      : 'Re-run AI Clip Detection'}
-                </span>
-              </button>
-            </div>
-          )}
-        </div>
-      </aside>
-
-      {/* CENTER STAGE: Preview Canvas + Centered Playback + Multi-Track Timeline */}
-      <main className="flex-1 min-w-0 bg-[#080712] p-3 sm:p-4 lg:overflow-y-auto flex flex-col justify-between gap-2.5">
-        <div className="flex items-center justify-between gap-2 sm:gap-3 px-1 shrink-0">
-          <input
-            type="text"
-            aria-label="Clip title"
-            value={activeClip.title}
-            onChange={(e) => onUpdateClip(activeClip.id, { title: e.target.value })}
-            className="flex-1 min-w-0 bg-transparent text-sm sm:text-base font-display font-semibold text-white focus:outline-none focus:ring-1 focus:ring-violet-500 rounded-lg px-2 py-1"
-          />
-          <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0 tabular-nums">
-            <span className="px-2 py-0.5 rounded-md border border-[#262344] bg-[#131124] font-mono text-[11px] text-slate-200">
-              {activeClip.aspectRatio}
-            </span>
-            <span className="font-mono text-slate-300">{formatDurationLabel(activeClip.endTime - activeClip.startTime)}</span>
-            {activeClip.captions.length === 0 && activeClip.captionStyle !== 'none' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => subtitleUploadInputRef.current?.click()}
-                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#2B274B] bg-[#151329] hover:border-violet-400/50 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap"
-                >
-                  <Upload className="w-3 h-3" aria-hidden="true" />
-                  <span>.SRT</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isSyncingCaptions}
-                  onClick={() => handleSyncCaptions()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600/90 hover:bg-violet-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Sparkles className="w-3 h-3" aria-hidden="true" />
-                  <span>{isSyncingCaptions ? 'Syncing...' : 'AI Subtitles'}</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <input
-          ref={subtitleUploadInputRef}
-          type="file"
-          accept=".srt,.vtt,.ass,.txt"
-          className="hidden"
-          onChange={handleSubtitleFileUpload}
-        />
-
-        <div className="flex-1 min-h-0 flex flex-col">
-          <ClipPlayer
-            project={project}
-            allProjects={allProjects}
+    <>
+      <ClipPlayer
+        project={project}
+        allProjects={allProjects}
+        clip={activeClip}
+        currentTime={currentTime}
+        onTimeUpdate={onTimeUpdate}
+        onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
+        seekRequest={seekRequest}
+        isRegeneratingAi={isRegeneratingAll || isRunningAutoEdit}
+        timelineActions={{
+          canUndo,
+          canRedo,
+          onUndo,
+          onRedo,
+          onDuplicate: () => onDuplicateClip(activeClip),
+          onSplitAtPlayhead: onSplitClipAtTime
+            ? (splitTime) => onSplitClipAtTime(activeClip, splitTime)
+            : undefined,
+          onDelete: () => onDeleteClip(activeClip.id),
+          canDelete: project.clips.length > 1,
+          onExport: handleExport,
+          isExporting,
+          exportLabel: exportStage || 'Exporting...',
+        }}
+        timelineCaptionSlot={
+          <SubtitleTimeline
+            embedded
             clip={activeClip}
             currentTime={currentTime}
-            onTimeUpdate={onTimeUpdate}
+            onSeekTo={(time) => onSeekTo(time)}
             onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
-            seekRequest={seekRequest}
-            isRegeneratingAi={isRegeneratingAll || isRunningAutoEdit}
-            timelineActions={{
-              canUndo,
-              canRedo,
-              onUndo,
-              onRedo,
-              onDuplicate: () => onDuplicateClip(activeClip),
-              onDelete: () => onDeleteClip(activeClip.id),
-              canDelete: project.clips.length > 1,
-              onExport: handleExport,
-              isExporting,
-              exportLabel: exportStage || 'Exporting...',
+            onAutoSync={() => handleSyncCaptions()}
+            isSyncing={isSyncingCaptions}
+            uploadedRawCues={uploadedSrtCache[activeClip.id]?.rawCues}
+            uploadTimingMode={
+              uploadedSrtCache[activeClip.id]?.mode ?? subtitleUploadTiming
+            }
+            uploadedFileName={uploadedSrtCache[activeClip.id]?.fileName}
+            onReapplyUploadedMode={(mode) => {
+              setSubtitleUploadTiming(mode);
+              const cached = uploadedSrtCache[activeClip.id];
+              if (cached) {
+                reapplyUploadedSubtitles(activeClip, cached.rawCues, cached.fileName, mode);
+              }
             }}
-            timelineCaptionSlot={
-              <SubtitleTimeline
-                embedded
+          />
+        }
+        timelineFooterSlot={
+          (activeClip.aiEditDecisions && activeClip.aiEditDecisions.length > 0) ||
+          activeClip.aiVideoUnderstanding ? (
+            <div className="p-2 bg-[#0B0A17] border-t border-[#201C3B]">
+              <AutoEditTimeline
                 clip={activeClip}
                 currentTime={currentTime}
                 onSeekTo={(time) => onSeekTo(time)}
                 onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
-                onAutoSync={() => handleSyncCaptions()}
-                isSyncing={isSyncingCaptions}
-                uploadedRawCues={uploadedSrtCache[activeClip.id]?.rawCues}
-                uploadTimingMode={
-                  uploadedSrtCache[activeClip.id]?.mode ?? subtitleUploadTiming
-                }
-                uploadedFileName={uploadedSrtCache[activeClip.id]?.fileName}
-                onReapplyUploadedMode={(mode) => {
-                  setSubtitleUploadTiming(mode);
-                  const cached = uploadedSrtCache[activeClip.id];
-                  if (cached) {
-                    reapplyUploadedSubtitles(activeClip, cached.rawCues, cached.fileName, mode);
-                  }
-                }}
+                selectedDecisionId={selectedDecisionId}
+                onSelectDecision={setSelectedDecisionId}
               />
-            }
-            timelineFooterSlot={
-              (activeClip.aiEditDecisions && activeClip.aiEditDecisions.length > 0) ||
-              activeClip.aiVideoUnderstanding ? (
-                <div className="p-2 bg-[#0B0A17] border-t border-[#201C3B]">
-                  <AutoEditTimeline
-                    clip={activeClip}
-                    currentTime={currentTime}
-                    onSeekTo={(time) => onSeekTo(time)}
-                    onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
-                    selectedDecisionId={selectedDecisionId}
-                    onSelectDecision={setSelectedDecisionId}
-                  />
-                </div>
-              ) : onAutoEditClip ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0E0C1D] border-t border-[#201C3B] px-3 py-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-                    <span className="text-xs font-semibold text-slate-100 truncate">
-                      AI Auto Edit Studio
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {AI_EDIT_STYLES.map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        disabled={isRunningAutoEdit}
-                        onClick={() => handleRunAutoEdit(st.id)}
-                        className="px-2.5 py-1 rounded-lg border border-[#2B274B] bg-[#16132B] hover:bg-violet-600 hover:text-white hover:border-violet-500 text-[11px] font-medium text-slate-200 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                      >
-                        {isRunningAutoEdit && selectedAutoEditStyle === st.id
-                          ? `Editing ${st.shortLabel}...`
-                          : st.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : undefined
-            }
-          />
-        </div>
-      </main>
+            </div>
+          ) : onAutoEditClip ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0E0C1D] border-t border-[#201C3B] px-3 py-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+                <span className="text-xs font-semibold text-slate-100 truncate">
+                  AI Auto Edit Studio
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {AI_EDIT_STYLES.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    disabled={isRunningAutoEdit}
+                    onClick={() => handleRunAutoEdit(st.id)}
+                    className="px-2.5 py-1 rounded-lg border border-[#2B274B] bg-[#16132B] hover:bg-violet-600 hover:text-white hover:border-violet-500 text-[11px] font-medium text-slate-200 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isRunningAutoEdit && selectedAutoEditStyle === st.id
+                      ? `Editing ${st.shortLabel}...`
+                      : st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : undefined
+        }
+        renderFrame={({ previewStage, timelineDock }) => (
+          <div className="min-h-[calc(100dvh-7rem)] lg:h-[calc(100vh-3.5rem)] flex flex-col lg:overflow-hidden bg-[#080712] text-slate-100">
+            {/* UPPER THREE-PANEL WORKSPACE + FAR-LEFT RAIL */}
+            <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[268px_1fr_364px] xl:grid-cols-[68px_288px_1fr_392px] lg:overflow-hidden">
+              {/* FAR-LEFT SLIM WORKSPACE RAIL (Desktop XL) */}
+              <nav
+                aria-label="Studio workspace rail"
+                className="hidden xl:flex flex-col items-center justify-between py-3 px-2 border-r border-[#1E1A36] bg-[#0B0A16] shrink-0"
+              >
+                <div className="flex flex-col items-center gap-1.5 w-full">
+                  <button
+                    type="button"
+                    aria-current="page"
+                    title="Video Studio"
+                    className="w-full py-2 px-1 rounded-xl bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-md shadow-violet-950/70 flex flex-col items-center gap-1 cursor-pointer"
+                  >
+                    <Film className="w-4 h-4" aria-hidden="true" />
+                    <span className="text-[10px] font-semibold leading-none">Studio</span>
+                  </button>
 
-      {/* RIGHT INSPECTOR: 4x2 Tool Tiles, Mode Switcher, Controls & Export */}
-      <aside className="border-t lg:border-t-0 lg:border-l border-[#201C3B] bg-[#0F0D1E] flex flex-col lg:min-h-0">
-        {/* Sticky Tool Search + 4x2 Visual Tool Tiles + Mode Switcher */}
-        <div className="p-3 border-b border-[#201C3B] shrink-0 space-y-2.5 bg-[#121024]">
-          <StudioToolSearchAndBrowser
-            studio="normal"
-            activeTabId={inspectorTab}
-            onSelectTool={handleSelectCatalogTool}
-          />
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab?.('library')}
+                    title="Projects & Library"
+                    className="w-full py-2 px-1 rounded-xl text-slate-400 hover:text-white hover:bg-[#17142D] flex flex-col items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+                    <span className="text-[10px] font-medium leading-none">Library</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenAiUsage?.()}
+                    title="Analytics & AI Usage"
+                    className="w-full py-2 px-1 rounded-xl text-slate-400 hover:text-white hover:bg-[#17142D] flex flex-col items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <BarChart3 className="w-4 h-4" aria-hidden="true" />
+                    <span className="text-[10px] font-medium leading-none">Analytics</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const input = document.querySelector<HTMLInputElement>(
+                        'input[aria-label="Search studio tools"]'
+                      );
+                      input?.focus();
+                    }}
+                    title="Quick Jump to Tools (/)"
+                    className="w-full py-2 px-1 rounded-xl text-slate-400 hover:text-white hover:bg-[#17142D] flex flex-col items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Wrench className="w-4 h-4" aria-hidden="true" />
+                    <span className="text-[10px] font-medium leading-none">Tools</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAiRoutingExpanded((v) => !v)}
+                    title="AI Engine & Limits Settings"
+                    className={`w-full py-2 px-1 rounded-xl flex flex-col items-center gap-1 transition-colors cursor-pointer ${
+                      aiRoutingExpanded
+                        ? 'bg-[#17142D] text-violet-300'
+                        : 'text-slate-400 hover:text-white hover:bg-[#17142D]'
+                    }`}
+                  >
+                    <Settings className="w-4 h-4" aria-hidden="true" />
+                    <span className="text-[10px] font-medium leading-none">Settings</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab?.('home')}
+                    title="Home Overview"
+                    className="w-full py-2 px-1 rounded-xl text-slate-400 hover:text-white hover:bg-[#17142D] flex flex-col items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Home className="w-4 h-4" aria-hidden="true" />
+                    <span className="text-[10px] font-medium leading-none">Home</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-col items-center gap-2.5 w-full pt-3 border-t border-[#1E1A36]">
+                  <button
+                    type="button"
+                    onClick={() => onOpenAiUsage?.()}
+                    title="AI Usage & Model Status"
+                    className="w-full py-2 px-1 rounded-xl border border-violet-500/35 bg-gradient-to-b from-violet-600/20 to-purple-700/20 hover:from-violet-600/35 hover:to-purple-700/35 text-violet-200 flex flex-col items-center gap-1 transition-all cursor-pointer"
+                  >
+                    <Crown className="w-4 h-4 text-violet-300" aria-hidden="true" />
+                    <span className="text-[10px] font-semibold leading-tight text-center">
+                      AI Engine
+                    </span>
+                  </button>
+
+                  {onOpenAuth && (
+                    <button
+                      type="button"
+                      onClick={onOpenAuth}
+                      title={
+                        authUser
+                          ? `Signed in as ${authUser.name || authUser.email}`
+                          : 'Sign in or create account'
+                      }
+                      className="w-9 h-9 rounded-full border border-violet-400/50 bg-[#1A1634] hover:border-violet-300 text-xs font-bold text-violet-200 flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      {authUser?.name
+                        ? authUser.name.charAt(0).toUpperCase()
+                        : authUser?.email
+                        ? authUser.email.charAt(0).toUpperCase()
+                        : 'G'}
+                    </button>
+                  )}
+                </div>
+              </nav>
+
+              {/* MOBILE CLIP SWITCHER BAR */}
+              <div className="lg:hidden bg-[#141226] border-b border-[#262344] px-3 py-2.5 space-y-2 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-100 shrink-0">
+                      Clips ({project.clips.length})
+                    </span>
+                    {allProjects.length > 1 && onSwitchProject ? (
+                      <select
+                        aria-label="Switch uploaded video"
+                        value={project.id}
+                        onChange={(e) => onSwitchProject(e.target.value)}
+                        className="text-[11px] text-slate-200 bg-[#0F0E1E] border border-[#312C56] rounded-md px-1.5 py-0.5 max-w-[160px] truncate focus:outline-none focus:border-violet-500"
+                      >
+                        {allProjects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.originalName} ({p.clips.length}c)
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 truncate">
+                        {project.originalName}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onDetectProjectHooks && (
+                      <button
+                        type="button"
+                        disabled={Boolean(isDetectingProjectHooks)}
+                        onClick={() => handleRunProjectHookScan('clips')}
+                        className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Zap
+                          className={`w-3 h-3 text-emerald-400 ${
+                            isDetectingProjectHooks ? 'animate-pulse' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>{isDetectingProjectHooks ? 'Scanning...' : '2s Hooks'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={reanalyzing}
+                      onClick={onReanalyzeProject}
+                      className="ui-btn-secondary border inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 ${reanalyzing ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{reanalyzing ? 'Running...' : 'Refresh'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const start = Math.max(
+                          0,
+                          Math.min(currentTime, Math.max(0, project.duration - 15))
+                        );
+                        const end = Math.min(
+                          project.duration,
+                          start + Math.min(30, project.duration - start)
+                        );
+                        onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
+                      }}
+                      className="ui-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3 h-3" aria-hidden="true" />
+                      <span>New</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
+                  {sortedClips.map((clip, index) => {
+                    const isActive = clip.id === activeClip.id;
+                    const hookScore = getEffectiveHookScore(clip);
+                    const hookTone = getHookScoreTone(hookScore);
+                    const qualityBadge = getClipQualityBadge(clip, index === 0);
+                    return (
+                      <button
+                        key={clip.id}
+                        type="button"
+                        onClick={() => onSelectClip(clip.id)}
+                        className={`ui-card-hover min-w-[185px] max-w-[215px] text-left rounded-lg border px-2.5 py-2 shrink-0 transition-all cursor-pointer ${
+                          isActive
+                            ? 'border-violet-500 bg-violet-600/20 text-white shadow-xs shadow-violet-950/60'
+                            : 'border-[#262344] bg-[#1B1833] text-slate-200 hover:border-violet-400/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-semibold ${
+                              qualityBadge === 'Best'
+                                ? 'bg-violet-600 text-white'
+                                : 'bg-[#121024] text-slate-300 border border-[#312C56]'
+                            }`}
+                          >
+                            {qualityBadge}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-0.5 font-semibold shrink-0 ${
+                              isActive ? 'text-white' : hookTone.textClass
+                            }`}
+                          >
+                            {hookTone.isPriority && <Zap className="w-2.5 h-2.5" aria-hidden="true" />}
+                            Hook {hookScore}
+                          </span>
+                        </div>
+                        <p
+                          className={`text-xs font-semibold truncate mt-1 ${
+                            isActive ? 'text-white' : 'text-slate-100'
+                          }`}
+                        >
+                          {clip.title}
+                        </p>
+                        <p className="text-[10px] font-mono text-slate-400 tabular-nums mt-0.5">
+                          {formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* LEFT PANEL: DETECTED CLIPS */}
+              <aside className="hidden lg:flex border-r border-[#1E1A36] bg-[#0D0B1B] flex-col min-h-0">
+                <div className="p-3 border-b border-[#1E1A36] space-y-2.5 shrink-0 bg-[#110F22]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-sm font-semibold text-white">
+                        Detected Clips{' '}
+                        <span className="ml-1 text-xs font-mono text-slate-400">
+                          {project.clips.length}
+                        </span>
+                      </h2>
+                      {allProjects.length > 1 && onSwitchProject ? (
+                        <select
+                          aria-label="Switch uploaded video"
+                          value={project.id}
+                          onChange={(e) => onSwitchProject(e.target.value)}
+                          className="w-full text-[11px] font-medium text-slate-300 bg-[#0B0A17] border border-[#2B274B] rounded-lg px-2 py-1 truncate cursor-pointer mt-1.5 focus:outline-none focus:border-violet-500"
+                        >
+                          {allProjects.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.originalName} ({p.clips.length}{' '}
+                              {p.clips.length === 1 ? 'clip' : 'clips'})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {project.originalName}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={reanalyzing}
+                        onClick={onReanalyzeProject}
+                        title={
+                          aiMode === 'offline'
+                            ? 'Create offline segments'
+                            : 'Refresh AI clip detection'
+                        }
+                        className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center gap-1 text-xs font-medium cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${reanalyzing ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span className="hidden xl:inline">Refresh</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const start = Math.max(
+                            0,
+                            Math.min(currentTime, Math.max(0, project.duration - 15))
+                          );
+                          const end = Math.min(
+                            project.duration,
+                            start + Math.min(30, project.duration - start)
+                          );
+                          onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
+                        }}
+                        title="Create new custom clip at playhead"
+                        className="h-8 px-2.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-violet-950/60"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>New</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1 min-w-0">
+                      <Search
+                        className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Filter clips..."
+                        className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#0B0A17] pl-8 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 transition-colors"
+                      />
+                    </div>
+                    <div className="flex items-center rounded-lg bg-[#17142D] p-0.5 border border-[#28244A] shrink-0">
+                      {(
+                        [
+                          { id: 'hook', label: 'Hook' },
+                          { id: 'score', label: 'Score' },
+                          { id: 'time', label: 'Time' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSortBy(opt.id)}
+                          className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+                            sortBy === opt.id
+                              ? 'bg-violet-600 text-white font-semibold'
+                              : 'text-slate-400 hover:text-slate-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {onDetectProjectHooks && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={Boolean(isDetectingProjectHooks)}
+                        onClick={() => handleRunProjectHookScan('clips')}
+                        title="Analyze every clip's first 1–2 seconds with AI audio, visual frames & transcript and rank priority >80 hooks first"
+                        className="flex-1 h-8 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center justify-center gap-1.5 px-2 text-xs font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Zap
+                          className={`w-3.5 h-3.5 text-emerald-400 ${
+                            isDetectingProjectHooks === 'clips' ? 'animate-pulse' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {isDetectingProjectHooks === 'clips' ? 'Scanning...' : 'Scan 2s Hooks'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(isDetectingProjectHooks)}
+                        onClick={() => handleRunProjectHookScan('discover')}
+                        title="Scan full video to discover new clips opening with strong 1–2s hooks"
+                        className="h-8 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Sparkles
+                          className={`w-3.5 h-3.5 text-violet-400 ${
+                            isDetectingProjectHooks === 'discover' ? 'animate-pulse' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {isDetectingProjectHooks === 'discover' ? 'Finding...' : 'Find Hooks'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+                  {sortedClips.map((clip, index) => {
+                    const isActive = clip.id === activeClip.id;
+                    const hookScore = getEffectiveHookScore(clip);
+                    const hookTone = getHookScoreTone(hookScore);
+                    const hookWin = getEffectiveHookWindow(clip);
+                    const isClipExported = exportsForProject.some((e) => e.clipId === clip.id);
+                    const qualityBadge = getClipQualityBadge(clip, index === 0);
+                    return (
+                      <div
+                        key={clip.id}
+                        onClick={() => onSelectClip(clip.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelectClip(clip.id);
+                          }
+                        }}
+                        className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center gap-2.5 ${
+                          isActive
+                            ? 'bg-[#191533] border-violet-500/85 ring-1 ring-violet-500/35'
+                            : 'bg-[#131124] border-[#232040] hover:border-violet-400/50 hover:bg-[#17142E]'
+                        }`}
+                      >
+                        {/* Checkbox / Active Indicator matching Studio Reference */}
+                        <span
+                          aria-hidden="true"
+                          className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
+                            isActive
+                              ? 'bg-violet-600 border-violet-400 text-white'
+                              : 'border-[#393363] bg-[#0B0A17]'
+                          }`}
+                        >
+                          {isActive && <Check className="w-3 h-3" />}
+                        </span>
+
+                        <div className="w-16 h-12 rounded-lg overflow-hidden bg-[#080712] border border-[#2D2850] shrink-0 relative flex items-center justify-center">
+                          <Film className="w-4 h-4 text-slate-600" aria-hidden="true" />
+                          <img
+                            src={apiUrl(clip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`)}
+                            alt={clip.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover relative z-10"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                          <span className="absolute bottom-0.5 right-0.5 z-20 px-1 py-0.5 rounded bg-black/85 font-mono text-[9px] text-white tabular-nums leading-none">
+                            {formatDurationLabel(clip.endTime - clip.startTime)}
+                          </span>
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-[13px] font-semibold text-white truncate leading-snug">
+                            {clip.title}
+                          </p>
+                          <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                            {formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)}
+                          </p>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectClip(clip.id);
+                                  onSeekTo(hookWin.hookTimestampStart);
+                                }}
+                                title="Jump to 2-second hook window"
+                                className={`inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold tabular-nums cursor-pointer ${
+                                  hookTone.isPriority ? 'text-emerald-300' : 'text-violet-300'
+                                }`}
+                              >
+                                {hookTone.isPriority && <Zap className="w-2.5 h-2.5" aria-hidden="true" />}
+                                <span>Hook {hookScore}</span>
+                              </button>
+                              {isClipExported && (
+                                <span className="text-[9px] font-mono text-emerald-400 truncate">
+                                  · Exported
+                                </span>
+                              )}
+                            </div>
+
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${
+                                qualityBadge === 'Best'
+                                  ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white'
+                                  : 'bg-[#1D1936] text-slate-300 border border-[#312C56]'
+                              }`}
+                            >
+                              {qualityBadge}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Collapsible AI Mode & Model Routing Footer */}
+                <div
+                  id="tool-ai-usage"
+                  data-tool-anchor="tool-ai-usage"
+                  className={`border-t border-[#1E1A36] shrink-0 bg-[#0B0A17] transition-all duration-150 ${
+                    highlightedToolAnchor === 'tool-ai-usage'
+                      ? 'ring-2 ring-inset ring-violet-500'
+                      : ''
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAiRoutingExpanded((v) => !v)}
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        AI Engine: <strong className="text-white uppercase">{aiMode}</strong>
+                        {priorityHookCount > 0 ? ` · ${priorityHookCount} Priority >80` : ''}
+                      </span>
+                    </span>
+                    {aiRoutingExpanded ? (
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {(aiRoutingExpanded || highlightedToolAnchor === 'tool-ai-usage') && (
+                    <div className="px-3.5 pb-3 pt-1 space-y-2.5 border-t border-[#1D1A36]">
+                      {onAiModeChange && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+                            <span>AI Execution Mode</span>
+                            {aiMode !== 'offline' && onProbeModels && (
+                              <button
+                                type="button"
+                                disabled={probingModels}
+                                onClick={onProbeModels}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200 cursor-pointer disabled:opacity-50"
+                              >
+                                <RefreshCw
+                                  className={`w-3 h-3 ${probingModels ? 'animate-spin' : ''}`}
+                                  aria-hidden="true"
+                                />
+                                <span>{probingModels ? 'Checking...' : 'Check Limits'}</span>
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {(
+                              [
+                                { id: 'normal', label: 'Normal' },
+                                { id: 'pro', label: 'Pro' },
+                                { id: 'resilient', label: 'Hybrid' },
+                                { id: 'offline', label: 'Offline' },
+                              ] as Array<{ id: AiExecutionMode; label: string }>
+                            ).map((mOpt) => {
+                              const active = aiMode === mOpt.id;
+                              return (
+                                <button
+                                  key={mOpt.id}
+                                  type="button"
+                                  onClick={() => onAiModeChange(mOpt.id)}
+                                  className={`py-1 px-1.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer border ${
+                                    active
+                                      ? 'bg-violet-600 border-violet-500 text-white'
+                                      : 'bg-[#17142D] border-[#2B274B] text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {mOpt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {aiMode === 'offline' ? (
+                        <p className="text-[11px] text-slate-300 bg-[#141226] border border-[#262344] rounded-lg px-2.5 py-1.5 leading-snug">
+                          Offline editing active — zero AI models called.
+                        </p>
+                      ) : (
+                        onAiModelChange && (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <label
+                                htmlFor="studio-ai-model"
+                                className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0"
+                              >
+                                AI Model
+                              </label>
+                              <select
+                                id="studio-ai-model"
+                                value={aiModel}
+                                onChange={(e) => onAiModelChange(e.target.value)}
+                                className="flex-1 min-w-0 rounded-lg border border-[#2B274B] bg-[#141226] px-2 py-1 text-[11px] font-medium text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer truncate"
+                              >
+                                <option value="auto">
+                                  {aiMode === 'pro'
+                                    ? 'Auto (Pro Best)'
+                                    : aiMode === 'resilient'
+                                    ? 'Auto (Hybrid Safe)'
+                                    : 'Auto (Normal Healthy)'}
+                                </option>
+                                {aiModels
+                                  .filter((m) => m.id !== 'auto')
+                                  .map((m) => {
+                                    const tag =
+                                      m.status === 'limit_hit'
+                                        ? ' [Limit]'
+                                        : m.status === 'overloaded'
+                                        ? ' [Busy]'
+                                        : m.status === 'available'
+                                        ? ' [OK]'
+                                        : '';
+                                    return (
+                                      <option key={m.id} value={m.id}>
+                                        {m.label}
+                                        {tag}
+                                      </option>
+                                    );
+                                  })}
+                                {aiModel !== 'auto' && !aiModels.some((m) => m.id === aiModel) && (
+                                  <option value={aiModel}>{aiModel}</option>
+                                )}
+                              </select>
+                            </div>
+                            {aiModel === 'auto' && aiProviderStatus?.activeBestModel && (
+                              <p className="text-[10px] font-mono text-slate-400 truncate">
+                                Active:{' '}
+                                {aiModels.find((m) => m.id === aiProviderStatus.activeBestModel)
+                                  ?.label || aiProviderStatus.activeBestModel}
+                              </p>
+                            )}
+                          </div>
+                        )
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={reanalyzing}
+                        onClick={onReanalyzeProject}
+                        className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center justify-center gap-2 px-3 text-xs font-medium cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${reanalyzing ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {reanalyzing
+                            ? aiMode === 'offline'
+                              ? 'Segmenting Locally...'
+                              : 'Re-analyzing Video...'
+                            : aiMode === 'offline'
+                            ? 'Create Offline Segments'
+                            : 'Re-run AI Clip Detection'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </aside>
+
+              {/* CENTER PANEL: VIDEO PREVIEW STAGE */}
+              <main className="flex-1 min-w-0 min-h-0 bg-[#080712] p-2.5 sm:p-3.5 flex flex-col gap-2 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 sm:gap-3 px-1 shrink-0">
+                  <input
+                    type="text"
+                    aria-label="Clip title"
+                    value={activeClip.title}
+                    onChange={(e) => onUpdateClip(activeClip.id, { title: e.target.value })}
+                    className="flex-1 min-w-0 bg-transparent text-sm sm:text-base font-display font-semibold text-white focus:outline-none focus:ring-1 focus:ring-violet-500 rounded-lg px-2 py-1"
+                  />
+                  <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0 tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md border border-[#262344] bg-[#131124] font-mono text-[11px] text-slate-200">
+                      {activeClip.aspectRatio}
+                    </span>
+                    <span className="font-mono text-slate-300">
+                      {formatDurationLabel(activeClip.endTime - activeClip.startTime)}
+                    </span>
+                    {activeClip.captions.length === 0 && activeClip.captionStyle !== 'none' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => subtitleUploadInputRef.current?.click()}
+                          className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#2B274B] bg-[#151329] hover:border-violet-400/50 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap"
+                        >
+                          <Upload className="w-3 h-3" aria-hidden="true" />
+                          <span>.SRT</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSyncingCaptions}
+                          onClick={() => handleSyncCaptions()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600/90 hover:bg-violet-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <Sparkles className="w-3 h-3" aria-hidden="true" />
+                          <span>{isSyncingCaptions ? 'Syncing...' : 'AI Subtitles'}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <input
+                  ref={subtitleUploadInputRef}
+                  type="file"
+                  accept=".srt,.vtt,.ass,.txt"
+                  className="hidden"
+                  onChange={handleSubtitleFileUpload}
+                />
+
+                {previewStage}
+              </main>
+
+              {/* RIGHT PANEL: EDITING CONTROLS */}
+              <aside className="border-t lg:border-t-0 lg:border-l border-[#1E1A36] bg-[#0D0B1B] flex flex-col lg:min-h-0">
+                {/* Sticky Tool Search + Editing Tabs + Workflow Switcher */}
+                <div className="p-3 border-b border-[#1E1A36] shrink-0 space-y-2.5 bg-[#110F22]">
+                  <StudioToolSearchAndBrowser
+                    studio="normal"
+                    activeTabId={inspectorTab}
+                    onSelectTool={handleSelectCatalogTool}
+                  />
 
           {/* 4x2 Visual Icon Tool Tiles matching Studio Reference */}
           <div className="grid grid-cols-4 gap-1.5">
@@ -2998,7 +3082,10 @@ export function StudioWorkspace({
                   key={tab}
                   type="button"
                   title={tabTooltip}
-                  onClick={() => setInspectorTab(tab)}
+                  onClick={() => {
+                    setInspectorTab(tab);
+                    inspectorScrollRef.current?.scrollTo({ top: 0 });
+                  }}
                   className={`py-2 px-1 rounded-xl text-[11px] font-medium transition-all cursor-pointer flex flex-col items-center justify-center gap-1 border ${
                     active
                       ? 'bg-gradient-to-br from-violet-600 to-purple-600 border-violet-400/60 text-white font-semibold shadow-md shadow-violet-950/60'
@@ -3064,7 +3151,10 @@ export function StudioWorkspace({
         </div>
 
         {/* Inspector Body (AI Auto-Kit + Saved Presets scroll smoothly with tab content) */}
-        <div className="lg:flex-1 lg:overflow-y-auto p-3.5 space-y-4 bg-[#0B0A17]">
+        <div
+          ref={inspectorScrollRef}
+          className="lg:flex-1 lg:overflow-y-auto p-3.5 space-y-4 bg-[#0B0A17]"
+        >
 
           {/* Master AI Auto-Kit ON/OFF + 1-Click Regenerate Bar */}
           {(() => {
@@ -9371,6 +9461,18 @@ export function StudioWorkspace({
           })()}
         </div>
       </aside>
+            </div>
+
+            {/* FULL-WIDTH BOTTOM MULTI-TRACK TIMELINE DOCK */}
+            <section
+              aria-label="Multi-track timeline dock"
+              className="shrink-0 border-t border-[#1E1A36] bg-[#0B0A16] px-2 sm:px-3 py-1.5 max-h-[305px] overflow-y-auto no-scrollbar"
+            >
+              {timelineDock}
+            </section>
+          </div>
+        )}
+      />
 
       {cropModalTarget && (
         <AreaCropModal
@@ -9387,6 +9489,6 @@ export function StudioWorkspace({
           onClose={() => setCropModalTarget(null)}
         />
       )}
-    </div>
+    </>
   );
 }

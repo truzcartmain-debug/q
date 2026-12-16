@@ -4,6 +4,7 @@ import type { ClipCandidate } from "../types.ts";
 import {
   buildHookAnalysisSummary,
   clampHookWindow,
+  getClipQualityBadge,
   getEffectiveHookScore,
   isPriorityHook,
   normalizeHookType,
@@ -106,4 +107,14 @@ test("buildHookAnalysisSummary marks >80 hooks as priority and preserves signals
   assert.equal(summary.isPriority, true);
   assert.equal(summary.hookTimestampStart, 12.1);
   assert.equal(summary.hookTimestampEnd, 13.8);
+});
+
+test("getClipQualityBadge assigns Best for top-ranked or high-score clips and Good otherwise", () => {
+  const topClip = makeClip({ id: "t1", hookScore: 76, viralityScore: 81 });
+  const prioClip = makeClip({ id: "t2", hookScore: 85, viralityScore: 79 });
+  const goodClip = makeClip({ id: "t3", hookScore: 74, viralityScore: 78 });
+
+  assert.equal(getClipQualityBadge(topClip, true), "Best");
+  assert.equal(getClipQualityBadge(prioClip, false), "Best");
+  assert.equal(getClipQualityBadge(goodClip, false), "Good");
 });

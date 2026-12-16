@@ -1841,6 +1841,54 @@ export default function App() {
     setSeekRequest({ time: copy.startTime, seq: Date.now() });
   };
 
+  const handleSplitClipAtTime = (clip: ClipCandidate, splitTime: number) => {
+    if (!activeProject) return;
+    const minSeg = 1.0;
+    const safeSplit = Number(splitTime.toFixed(2));
+    if (safeSplit <= clip.startTime + minSeg || safeSplit >= clip.endTime - minSeg) {
+      return;
+    }
+    const baseTitle = clip.title.replace(/ \(Part [12]\)$/, '');
+    const ts = Date.now().toString(36);
+    const firstPart: ClipCandidate = {
+      ...clip,
+      title: `${baseTitle} (Part 1)`,
+      endTime: safeSplit,
+      captions: clip.captions.filter((c) => c.start < safeSplit),
+      sfxCues: (clip.sfxCues || []).filter((cue) => cue.time <= safeSplit),
+      aiEditDecisions: (clip.aiEditDecisions || []).filter((d) => d.startTime < safeSplit),
+    };
+    const secondPart: ClipCandidate = {
+      ...clip,
+      id: `clip_split_${ts}`,
+      title: `${baseTitle} (Part 2)`,
+      startTime: safeSplit,
+      splitTopCrop: clip.splitTopCrop ? { ...clip.splitTopCrop } : undefined,
+      splitBottomCrop: clip.splitBottomCrop ? { ...clip.splitBottomCrop } : undefined,
+      captions: clip.captions
+        .filter((c) => c.end > safeSplit)
+        .map((c, idx) => ({
+          ...c,
+          id: `cap_sp_${ts}_${idx}`,
+          start: Number(Math.max(safeSplit, c.start).toFixed(2)),
+        })),
+      onScreenTexts: (clip.onScreenTexts || []).map((t, idx) => ({
+        ...t,
+        id: `ost_sp_${ts}_${idx}`,
+      })),
+      sfxCues: (clip.sfxCues || []).filter((cue) => cue.time >= safeSplit),
+      aiEditDecisions: (clip.aiEditDecisions || []).filter((d) => d.endTime > safeSplit),
+      isCustom: true,
+    };
+
+    commitClipsWithHistory(activeProject.id, (prevClips) =>
+      prevClips.flatMap((item) => (item.id === clip.id ? [firstPart, secondPart] : [item]))
+    );
+    setSelectedClipId(secondPart.id);
+    setCurrentTime(safeSplit);
+    setSeekRequest({ time: safeSplit, seq: Date.now() });
+  };
+
   const handleSyncCaptions = async (clip: ClipCandidate, language?: SubtitleLanguage) => {
     if (!activeProject) return;
     setErrorMessage(null);
@@ -2514,6 +2562,7 @@ export default function App() {
           onOpenAuth={() => setAuthModalOpen(true)}
           onSignOut={handleSignOut}
           onOpenAiUsage={() => setAiUsageModalOpen(true)}
+          aiUsageOpen={aiUsageModalOpen}
         />
       )}
 
@@ -2644,6 +2693,7 @@ export default function App() {
             probingModels={probingModels}
             aiProviderStatus={aiProviderStatus}
             onOpenAiUsageDashboard={() => setAiUsageModalOpen(true)}
+            onNavigateTab={setActiveTab}
           />
         )}
 
@@ -2685,6 +2735,7 @@ export default function App() {
             onDeleteCustomSkull={handleDeleteCustomSkull}
             onCreateCustomClip={(s, e) => handleCreateCustomClip(s, e)}
             onDuplicateClip={handleDuplicateClip}
+            onSplitClipAtTime={handleSplitClipAtTime}
             onDeleteClip={handleDeleteClip}
             onSyncCaptions={handleSyncCaptions}
             onAutoSubtitleAll={handleAutoSubtitleAll}

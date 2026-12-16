@@ -301,7 +301,7 @@ export function SubtitleTimeline({
           <div
             className={
               embedded
-                ? 'w-[78px] sm:w-[92px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-2 flex items-center gap-2 text-xs font-medium text-slate-200'
+                ? 'w-[88px] sm:w-[104px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-1.5 flex items-center gap-2 text-xs font-medium text-slate-200'
                 : 'hidden sm:flex w-[88px] shrink-0 rounded-lg border border-[#262344] bg-[#0B0A17] px-2.5 items-center gap-1.5 text-xs font-medium text-slate-300'
             }
           >

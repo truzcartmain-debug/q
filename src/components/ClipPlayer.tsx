@@ -4,6 +4,9 @@ import {
   Download,
   Film,
   Frame,
+  Magnet,
+  Maximize2,
+  Minimize2,
   Music,
   Pause,
   Play,
@@ -20,9 +23,11 @@ import {
   Volume2,
   VolumeX,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { AspectRatio, CaptionBeat, ClipCandidate, CropMode, SfxId, SplitRegionConfig, VideoProject } from '../types';
-import { formatTimecode } from '../utils/format';
+import { formatTimecode, snapTimeToStep } from '../utils/format';
 import {
   getEffectiveHookScore,
   getEffectiveHookWindow,
@@ -83,6 +88,7 @@ export interface ClipPlayerTimelineActions {
   onUndo?: () => void;
   onRedo?: () => void;
   onDuplicate?: () => void;
+  onSplitAtPlayhead?: (splitTime: number) => void;
   onDelete?: () => void;
   canDelete?: boolean;
   onExport?: () => void;
@@ -102,6 +108,10 @@ interface ClipPlayerProps {
   timelineActions?: ClipPlayerTimelineActions;
   timelineCaptionSlot?: React.ReactNode;
   timelineFooterSlot?: React.ReactNode;
+  renderFrame?: (nodes: {
+    previewStage: React.ReactNode;
+    timelineDock: React.ReactNode;
+  }) => React.ReactNode;
 }
 
 function computeSplitCropRect(
@@ -262,6 +272,7 @@ export function ClipPlayer({
   timelineActions,
   timelineCaptionSlot,
   timelineFooterSlot,
+  renderFrame,
 }: ClipPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -269,6 +280,10 @@ export function ClipPlayer({
   const bottomVideoRef = useRef<HTMLVideoElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const rulerScrollRef = useRef<HTMLDivElement | null>(null);
+  const videoScrollRef = useRef<HTMLDivElement | null>(null);
+  const audioScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollSyncLockRef = useRef(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -276,6 +291,9 @@ export function ClipPlayer({
   const [loopClip, setLoopClip] = useState(true);
   const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5 | 2>(1);
   const [showSafeZone, setShowSafeZone] = useState(false);
+  const [timelineZoom, setTimelineZoom] = useState<number>(1);
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
+  const [stageFullscreen, setStageFullscreen] = useState(false);
   const [draggingHandle, setDraggingHandle] = useState<'start' | 'end' | 'playhead' | null>(null);
   const [osDragPos, setOsDragPos] = useState<{ x: number; y: number } | null>(null);
   const osDidDragRef = useRef(false);
@@ -1406,7 +1424,10 @@ export function ClipPlayer({
       if (!el) return;
       const rect = el.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      const t = Number((ratio * project.duration).toFixed(2));
+      const rawSec = ratio * project.duration;
+      const t = snapEnabled
+        ? snapTimeToStep(rawSec, 0.25, 0, project.duration)
+        : Number(rawSec.toFixed(2));
       if (draggingHandle === 'start') {
         const nextStart = Math.min(t, clip.endTime - 2);
         onUpdateClip({ startTime: Math.max(0, nextStart) });
@@ -1425,15 +1446,21 @@ export function ClipPlayer({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [draggingHandle, clip.startTime, clip.endTime, project.duration]);
+  }, [draggingHandle, snapEnabled, clip.startTime, clip.endTime, project.duration]);
 
-  // Aspect ratio frame classes
+  // Aspect ratio frame classes (height-adaptive so 9:16 fits cleanly above full-width timeline on laptops & desktops)
   const stageBoxClass =
     clip.aspectRatio === '9:16'
-      ? 'w-[205px] sm:w-[255px] xl:w-[280px] aspect-[9/16]'
+      ? stageFullscreen
+        ? 'h-[72vh] w-auto max-w-full aspect-[9/16]'
+        : 'h-[280px] sm:h-[310px] lg:h-full lg:max-h-[395px] w-auto max-w-full aspect-[9/16]'
       : clip.aspectRatio === '1:1'
-      ? 'w-[250px] sm:w-[325px] xl:w-[355px] aspect-square'
-      : 'w-full max-w-[640px] aspect-video';
+      ? stageFullscreen
+        ? 'h-[68vh] w-auto max-w-full aspect-square'
+        : 'h-[245px] sm:h-[285px] lg:h-full lg:max-h-[360px] w-auto max-w-full aspect-square'
+      : stageFullscreen
+      ? 'w-full max-w-[920px] max-h-full aspect-video'
+      : 'w-full max-w-[600px] max-h-full aspect-video';
 
   const effectiveCropMode = autoEditFrame.activeCropMode;
   const splitRatio = Math.max(0.25, Math.min(0.75, autoEditFrame.activeSplitRatio));
@@ -2815,7 +2842,7 @@ export function ClipPlayer({
 
   const timelineTicks = useMemo(() => {
     const total = Math.max(1, project.duration);
-    const tickCount = 5;
+    const tickCount = Math.max(5, Math.round(5 * timelineZoom));
     return Array.from({ length: tickCount + 1 }, (_, i) => {
       const ratio = i / tickCount;
       return {
@@ -2823,10 +2850,36 @@ export function ClipPlayer({
         label: formatTimecode(ratio * total),
       };
     });
-  }, [project.duration]);
+  }, [project.duration, timelineZoom]);
 
-  return (
-    <div className="relative flex flex-col justify-between h-full gap-3">
+  const syncHorizontalTimelineScroll = (source: HTMLDivElement | null) => {
+    if (!source || scrollSyncLockRef.current) return;
+    scrollSyncLockRef.current = true;
+    const x = source.scrollLeft;
+    [rulerScrollRef.current, videoScrollRef.current, audioScrollRef.current].forEach((el) => {
+      if (el && el !== source && Math.abs(el.scrollLeft - x) > 1) {
+        el.scrollLeft = x;
+      }
+    });
+    window.requestAnimationFrame(() => {
+      scrollSyncLockRef.current = false;
+    });
+  };
+
+  const canSplitClipHere = Boolean(
+    timelineActions?.onSplitAtPlayhead &&
+      liveTime > clip.startTime + 1.0 &&
+      liveTime < clip.endTime - 1.0
+  );
+
+  const previewStage = (
+    <div
+      className={
+        stageFullscreen
+          ? 'fixed inset-0 z-50 bg-black/95 p-4 flex flex-col'
+          : 'relative w-full flex-1 min-h-0 flex flex-col'
+      }
+    >
       {isRegeneratingAi && (
         <div
           role="status"
@@ -2850,11 +2903,11 @@ export function ClipPlayer({
 
       {/* PREVIEW STAGE CARD (Video Canvas + Top Aspect Ratio Bar + Transport Bar) */}
       <div className="w-full flex-1 min-h-0 flex flex-col rounded-2xl border border-[#24203F] bg-[#0D0B1B] overflow-hidden shadow-xl shadow-black/45">
-        <div className="relative w-full flex-1 flex items-center justify-center min-h-[260px] sm:min-h-[310px] xl:min-h-[345px] bg-[radial-gradient(circle_at_50%_40%,rgba(124,58,237,0.12),rgba(7,6,16,0.98)_70%)] p-3 sm:p-4 overflow-hidden">
+        <div className="relative w-full flex-1 min-h-[200px] flex flex-col sm:flex-row items-center justify-center bg-[radial-gradient(circle_at_50%_40%,rgba(124,58,237,0.12),rgba(7,6,16,0.98)_70%)] p-2 sm:p-3 overflow-hidden">
           {/* Top-right Quick Aspect Ratio & Crop Selector */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute top-3 right-3 z-30 flex items-center gap-1 rounded-xl border border-[#2C274E] bg-[#121024]/90 backdrop-blur-md p-1 shadow-lg shadow-black/40"
+            className="mb-2 self-end sm:mb-0 sm:absolute sm:top-2.5 sm:right-2.5 z-30 flex items-center gap-1 rounded-xl border border-[#2C274E] bg-[#121024]/90 backdrop-blur-md p-1 shadow-lg shadow-black/40 shrink-0"
           >
             {(['9:16', '1:1', '16:9'] as AspectRatio[]).map((ar) => (
               <button
@@ -4118,13 +4171,13 @@ export function ClipPlayer({
         </div>
 
         {/* CENTERED TRANSPORT BAR */}
-        <div className="px-3 sm:px-4 py-2.5 border-t border-[#211E3D] bg-[#121024]/95 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-2.5 sm:px-3.5 py-2 border-t border-[#211E3D] bg-[#121024]/95 flex flex-wrap items-center justify-between gap-2 shrink-0">
           {/* Timecode Readout */}
-          <div className="text-xs font-mono tabular-nums text-slate-400 flex items-center gap-1.5 min-w-[140px]">
-            <span className="text-slate-100 font-semibold text-[13px]">{formatTimecode(relCurrent, true)}</span>
+          <div className="text-xs font-mono tabular-nums text-slate-400 flex items-center gap-1 min-w-[96px]">
+            <span className="text-slate-100 font-semibold text-xs sm:text-[13px]">{formatTimecode(relCurrent, true)}</span>
             <span className="text-slate-600">/</span>
             <span>{formatTimecode(clipDuration, true)}</span>
-            <span className="hidden md:inline text-slate-500 ml-1.5">
+            <span className="hidden xl:inline text-slate-500 ml-1">
               ({formatTimecode(clip.startTime)}–{formatTimecode(clip.endTime)})
             </span>
           </div>
@@ -4236,176 +4289,270 @@ export function ClipPlayer({
                 </button>
               );
             })()}
+            <button
+              type="button"
+              onClick={() => setStageFullscreen((v) => !v)}
+              title={stageFullscreen ? 'Exit expanded preview' : 'Expand video preview'}
+              aria-label={stageFullscreen ? 'Exit expanded preview' : 'Expand video preview'}
+              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white cursor-pointer flex items-center justify-center transition-colors"
+            >
+              {stageFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
           </div>
         </div>
       </div>
+    </div>
+  );
 
-      {/* UNIFIED MULTI-TRACK TIMELINE DOCK (Toolbar + Ruler + Video + Captions + Audio) */}
-      <div className="w-full rounded-2xl border border-[#24203F] bg-[#121024] overflow-hidden shadow-lg shadow-black/40">
-        {/* Timeline Action Toolbar */}
-        <div className="px-3 py-2 border-b border-[#211E3D] bg-[#16132B] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {timelineActions?.onUndo && (
-              <button
-                type="button"
-                disabled={!timelineActions.canUndo}
-                onClick={timelineActions.onUndo}
-                title="Undo (Ctrl+Z)"
-                aria-label="Undo"
-                className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-              >
-                <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-            {timelineActions?.onRedo && (
-              <button
-                type="button"
-                disabled={!timelineActions.canRedo}
-                onClick={timelineActions.onRedo}
-                title="Redo (Ctrl+Y)"
-                aria-label="Redo"
-                className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-              >
-                <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-            <div className="h-5 w-px bg-[#28244A] mx-0.5 hidden sm:block" aria-hidden="true" />
+  const timelineDock = (
+    <div className="w-full rounded-2xl border border-[#24203F] bg-[#121024] overflow-hidden shadow-lg shadow-black/40">
+      {/* Timeline Action Toolbar */}
+      <div className="px-3 py-1.5 border-b border-[#211E3D] bg-[#16132B] flex flex-wrap items-center justify-between gap-2">
+        {/* Left Editing Group: Undo, Redo, Split, Delete, Duplicate, Zoom Select */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {timelineActions?.onUndo && (
             <button
               type="button"
-              onClick={() => {
-                if (liveTime < clip.endTime - 1.5) {
-                  onUpdateClip({ startTime: Number(liveTime.toFixed(2)) });
-                }
-              }}
-              title="Set clip In point at playhead"
-              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 hover:text-white text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              disabled={!timelineActions.canUndo}
+              onClick={timelineActions.onUndo}
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+            >
+              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+          {timelineActions?.onRedo && (
+            <button
+              type="button"
+              disabled={!timelineActions.canRedo}
+              onClick={timelineActions.onRedo}
+              title="Redo (Ctrl+Y)"
+              aria-label="Redo"
+              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+            >
+              <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+
+          <div className="h-5 w-px bg-[#28244A] mx-0.5 hidden sm:block" aria-hidden="true" />
+
+          {timelineActions?.onSplitAtPlayhead && (
+            <button
+              type="button"
+              disabled={!canSplitClipHere}
+              onClick={() => timelineActions.onSplitAtPlayhead?.(liveTime)}
+              title={
+                canSplitClipHere
+                  ? 'Split clip into 2 parts at playhead'
+                  : 'Move playhead at least 1s inside clip to split'
+              }
+              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 hover:text-white text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
             >
               <Scissors className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-              <span>Set In</span>
+              <span>Split</span>
+            </button>
+          )}
+
+          {timelineActions?.canDelete && timelineActions?.onDelete && (
+            <button
+              type="button"
+              onClick={timelineActions.onDelete}
+              title="Delete clip"
+              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-red-500/50 text-slate-300 hover:text-red-400 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Delete</span>
+            </button>
+          )}
+
+          {timelineActions?.onDuplicate && (
+            <button
+              type="button"
+              onClick={timelineActions.onDuplicate}
+              title="Duplicate clip"
+              aria-label="Duplicate clip"
+              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+
+          <select
+            aria-label="Timeline zoom preset"
+            value={String(timelineZoom)}
+            onChange={(e) => setTimelineZoom(Number(e.target.value) || 1)}
+            className="h-8 rounded-lg border border-[#2B274B] bg-[#100E20] px-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+          >
+            <option value="1">Zoom Fit</option>
+            <option value="1.5">Zoom 1.5x</option>
+            <option value="2">Zoom 2x</option>
+            <option value="3">Zoom 3x</option>
+            <option value="4">Zoom 4x</option>
+          </select>
+        </div>
+
+        {/* Center Transport Cluster */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => seekTo(Math.max(clip.startTime, liveTime - 5))}
+            title="Skip back 5s"
+            aria-label="Timeline skip back 5s"
+            className="w-8 h-8 rounded-lg border border-transparent hover:border-[#2E2A52] hover:bg-[#1B1836] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <SkipBack className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={togglePlay}
+            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            className="w-9 h-9 rounded-full bg-gradient-to-br from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white flex items-center justify-center cursor-pointer shadow-md shadow-violet-950/60"
+          >
+            {isPlaying ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => seekTo(Math.min(clip.endTime, liveTime + 5))}
+            title="Skip forward 5s"
+            aria-label="Timeline skip forward 5s"
+            className="w-8 h-8 rounded-lg border border-transparent hover:border-[#2E2A52] hover:bg-[#1B1836] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Right Timeline Controls: Clock, Fit + Slider, Set In/Out, Snap, Crop, Export */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-mono tabular-nums text-slate-300 px-1.5">
+            {formatTimecode(relCurrent)} <span className="text-slate-500">/</span>{' '}
+            <span className="text-slate-400">{formatTimecode(clipDuration)}</span>
+          </span>
+
+          <div className="hidden md:flex items-center gap-1 rounded-lg border border-[#2B274B] bg-[#100E20] px-2 h-8">
+            <button
+              type="button"
+              onClick={() => setTimelineZoom(1)}
+              className={`text-[11px] font-medium px-1.5 py-0.5 rounded cursor-pointer ${
+                timelineZoom === 1 ? 'bg-violet-600/80 text-white' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Fit
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (liveTime > clip.startTime + 1.5) {
-                  onUpdateClip({ endTime: Number(liveTime.toFixed(2)) });
-                }
-              }}
-              title="Set clip Out point at playhead"
-              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 hover:text-white text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              aria-label="Zoom out timeline"
+              onClick={() => setTimelineZoom((z) => Math.max(1, Number((z - 0.5).toFixed(2))))}
+              className="text-slate-400 hover:text-white cursor-pointer"
             >
-              <Scissors className="w-3.5 h-3.5 rotate-180 text-purple-400" aria-hidden="true" />
-              <span>Set Out</span>
+              <ZoomOut className="w-3 h-3" aria-hidden="true" />
             </button>
-
-            <div className="hidden xl:flex items-center gap-1 pl-1 text-[11px] font-mono">
-              <button
-                type="button"
-                title="Trim start -0.5s"
-                onClick={() => {
-                  const next = Math.max(0, Number((clip.startTime - 0.5).toFixed(2)));
-                  onUpdateClip({ startTime: next });
-                  seekTo(next);
-                }}
-                className="h-7 px-2 rounded border border-[#2B274B] bg-[#100E20] text-slate-300 hover:text-white cursor-pointer"
-              >
-                In -0.5s
-              </button>
-              <button
-                type="button"
-                title="Trim start +0.5s"
-                onClick={() => {
-                  const next = Math.min(clip.endTime - 1.5, Number((clip.startTime + 0.5).toFixed(2)));
-                  onUpdateClip({ startTime: next });
-                  seekTo(next);
-                }}
-                className="h-7 px-2 rounded border border-[#2B274B] bg-[#100E20] text-slate-300 hover:text-white cursor-pointer"
-              >
-                In +0.5s
-              </button>
-              <button
-                type="button"
-                title="Trim end -0.5s"
-                onClick={() => {
-                  const next = Math.max(clip.startTime + 1.5, Number((clip.endTime - 0.5).toFixed(2)));
-                  onUpdateClip({ endTime: next });
-                }}
-                className="h-7 px-2 rounded border border-[#2B274B] bg-[#100E20] text-slate-300 hover:text-white cursor-pointer"
-              >
-                Out -0.5s
-              </button>
-              <button
-                type="button"
-                title="Trim end +0.5s"
-                onClick={() => {
-                  const next = Math.min(project.duration, Number((clip.endTime + 0.5).toFixed(2)));
-                  onUpdateClip({ endTime: next });
-                }}
-                className="h-7 px-2 rounded border border-[#2B274B] bg-[#100E20] text-slate-300 hover:text-white cursor-pointer"
-              >
-                Out +0.5s
-              </button>
-            </div>
-
-            {timelineActions?.onDuplicate && (
-              <button
-                type="button"
-                onClick={timelineActions.onDuplicate}
-                title="Duplicate clip"
-                aria-label="Duplicate clip"
-                className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-            {timelineActions?.canDelete && timelineActions?.onDelete && (
-              <button
-                type="button"
-                onClick={timelineActions.onDelete}
-                title="Delete clip"
-                aria-label="Delete clip"
-                className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-red-500/50 text-slate-300 hover:text-red-400 flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Quick framing crop mode"
-              value={clip.cropMode}
-              onChange={(e) => onUpdateClip({ cropMode: e.target.value as CropMode })}
-              className="h-8 rounded-lg border border-[#2B274B] bg-[#100E20] px-2.5 text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+            <input
+              type="range"
+              aria-label="Timeline zoom slider"
+              min={1}
+              max={4}
+              step={0.25}
+              value={timelineZoom}
+              onChange={(e) => setTimelineZoom(Number(e.target.value))}
+              className="w-16 accent-violet-500 cursor-pointer"
+            />
+            <button
+              type="button"
+              aria-label="Zoom in timeline"
+              onClick={() => setTimelineZoom((z) => Math.min(4, Number((z + 0.5).toFixed(2))))}
+              className="text-slate-400 hover:text-white cursor-pointer"
             >
-              <option value="fill">Fill</option>
-              <option value="fit">Fit</option>
-              <option value="split">Split</option>
-            </select>
-            {timelineActions?.onExport && (
-              <button
-                type="button"
-                disabled={timelineActions.isExporting}
-                onClick={timelineActions.onExport}
-                className="h-8 px-3.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-md shadow-violet-950/60 disabled:opacity-60 whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{timelineActions.isExporting ? timelineActions.exportLabel || 'Exporting...' : 'Export'}</span>
-              </button>
-            )}
+              <ZoomIn className="w-3 h-3" aria-hidden="true" />
+            </button>
           </div>
-        </div>
 
-        {/* Ruler Row */}
-        <div className="flex items-stretch border-b border-[#201C3B] bg-[#0E0C1C]">
-          <div className="w-[78px] sm:w-[92px] shrink-0 border-r border-[#201C3B] px-2.5 py-1.5 flex items-center text-[10px] font-mono uppercase tracking-wider text-slate-500">
-            Ruler
-          </div>
-          <div className="relative flex-1 min-w-0 h-7 px-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (liveTime < clip.endTime - 1.5) {
+                onUpdateClip({ startTime: Number(liveTime.toFixed(2)) });
+              }
+            }}
+            title="Set clip In point at playhead"
+            className="h-8 px-2 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <span>Set In</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (liveTime > clip.startTime + 1.5) {
+                onUpdateClip({ endTime: Number(liveTime.toFixed(2)) });
+              }
+            }}
+            title="Set clip Out point at playhead"
+            className="h-8 px-2 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <span>Set Out</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={snapEnabled}
+            onClick={() => setSnapEnabled((s) => !s)}
+            title="Toggle 0.25s grid snapping when dragging trim handles"
+            className={`h-8 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+              snapEnabled
+                ? 'border-violet-500/60 bg-violet-600/20 text-violet-200'
+                : 'border-[#2B274B] bg-[#100E20] text-slate-400 hover:text-white'
+            }`}
+          >
+            <Magnet className="w-3 h-3" aria-hidden="true" />
+            <span className="hidden sm:inline">Snap</span>
+          </button>
+
+          <select
+            aria-label="Quick framing crop mode"
+            value={clip.cropMode}
+            onChange={(e) => onUpdateClip({ cropMode: e.target.value as CropMode })}
+            className="h-8 rounded-lg border border-[#2B274B] bg-[#100E20] px-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+          >
+            <option value="fill">Fill</option>
+            <option value="fit">Fit</option>
+            <option value="split">Split</option>
+          </select>
+
+          {timelineActions?.onExport && (
+            <button
+              type="button"
+              disabled={timelineActions.isExporting}
+              onClick={timelineActions.onExport}
+              className="h-8 px-3 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-md shadow-violet-950/60 disabled:opacity-60 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{timelineActions.isExporting ? timelineActions.exportLabel || 'Exporting...' : 'Export'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Ruler Row */}
+      <div className="flex items-stretch border-b border-[#201C3B] bg-[#0E0C1C]">
+        <div className="w-[88px] sm:w-[104px] shrink-0 border-r border-[#201C3B] px-2.5 py-1 flex items-center text-[10px] font-mono uppercase tracking-wider text-slate-500">
+          Ruler
+        </div>
+        <div
+          ref={rulerScrollRef}
+          onScroll={(e) => syncHorizontalTimelineScroll(e.currentTarget)}
+          className="flex-1 min-w-0 overflow-x-auto no-scrollbar"
+        >
+          <div style={{ width: `${timelineZoom * 100}%` }} className="relative h-6 px-1">
             {timelineTicks.map((tk, idx) => (
               <div
                 key={idx}
                 style={{ left: `${tk.pct}%` }}
-                className={`absolute top-1.5 bottom-0 flex flex-col ${
+                className={`absolute top-1 bottom-0 flex flex-col ${
                   idx === timelineTicks.length - 1
                     ? '-translate-x-full items-end'
                     : idx === 0
@@ -4419,252 +4566,274 @@ export function ClipPlayer({
                 <span className="mt-1 w-px flex-1 bg-[#2D2950]" />
               </div>
             ))}
-            {/* Purple Playhead Cap */}
             <div
               style={{ left: `${playheadPct}%` }}
               className="absolute bottom-0 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center"
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-violet-400 ring-2 ring-violet-300/60 shadow-[0_0_8px_rgba(167,139,250,0.95)]" />
+              <span className="w-2.5 h-2.5 rounded-full bg-white ring-2 ring-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.95)]" />
             </div>
           </div>
         </div>
+      </div>
 
-        {/* TRACK 1: VIDEO FILMSTRIP */}
-        <div className="flex items-stretch border-b border-[#201C3B]">
-          <div className="w-[78px] sm:w-[92px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-2 flex items-center gap-2 text-xs font-medium text-slate-200">
-            <Film className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-            <span>Video</span>
-          </div>
-          <div className="flex-1 min-w-0 p-1.5 bg-[#0A0816]">
+      {/* TRACK 1: VIDEO FILMSTRIP */}
+      <div className="flex items-stretch border-b border-[#201C3B]">
+        <div className="w-[88px] sm:w-[104px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-1 flex items-center gap-2 text-xs font-medium text-slate-200">
+          <Film className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+          <span>Video</span>
+        </div>
+        <div
+          ref={videoScrollRef}
+          onScroll={(e) => syncHorizontalTimelineScroll(e.currentTarget)}
+          className="flex-1 min-w-0 p-1 bg-[#0A0816] overflow-x-auto no-scrollbar"
+        >
+          <div
+            ref={timelineRef}
+            style={{ width: `${timelineZoom * 100}%` }}
+            onPointerDown={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+              const rawSec = ratio * project.duration;
+              seekTo(snapEnabled ? snapTimeToStep(rawSec, 0.25, 0, project.duration) : rawSec);
+              setDraggingHandle('playhead');
+            }}
+            className="relative h-10 rounded-lg overflow-hidden border border-[#2C2850] bg-black select-none touch-none cursor-pointer"
+          >
+            {/* 8 Filmstrip frames */}
+            <div className="grid grid-cols-8 h-full w-full opacity-80 pointer-events-none">
+              {Array.from({ length: project.thumbnailCount || 8 }).map((_, idx) => (
+                <img
+                  key={idx}
+                  src={mediaUrl(`/api/videos/${project.id}/thumbnail/${idx}`)}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.opacity = '0';
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Dimmed Outside Left & Right */}
             <div
-              ref={timelineRef}
+              className="absolute inset-y-0 left-0 bg-black/75 pointer-events-none"
+              style={{ width: `${startPct}%` }}
+            />
+            <div
+              className="absolute inset-y-0 right-0 bg-black/75 pointer-events-none"
+              style={{ width: `${Math.max(0, 100 - endPct)}%` }}
+            />
+
+            {/* Active Clip Window */}
+            <div
+              className="absolute inset-y-0 border-y-2 border-violet-400 bg-violet-500/10 pointer-events-none"
+              style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
+            />
+
+            {/* 2-Second Opening Hook Window Marker */}
+            {(typeof clip.hookScore === 'number' || Boolean(clip.hookAnalysis)) && (() => {
+              const durDenom = Math.max(0.1, project.duration);
+              const hw = getEffectiveHookWindow(clip);
+              const leftPct = (hw.hookTimestampStart / durDenom) * 100;
+              const widthPct = Math.max(0.6, ((hw.hookTimestampEnd - hw.hookTimestampStart) / durDenom) * 100);
+              const priority = isPriorityHook(clip);
+              const hScore = getEffectiveHookScore(clip);
+              return (
+                <div
+                  title={`2s Hook (${hScore}/100${clip.hookType ? ` · ${clip.hookType}` : ''}): ${formatTimecode(hw.hookTimestampStart, true)} – ${formatTimecode(hw.hookTimestampEnd, true)}`}
+                  style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                  className={`absolute top-0 h-2 z-20 pointer-events-none ${
+                    priority
+                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                      : 'bg-violet-400 shadow-[0_0_6px_rgba(167,139,250,0.8)]'
+                  }`}
+                />
+              );
+            })()}
+
+            {/* Left Trim Handle */}
+            <div
+              role="slider"
+              aria-label="Clip start handle"
+              aria-valuemin={0}
+              aria-valuemax={clip.endTime}
+              aria-valuenow={clip.startTime}
               onPointerDown={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                seekTo(ratio * project.duration);
-                setDraggingHandle('playhead');
+                e.stopPropagation();
+                setDraggingHandle('start');
               }}
-              className="relative h-14 sm:h-12 rounded-lg overflow-hidden border border-[#2C2850] bg-black select-none touch-none cursor-pointer"
+              style={{ left: `calc(${startPct}% - 6px)` }}
+              className="absolute inset-y-0 w-3.5 sm:w-2.5 bg-violet-300 hover:bg-white cursor-ew-resize z-20 flex items-center justify-center rounded-l-sm touch-none shadow-sm"
             >
-              {/* 8 Filmstrip frames */}
-              <div className="grid grid-cols-8 h-full w-full opacity-80 pointer-events-none">
-                {Array.from({ length: project.thumbnailCount || 8 }).map((_, idx) => (
-                  <img
-                    key={idx}
-                    src={mediaUrl(`/api/videos/${project.id}/thumbnail/${idx}`)}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.opacity = '0';
-                    }}
-                  />
-                ))}
-              </div>
+              <span className="w-0.5 h-5 sm:h-4 bg-[#121024] rounded-full" />
+            </div>
 
-              {/* Dimmed Outside Left & Right */}
-              <div
-                className="absolute inset-y-0 left-0 bg-black/75 pointer-events-none"
-                style={{ width: `${startPct}%` }}
-              />
-              <div
-                className="absolute inset-y-0 right-0 bg-black/75 pointer-events-none"
-                style={{ width: `${Math.max(0, 100 - endPct)}%` }}
-              />
+            {/* Right Trim Handle */}
+            <div
+              role="slider"
+              aria-label="Clip end handle"
+              aria-valuemin={clip.startTime}
+              aria-valuemax={project.duration}
+              aria-valuenow={clip.endTime}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setDraggingHandle('end');
+              }}
+              style={{ left: `calc(${endPct}% - 6px)` }}
+              className="absolute inset-y-0 w-3.5 sm:w-2.5 bg-violet-300 hover:bg-white cursor-ew-resize z-20 flex items-center justify-center rounded-r-sm touch-none shadow-sm"
+            >
+              <span className="w-0.5 h-5 sm:h-4 bg-[#121024] rounded-full" />
+            </div>
 
-              {/* Active Clip Window */}
-              <div
-                className="absolute inset-y-0 border-y-2 border-violet-400 bg-violet-500/10 pointer-events-none"
-                style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
-              />
+            {/* AI Editing Decision Spans on Scrubber */}
+            {Array.isArray(clip.aiEditDecisions) &&
+              clip.aiEditDecisions
+                .filter((d) => d.enabled !== false)
+                .map((d) => {
+                  const durDenom = Math.max(0.1, project.duration);
+                  const leftPct = (d.startTime / durDenom) * 100;
+                  const widthPct = Math.max(0.45, ((d.endTime - d.startTime) / durDenom) * 100);
+                  const barColor =
+                    d.type === 'unchanged'
+                      ? 'bg-zinc-400/75'
+                      : d.type === 'punch-in' || d.type === 'zoom' || d.type === 'reaction'
+                      ? 'bg-sky-400'
+                      : d.type === 'transition'
+                      ? 'bg-rose-400'
+                      : d.type === 'caption-emphasis' || d.type === 'overlay'
+                      ? 'bg-emerald-400'
+                      : 'bg-violet-400';
+                  return (
+                    <div
+                      key={d.id}
+                      title={`${AI_EDIT_EVENT_LABELS[d.type]}: ${d.label}`}
+                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                      className={`absolute top-0 h-1.5 ${barColor} z-20 pointer-events-none`}
+                    />
+                  );
+                })}
 
-              {/* 2-Second Opening Hook Window Marker */}
-              {(typeof clip.hookScore === 'number' || Boolean(clip.hookAnalysis)) && (() => {
+            {/* Subtitle Cue Indicators on Scrubber */}
+            {Array.isArray(clip.captions) &&
+              clip.captions.length > 0 &&
+              clip.captions.map((beat) => {
                 const durDenom = Math.max(0.1, project.duration);
-                const hw = getEffectiveHookWindow(clip);
-                const leftPct = (hw.hookTimestampStart / durDenom) * 100;
-                const widthPct = Math.max(0.6, ((hw.hookTimestampEnd - hw.hookTimestampStart) / durDenom) * 100);
-                const priority = isPriorityHook(clip);
-                const hScore = getEffectiveHookScore(clip);
+                const effStart = beat.start + captionOffset;
+                const effEnd = beat.end + captionOffset;
+                if (effEnd <= 0 || effStart >= project.duration) return null;
+                const leftPct = Math.max(0, (effStart / durDenom) * 100);
+                const rightPct = Math.min(100, (effEnd / durDenom) * 100);
+                const widthPct = Math.max(0.35, rightPct - leftPct);
                 return (
                   <div
-                    title={`2s Hook (${hScore}/100${clip.hookType ? ` · ${clip.hookType}` : ''}): ${formatTimecode(hw.hookTimestampStart, true)} – ${formatTimecode(hw.hookTimestampEnd, true)}`}
+                    key={beat.id}
+                    title={beat.text}
                     style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                    className={`absolute top-0 h-2 z-20 pointer-events-none ${
-                      priority
-                        ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-                        : 'bg-violet-400 shadow-[0_0_6px_rgba(167,139,250,0.8)]'
-                    }`}
-                  />
-                );
-              })()}
-
-              {/* Left Trim Handle */}
-              <div
-                role="slider"
-                aria-label="Clip start handle"
-                aria-valuemin={0}
-                aria-valuemax={clip.endTime}
-                aria-valuenow={clip.startTime}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  setDraggingHandle('start');
-                }}
-                style={{ left: `calc(${startPct}% - 6px)` }}
-                className="absolute inset-y-0 w-3.5 sm:w-2.5 bg-violet-300 hover:bg-white cursor-ew-resize z-20 flex items-center justify-center rounded-l-sm touch-none shadow-sm"
-              >
-                <span className="w-0.5 h-5 sm:h-4 bg-[#121024] rounded-full" />
-              </div>
-
-              {/* Right Trim Handle */}
-              <div
-                role="slider"
-                aria-label="Clip end handle"
-                aria-valuemin={clip.startTime}
-                aria-valuemax={project.duration}
-                aria-valuenow={clip.endTime}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  setDraggingHandle('end');
-                }}
-                style={{ left: `calc(${endPct}% - 6px)` }}
-                className="absolute inset-y-0 w-3.5 sm:w-2.5 bg-violet-300 hover:bg-white cursor-ew-resize z-20 flex items-center justify-center rounded-r-sm touch-none shadow-sm"
-              >
-                <span className="w-0.5 h-5 sm:h-4 bg-[#121024] rounded-full" />
-              </div>
-
-              {/* AI Editing Decision Spans on Scrubber */}
-              {Array.isArray(clip.aiEditDecisions) &&
-                clip.aiEditDecisions
-                  .filter((d) => d.enabled !== false)
-                  .map((d) => {
-                    const durDenom = Math.max(0.1, project.duration);
-                    const leftPct = (d.startTime / durDenom) * 100;
-                    const widthPct = Math.max(0.45, ((d.endTime - d.startTime) / durDenom) * 100);
-                    const barColor =
-                      d.type === 'unchanged'
-                        ? 'bg-zinc-400/75'
-                        : d.type === 'punch-in' || d.type === 'zoom' || d.type === 'reaction'
-                        ? 'bg-sky-400'
-                        : d.type === 'transition'
-                        ? 'bg-rose-400'
-                        : d.type === 'caption-emphasis' || d.type === 'overlay'
-                        ? 'bg-emerald-400'
-                        : 'bg-violet-400';
-                    return (
-                      <div
-                        key={d.id}
-                        title={`${AI_EDIT_EVENT_LABELS[d.type]}: ${d.label}`}
-                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                        className={`absolute top-0 h-1.5 ${barColor} z-20 pointer-events-none`}
-                      />
-                    );
-                  })}
-
-              {/* Subtitle Cue Indicators on Scrubber */}
-              {Array.isArray(clip.captions) &&
-                clip.captions.length > 0 &&
-                clip.captions.map((beat) => {
-                  const durDenom = Math.max(0.1, project.duration);
-                  const effStart = beat.start + captionOffset;
-                  const effEnd = beat.end + captionOffset;
-                  if (effEnd <= 0 || effStart >= project.duration) return null;
-                  const leftPct = Math.max(0, (effStart / durDenom) * 100);
-                  const rightPct = Math.min(100, (effEnd / durDenom) * 100);
-                  const widthPct = Math.max(0.35, rightPct - leftPct);
-                  return (
-                    <div
-                      key={beat.id}
-                      title={beat.text}
-                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                      className="absolute bottom-0 h-1 bg-violet-400/90 z-10 pointer-events-none"
-                    />
-                  );
-                })}
-
-              {/* SFX Cue Pins */}
-              {clip.sfxEnabled &&
-                Array.isArray(clip.sfxCues) &&
-                clip.sfxCues.map((cue) => {
-                  const pct = (cue.time / Math.max(0.1, project.duration)) * 100;
-                  return (
-                    <div
-                      key={cue.id}
-                      title={SFX_BY_ID[cue.sfxId]?.label || cue.sfxId}
-                      style={{ left: `${pct}%` }}
-                      className="absolute bottom-0 top-1/2 w-[3px] -translate-x-1/2 bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)] z-20 pointer-events-none"
-                    />
-                  );
-                })}
-
-              {/* Playhead Needle */}
-              <div
-                style={{ left: `${playheadPct}%` }}
-                className="absolute inset-y-0 w-0.5 bg-violet-300 shadow-[0_0_10px_rgba(167,139,250,0.95)] z-30 pointer-events-none"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* TRACK 2: CAPTIONS (Embedded SubtitleTimeline) */}
-        {timelineCaptionSlot}
-
-        {/* TRACK 3: AUDIO WAVEFORM */}
-        <div className="flex items-stretch border-b border-[#201C3B]">
-          <div className="w-[78px] sm:w-[92px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-2 flex items-center gap-2 text-xs font-medium text-slate-200">
-            <Music className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-            <span>Audio</span>
-          </div>
-          <div className="flex-1 min-w-0 p-1.5 bg-[#0A0816]">
-            <div
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                seekTo(ratio * project.duration);
-              }}
-              title="Click audio waveform to seek"
-              className="relative h-10 rounded-lg border border-[#242042] bg-[#0D0B1A] px-1.5 flex items-center gap-[2px] overflow-hidden cursor-pointer"
-            >
-              {audioWaveformBars.map((bar) => {
-                const inClip = bar.t >= clip.startTime && bar.t <= clip.endTime;
-                return (
-                  <span
-                    key={bar.idx}
-                    style={{ height: `${bar.pct}%` }}
-                    className={`flex-1 min-w-[1px] rounded-full transition-colors ${
-                      inClip
-                        ? 'bg-gradient-to-t from-violet-700/80 via-violet-500/85 to-purple-400/90'
-                        : 'bg-slate-700/30'
-                    }`}
+                    className="absolute bottom-0 h-1 bg-violet-400/90 z-10 pointer-events-none"
                   />
                 );
               })}
 
-              {clip.sfxEnabled &&
-                Array.isArray(clip.sfxCues) &&
-                clip.sfxCues.map((cue) => {
-                  const pct = (cue.time / Math.max(0.1, project.duration)) * 100;
-                  return (
-                    <div
-                      key={`aud_${cue.id}`}
-                      title={`SFX: ${SFX_BY_ID[cue.sfxId]?.label || cue.sfxId}`}
-                      style={{ left: `${pct}%` }}
-                      className="absolute inset-y-1 w-[2px] -translate-x-1/2 bg-amber-400/90 z-10 pointer-events-none"
-                    />
-                  );
-                })}
+            {/* SFX Cue Pins */}
+            {clip.sfxEnabled &&
+              Array.isArray(clip.sfxCues) &&
+              clip.sfxCues.map((cue) => {
+                const pct = (cue.time / Math.max(0.1, project.duration)) * 100;
+                return (
+                  <div
+                    key={cue.id}
+                    title={SFX_BY_ID[cue.sfxId]?.label || cue.sfxId}
+                    style={{ left: `${pct}%` }}
+                    className="absolute bottom-0 top-1/2 w-[3px] -translate-x-1/2 bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)] z-20 pointer-events-none"
+                  />
+                );
+              })}
 
-              <div
-                style={{ left: `${playheadPct}%` }}
-                className="absolute inset-y-0 w-0.5 bg-violet-300 shadow-[0_0_8px_rgba(167,139,250,0.95)] z-20 pointer-events-none"
-              />
-            </div>
+            {/* Playhead Needle */}
+            <div
+              style={{ left: `${playheadPct}%` }}
+              className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_10px_rgba(167,139,250,0.95)] z-30 pointer-events-none"
+            />
           </div>
         </div>
-
-        {/* SUBTITLE TIMELINE TOOLBAR / AUTO-EDIT FOOTER */}
-        {timelineFooterSlot}
       </div>
+
+      {/* TRACK 2: CAPTIONS (Embedded SubtitleTimeline) */}
+      {timelineCaptionSlot}
+
+      {/* TRACK 3: AUDIO WAVEFORM */}
+      <div className="flex items-stretch border-b border-[#201C3B]">
+        <div className="w-[88px] sm:w-[104px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-1 flex items-center gap-2 text-xs font-medium text-slate-200">
+          <Music className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+          <span>Audio</span>
+        </div>
+        <div
+          ref={audioScrollRef}
+          onScroll={(e) => syncHorizontalTimelineScroll(e.currentTarget)}
+          className="flex-1 min-w-0 p-1 bg-[#0A0816] overflow-x-auto no-scrollbar"
+        >
+          <div
+            style={{ width: `${timelineZoom * 100}%` }}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+              const rawSec = ratio * project.duration;
+              seekTo(snapEnabled ? snapTimeToStep(rawSec, 0.25, 0, project.duration) : rawSec);
+            }}
+            title="Click audio waveform to seek"
+            className="relative h-8 rounded-lg border border-[#242042] bg-[#0D0B1A] px-1.5 flex items-center gap-[2px] overflow-hidden cursor-pointer"
+          >
+            {audioWaveformBars.map((bar) => {
+              const inClip = bar.t >= clip.startTime && bar.t <= clip.endTime;
+              return (
+                <span
+                  key={bar.idx}
+                  style={{ height: `${bar.pct}%` }}
+                  className={`flex-1 min-w-[1px] rounded-full transition-colors ${
+                    inClip
+                      ? 'bg-gradient-to-t from-violet-700/80 via-violet-500/85 to-purple-400/90'
+                      : 'bg-slate-700/30'
+                  }`}
+                />
+              );
+            })}
+
+            {clip.sfxEnabled &&
+              Array.isArray(clip.sfxCues) &&
+              clip.sfxCues.map((cue) => {
+                const pct = (cue.time / Math.max(0.1, project.duration)) * 100;
+                return (
+                  <div
+                    key={`aud_${cue.id}`}
+                    title={`SFX: ${SFX_BY_ID[cue.sfxId]?.label || cue.sfxId}`}
+                    style={{ left: `${pct}%` }}
+                    className="absolute inset-y-1 w-[2px] -translate-x-1/2 bg-amber-400/90 z-10 pointer-events-none"
+                  />
+                );
+              })}
+
+            <div
+              style={{ left: `${playheadPct}%` }}
+              className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(167,139,250,0.95)] z-20 pointer-events-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* SUBTITLE TIMELINE TOOLBAR / AUTO-EDIT FOOTER */}
+      {timelineFooterSlot}
+    </div>
+  );
+
+  if (renderFrame) {
+    return <>{renderFrame({ previewStage, timelineDock })}</>;
+  }
+
+  return (
+    <div className="relative flex flex-col justify-between h-full gap-3">
+      {previewStage}
+      {timelineDock}
     </div>
   );
 }
