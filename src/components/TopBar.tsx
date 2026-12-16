@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { AuthUser } from '../types';
 
-export type WorkspaceTab = 'library' | 'studio' | 'podcast' | 'transcript' | 'exports';
+export type WorkspaceTab = 'home' | 'library' | 'studio' | 'podcast' | 'transcript' | 'exports';
 
 interface TopBarProps {
   activeTab: WorkspaceTab;
@@ -109,22 +109,25 @@ export function TopBar({
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-slate-800/90 bg-[#0E1420]/95 backdrop-blur-md px-2 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-3 md:gap-4 shrink-0">
+      <header className="sticky top-0 z-30 h-14 md:h-16 border-b border-[#242042]/90 bg-[#0A0916]/95 backdrop-blur-md px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
         {/* Zone 1: Brand Wordmark */}
         <button
           type="button"
-          onClick={() => onTabChange('library')}
-          title="Return to KlipCut Library"
-          className="group flex items-center gap-1.5 sm:gap-2 text-sm sm:text-base md:text-lg font-bold tracking-tight text-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-md px-0.5 cursor-pointer"
+          onClick={() => onTabChange('home')}
+          title="Return to KlipCut Home"
+          className="group flex items-center gap-2 text-base md:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 rounded-lg px-1 cursor-pointer"
         >
-          <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-[0_4px_12px_-2px_rgba(79,70,229,0.65)] group-hover:scale-105 transition-transform duration-150">
-            <Scissors className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
+          <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gradient-to-br from-violet-500 via-purple-600 to-indigo-700 text-white flex items-center justify-center shrink-0 border border-white/15 shadow-[0_6px_18px_-2px_rgba(124,58,237,0.7)] group-hover:scale-105 transition-transform duration-150">
+            <Scissors className="w-4 h-4 stroke-[2.3]" aria-hidden="true" />
           </span>
           <span className="font-display">KlipCut</span>
         </button>
 
-        {/* Zone 2: Clean single-line nav links (Desktop) */}
-        <nav aria-label="Primary Workspace" className="hidden md:flex items-center gap-0.5 lg:gap-1.5 overflow-x-auto min-w-0">
+        {/* Zone 2: Centered Pill Navigation (Desktop) */}
+        <nav
+          aria-label="Primary Workspace"
+          className="hidden md:flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#131126]/90 p-1 shadow-[0_8px_28px_rgba(0,0,0,0.35)] overflow-x-auto min-w-0"
+        >
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -135,12 +138,12 @@ export function TopBar({
                 disabled={item.disabled}
                 title={item.title}
                 onClick={() => onTabChange(item.id)}
-                className={`relative h-12 md:h-14 px-2.5 lg:px-3 inline-flex items-center gap-1.5 text-xs lg:text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 tabular-nums ${
+                className={`px-3 lg:px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 text-xs lg:text-[13px] font-medium transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 tabular-nums ${
                   item.disabled
                     ? 'text-slate-600 cursor-not-allowed'
                     : isActive
-                    ? 'text-white font-semibold cursor-pointer'
-                    : 'text-slate-400 hover:text-slate-100 cursor-pointer'
+                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white font-semibold shadow-[0_4px_16px_-2px_rgba(124,58,237,0.7)] cursor-pointer'
+                    : 'text-slate-300 hover:text-white hover:bg-white/[0.06] cursor-pointer'
                 }`}
               >
                 <Icon
@@ -148,18 +151,12 @@ export function TopBar({
                     item.disabled
                       ? 'text-slate-600'
                       : isActive
-                      ? 'text-indigo-400 scale-105'
-                      : 'text-slate-500'
+                      ? 'text-white'
+                      : 'text-slate-400'
                   }`}
                   aria-hidden="true"
                 />
                 <span>{item.label}</span>
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-2 bottom-0 h-0.5 bg-gradient-to-r from-indigo-500 via-indigo-400 to-sky-400 rounded-t animate-ui-enter"
-                  />
-                )}
               </button>
             );
           })}
@@ -173,9 +170,9 @@ export function TopBar({
               onClick={onOpenAiUsage}
               title="Open AI Usage & Quota Dashboard"
               aria-label="Open AI Usage & Quota Dashboard"
-              className="ui-btn-secondary inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 md:py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
+              className="ui-btn-secondary inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] md:min-h-0"
             >
-              <Activity className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
+              <Activity className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
               <span className="hidden lg:inline">AI Usage</span>
             </button>
           )}
@@ -185,9 +182,9 @@ export function TopBar({
                 type="button"
                 onClick={() => setAccountMenuOpen((v) => !v)}
                 title={`Signed in as ${user.name}`}
-                className="ui-btn-secondary inline-flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
+                className="ui-btn-secondary inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer min-h-[36px] md:min-h-0"
               >
-                <span className="w-5 h-5 rounded-md bg-indigo-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-md bg-violet-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {userInitial}
                 </span>
                 <span className="hidden sm:inline max-w-[110px] truncate">{user.name}</span>
@@ -195,8 +192,8 @@ export function TopBar({
               </button>
 
               {accountMenuOpen && (
-                <div className="animate-ui-modal absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-700/80 bg-[#141C2B] shadow-2xl p-3 z-50 space-y-2.5">
-                  <div className="space-y-0.5 border-b border-slate-800 pb-2">
+                <div className="animate-ui-modal absolute right-0 mt-1.5 w-60 rounded-xl border border-[#312C56] bg-[#141226] shadow-2xl p-3 z-50 space-y-2.5">
+                  <div className="space-y-0.5 border-b border-[#262344] pb-2">
                     <p className="text-xs font-semibold text-white truncate">{user.name}</p>
                     <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
                     <p className="text-[10px] font-medium text-emerald-400 pt-0.5">
@@ -223,7 +220,7 @@ export function TopBar({
               onClick={onOpenAuth}
               title="Sign in to sync your saved presets and settings"
               aria-label="Sign In"
-              className="ui-btn-secondary inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 md:py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
+              className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] md:min-h-0"
             >
               <LogIn className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
               <span className="hidden sm:inline">Sign In</span>
@@ -234,9 +231,9 @@ export function TopBar({
             type="button"
             onClick={onUploadClick}
             title="Upload a new video from your device"
-            className="ui-btn-primary inline-flex items-center gap-1 sm:gap-1.5 md:gap-2 px-2.5 sm:px-3.5 md:px-4 py-1.5 md:py-2 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer min-h-[34px] sm:min-h-[36px] md:min-h-0"
+            className="ui-btn-primary inline-flex items-center gap-1.5 md:gap-2 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 cursor-pointer min-h-[36px] md:min-h-0"
           >
-            <Upload className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.3]" aria-hidden="true" />
+            <Upload className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
             <span className="sm:hidden">Upload</span>
             <span className="hidden sm:inline">Upload Video</span>
           </button>
@@ -246,7 +243,7 @@ export function TopBar({
       {/* Mobile Bottom Thumb Navigation Bar */}
       <nav
         aria-label="Mobile Workspace Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0E1420]/95 backdrop-blur-md border-t border-slate-800/90 grid grid-cols-5 items-center px-1"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0F0E1E]/95 backdrop-blur-md border-t border-[#262344]/90 grid grid-cols-5 items-center px-1"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -262,8 +259,8 @@ export function TopBar({
                 item.disabled
                   ? 'text-slate-600 cursor-not-allowed'
                   : isActive
-                  ? 'text-white font-semibold bg-indigo-500/15 text-indigo-300'
-                  : 'text-slate-400 active:bg-slate-800/70'
+                  ? 'bg-violet-600/20 text-violet-200 ring-1 ring-inset ring-violet-500/35 font-semibold'
+                  : 'text-slate-400 active:bg-[#1B1833]'
               }`}
             >
               <Icon className="w-5 h-5" aria-hidden="true" />

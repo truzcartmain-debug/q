@@ -57,7 +57,7 @@ const TRANSITION_OPTIONS: AutoEditTransitionType[] = [
 
 function getDecisionToneClass(type: AutoEditEventType, enabled: boolean): string {
   if (!enabled) {
-    return 'bg-[#182032] text-slate-500 border-slate-800 line-through';
+    return 'bg-[#1B1833] text-slate-500 border-[#262344] line-through';
   }
   switch (type) {
     case 'punch-in':
@@ -76,7 +76,7 @@ function getDecisionToneClass(type: AutoEditEventType, enabled: boolean): string
       return 'bg-amber-500/15 text-amber-200 border-amber-500/40';
     case 'unchanged':
     default:
-      return 'bg-[#182032] text-slate-300 border-slate-700';
+      return 'bg-[#1B1833] text-slate-300 border-[#312C56]';
   }
 }
 
@@ -251,16 +251,16 @@ export function AutoEditTimeline({
   const activeDecisionsCount = decisions.filter((d) => d.enabled !== false).length;
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-[#121826] overflow-hidden shrink-0">
+    <section className="rounded-xl border border-[#262344] bg-[#141226] overflow-hidden shrink-0">
       {/* Header Bar */}
-      <div className="px-3.5 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0E1420]">
+      <div className="px-3.5 py-2.5 border-b border-[#262344] flex flex-wrap items-center justify-between gap-2 bg-[#0F0E1E]">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
+          <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
           <span className="text-xs font-semibold text-slate-100 truncate">
             AI Editing Decision Timeline
           </span>
           {activeStyleMeta && (
-            <span className="text-[11px] font-mono text-indigo-300 border border-slate-700/80 bg-[#182032] px-1.5 py-0.5 rounded whitespace-nowrap">
+            <span className="text-[11px] font-mono text-violet-300 border border-[#312C56] bg-[#1B1833] px-1.5 py-0.5 rounded whitespace-nowrap">
               {activeStyleMeta.shortLabel}
             </span>
           )}
@@ -298,10 +298,11 @@ export function AutoEditTimeline({
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
+            title={collapsed ? 'Expand timeline' : 'Collapse timeline'}
             aria-label={collapsed ? 'Expand timeline' : 'Collapse timeline'}
             className="ui-btn-secondary p-1 rounded border cursor-pointer"
           >
-            {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            {collapsed ? <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -310,7 +311,7 @@ export function AutoEditTimeline({
         <div className="p-3 space-y-3">
           {/* Measured Video & Audio Signal Summary (optional drawer) */}
           {showSignals && understanding && (
-            <div className="rounded-lg border border-slate-800 bg-[#182032] p-2.5 text-[11px] text-slate-300 space-y-1.5 animate-ui-list">
+            <div className="rounded-lg border border-[#262344] bg-[#1B1833] p-2.5 text-[11px] text-slate-300 space-y-1.5 animate-ui-list">
               <p className="font-medium text-slate-100">{understanding.summary}</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] text-slate-400 tabular-nums">
                 <span>Facecam: {understanding.hasFacecam ? 'Detected' : 'None'}</span>
@@ -330,7 +331,7 @@ export function AutoEditTimeline({
               const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
               onSeekTo(Number((clip.startTime + ratio * clipDur).toFixed(2)));
             }}
-            className="relative h-12 rounded-lg border border-slate-800 bg-[#0E1420] overflow-hidden cursor-pointer select-none"
+            className="relative h-12 rounded-lg border border-[#262344] bg-[#0F0E1E] overflow-hidden cursor-pointer select-none"
           >
             {decisions.map((d, idx) => {
               const leftPct = Math.max(0, ((d.startTime - clip.startTime) / clipDur) * 100);
@@ -354,7 +355,7 @@ export function AutoEditTimeline({
                   className={`absolute ${rowTop} h-4 rounded border px-1 text-[9px] font-medium truncate text-left transition-all cursor-pointer ${getDecisionToneClass(
                     d.type,
                     d.enabled !== false
-                  )} ${isSelected ? 'ring-2 ring-indigo-400 z-10' : ''}`}
+                  )} ${isSelected ? 'ring-2 ring-violet-400 z-10' : ''}`}
                 >
                   {d.label}
                 </button>
@@ -364,7 +365,7 @@ export function AutoEditTimeline({
             {/* Playhead Needle */}
             <div
               style={{ left: `${playheadPct}%` }}
-              className="absolute inset-y-0 w-0.5 bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.8)] z-20 pointer-events-none"
+              className="absolute inset-y-0 w-0.5 bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.85)] z-20 pointer-events-none"
             />
           </div>
 
@@ -384,7 +385,7 @@ export function AutoEditTimeline({
                   }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] shrink-0 cursor-pointer transition-all ${
                     isSelected
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs shadow-indigo-950/60'
+                      ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
                       : getDecisionToneClass(d.type, enabled)
                   }`}
                 >
@@ -400,7 +401,7 @@ export function AutoEditTimeline({
 
           {/* Selected Decision Inspector */}
           {selectedDecision && (
-            <div className="rounded-lg border border-slate-800 bg-[#182032] p-3 space-y-2.5 animate-ui-list">
+            <div className="rounded-lg border border-[#262344] bg-[#1B1833] p-3 space-y-2.5 animate-ui-list">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-slate-100 truncate">
@@ -418,8 +419,8 @@ export function AutoEditTimeline({
                     }
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer whitespace-nowrap transition-all ${
                       selectedDecision.enabled !== false
-                        ? 'bg-indigo-600 text-white border-indigo-500'
-                        : 'bg-[#121826] text-slate-400 border-slate-700'
+                        ? 'bg-violet-600 text-white border-violet-500'
+                        : 'bg-[#141226] text-slate-400 border-[#312C56]'
                     }`}
                   >
                     {selectedDecision.enabled !== false ? (
@@ -437,8 +438,9 @@ export function AutoEditTimeline({
                   <button
                     type="button"
                     onClick={() => deleteDecision(selectedDecision.id)}
+                    title="Remove decision"
                     aria-label="Remove decision"
-                    className="p-1.5 rounded border border-slate-700/80 bg-[#121826] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer"
+                    className="p-1.5 rounded border border-[#312C56] bg-[#141226] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -455,7 +457,7 @@ export function AutoEditTimeline({
                         type: e.target.value as AutoEditEventType,
                       })
                     }
-                    className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
+                    className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
                   >
                     {EVENT_TYPE_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
@@ -480,7 +482,7 @@ export function AutoEditTimeline({
                       );
                       updateDecision(selectedDecision.id, { startTime: Number(val.toFixed(2)) });
                     }}
-                    className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 font-mono text-[11px] text-slate-100 tabular-nums focus:outline-none focus:border-indigo-500"
+                    className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 font-mono text-[11px] text-slate-100 tabular-nums focus:outline-none focus:border-violet-500"
                   />
                 </label>
 
@@ -499,7 +501,7 @@ export function AutoEditTimeline({
                       );
                       updateDecision(selectedDecision.id, { endTime: Number(val.toFixed(2)) });
                     }}
-                    className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 font-mono text-[11px] text-slate-100 tabular-nums focus:outline-none focus:border-indigo-500"
+                    className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 font-mono text-[11px] text-slate-100 tabular-nums focus:outline-none focus:border-violet-500"
                   />
                 </label>
 
@@ -532,7 +534,7 @@ export function AutoEditTimeline({
                           zoomScale: Number(e.target.value),
                         })
                       }
-                      className="w-full accent-indigo-500"
+                      className="w-full accent-violet-500"
                     />
                   </div>
                 )}
@@ -547,7 +549,7 @@ export function AutoEditTimeline({
                           transitionType: e.target.value as AutoEditTransitionType,
                         })
                       }
-                      className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
+                      className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
                     >
                       {TRANSITION_OPTIONS.map((opt) => (
                         <option key={opt} value={opt}>
@@ -584,7 +586,7 @@ export function AutoEditTimeline({
                           captionScaleBoost: Number(e.target.value),
                         })
                       }
-                      className="w-full accent-indigo-500"
+                      className="w-full accent-violet-500"
                     />
                   </div>
                 )}
@@ -599,7 +601,7 @@ export function AutoEditTimeline({
                           cropMode: e.target.value as CropMode,
                         })
                       }
-                      className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
+                      className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
                     >
                       <option value="split">Split-Screen</option>
                       <option value="fill">Full Smart Fill</option>
@@ -622,7 +624,7 @@ export function AutoEditTimeline({
                             targetPane: e.target.value as 'stage' | 'top' | 'bottom',
                           })
                         }
-                        className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
+                        className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
                       >
                         <option value="stage">Full Stage</option>
                         <option value="top">Top (Facecam)</option>
@@ -640,7 +642,7 @@ export function AutoEditTimeline({
                       onChange={(e) =>
                         updateDecision(selectedDecision.id, { overlayText: e.target.value })
                       }
-                      className="w-full rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-indigo-500"
+                      className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
                     />
                   </label>
                 )}

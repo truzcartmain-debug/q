@@ -1,17 +1,27 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Copy,
+  Download,
+  Film,
   Frame,
+  Music,
   Pause,
   Play,
+  Redo2,
   Repeat,
   RotateCcw,
   RotateCw,
+  Scissors,
+  SkipBack,
+  SkipForward,
   Sparkles,
+  Trash2,
+  Undo2,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { CaptionBeat, ClipCandidate, SfxId, SplitRegionConfig, VideoProject } from '../types';
+import { AspectRatio, CaptionBeat, ClipCandidate, CropMode, SfxId, SplitRegionConfig, VideoProject } from '../types';
 import { formatTimecode } from '../utils/format';
 import {
   getEffectiveHookScore,
@@ -67,6 +77,19 @@ import {
 import { resolveColorCorrectionMath } from '../lib/colorCorrection';
 import { applyMaxWordsToCaptionBeats } from '../lib/captionPhrase';
 
+export interface ClipPlayerTimelineActions {
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+  canDelete?: boolean;
+  onExport?: () => void;
+  isExporting?: boolean;
+  exportLabel?: string;
+}
+
 interface ClipPlayerProps {
   project: VideoProject;
   allProjects?: VideoProject[];
@@ -76,6 +99,9 @@ interface ClipPlayerProps {
   onUpdateClip: (patch: Partial<ClipCandidate>) => void;
   seekRequest?: { time: number; seq: number } | null;
   isRegeneratingAi?: boolean;
+  timelineActions?: ClipPlayerTimelineActions;
+  timelineCaptionSlot?: React.ReactNode;
+  timelineFooterSlot?: React.ReactNode;
 }
 
 function computeSplitCropRect(
@@ -233,6 +259,9 @@ export function ClipPlayer({
   onUpdateClip,
   seekRequest,
   isRegeneratingAi = false,
+  timelineActions,
+  timelineCaptionSlot,
+  timelineFooterSlot,
 }: ClipPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1401,10 +1430,10 @@ export function ClipPlayer({
   // Aspect ratio frame classes
   const stageBoxClass =
     clip.aspectRatio === '9:16'
-      ? 'w-[220px] sm:w-[290px] aspect-[9/16]'
+      ? 'w-[205px] sm:w-[255px] xl:w-[280px] aspect-[9/16]'
       : clip.aspectRatio === '1:1'
-      ? 'w-[260px] sm:w-[360px] aspect-square'
-      : 'w-full max-w-[600px] aspect-video';
+      ? 'w-[250px] sm:w-[325px] xl:w-[355px] aspect-square'
+      : 'w-full max-w-[640px] aspect-video';
 
   const effectiveCropMode = autoEditFrame.activeCropMode;
   const splitRatio = Math.max(0.25, Math.min(0.75, autoEditFrame.activeSplitRatio));
@@ -2763,36 +2792,96 @@ export function ClipPlayer({
 
   const hasSplitLayout = clip.cropMode === 'split' || effectiveCropMode === 'split';
 
+  const audioWaveformBars = useMemo(() => {
+    const count = 96;
+    const totalDur = Math.max(0.1, project.duration);
+    const seedOffset = clip.id
+      .split('')
+      .reduce((acc, ch, i) => acc + ch.charCodeAt(0) * (i + 1), 0);
+    return Array.from({ length: count }, (_, idx) => {
+      const t = (idx / Math.max(1, count - 1)) * totalDur;
+      const base =
+        0.34 +
+        0.28 * Math.sin(idx * 0.42 + seedOffset * 0.03) +
+        0.2 * Math.cos(idx * 0.91 - seedOffset * 0.02) +
+        0.14 * Math.sin(idx * 1.7 + 0.8);
+      const nearCue = Array.isArray(clip.sfxCues)
+        ? clip.sfxCues.some((c) => Math.abs(c.time - t) < totalDur / count)
+        : false;
+      const pct = Math.max(18, Math.min(96, Math.round((nearCue ? base + 0.3 : base) * 100)));
+      return { idx, pct, t };
+    });
+  }, [clip.id, clip.sfxCues, project.duration]);
+
+  const timelineTicks = useMemo(() => {
+    const total = Math.max(1, project.duration);
+    const tickCount = 5;
+    return Array.from({ length: tickCount + 1 }, (_, i) => {
+      const ratio = i / tickCount;
+      return {
+        pct: ratio * 100,
+        label: formatTimecode(ratio * total),
+      };
+    });
+  }, [project.duration]);
+
   return (
-    <div className="relative flex flex-col items-center justify-between h-full space-y-3">
+    <div className="relative flex flex-col justify-between h-full gap-3">
       {isRegeneratingAi && (
         <div
           role="status"
           aria-live="polite"
-          className="absolute inset-0 z-50 rounded-xl bg-black/85 backdrop-blur-md border border-white/20 flex flex-col items-center justify-center gap-4 px-6 text-center shadow-2xl"
+          className="absolute inset-0 z-50 rounded-2xl bg-black/85 backdrop-blur-md border border-violet-400/30 flex flex-col items-center justify-center gap-4 px-6 text-center shadow-2xl"
         >
           <div className="relative flex items-center justify-center w-16 h-16">
-            <span className="absolute inset-0 rounded-full border-4 border-white/20 border-t-white animate-spin" />
-            <Sparkles className="w-6 h-6 text-white" aria-hidden="true" />
+            <span className="absolute inset-0 rounded-full border-4 border-white/20 border-t-violet-400 animate-spin" />
+            <Sparkles className="w-6 h-6 text-violet-300" aria-hidden="true" />
           </div>
           <div className="space-y-1.5 max-w-sm">
             <p className="text-base sm:text-lg font-display font-bold text-white">
               Regenerating All AI Effects...
             </p>
-            <p className="text-xs text-zinc-300 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               Listening to audio, syncing word-by-word subtitles, writing white-label hook banner, and placing Auto SFX.
             </p>
           </div>
         </div>
       )}
 
-      {/* Aspect-Ratio Preview Stage */}
-      <div className="w-full flex-1 flex items-center justify-center min-h-[240px] sm:min-h-[300px]">
-        <div
-          ref={stageBoxRef}
-          onClick={togglePlay}
-          className={`relative ${stageBoxClass} rounded-xl overflow-hidden bg-black border border-slate-700/80 shadow-xl cursor-pointer select-none group`}
-        >
+      {/* PREVIEW STAGE CARD (Video Canvas + Top Aspect Ratio Bar + Transport Bar) */}
+      <div className="w-full flex-1 min-h-0 flex flex-col rounded-2xl border border-[#24203F] bg-[#0D0B1B] overflow-hidden shadow-xl shadow-black/45">
+        <div className="relative w-full flex-1 flex items-center justify-center min-h-[260px] sm:min-h-[310px] xl:min-h-[345px] bg-[radial-gradient(circle_at_50%_40%,rgba(124,58,237,0.12),rgba(7,6,16,0.98)_70%)] p-3 sm:p-4 overflow-hidden">
+          {/* Top-right Quick Aspect Ratio & Crop Selector */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute top-3 right-3 z-30 flex items-center gap-1 rounded-xl border border-[#2C274E] bg-[#121024]/90 backdrop-blur-md p-1 shadow-lg shadow-black/40"
+          >
+            {(['9:16', '1:1', '16:9'] as AspectRatio[]).map((ar) => (
+              <button
+                key={ar}
+                type="button"
+                onClick={() => onUpdateClip({ aspectRatio: ar })}
+                className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold transition-all cursor-pointer ${
+                  clip.aspectRatio === ar
+                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-sm shadow-violet-950/60'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-[#1B1836]'
+                }`}
+              >
+                {ar}
+              </button>
+            ))}
+          </div>
+
+          <div
+            ref={stageBoxRef}
+            onClick={togglePlay}
+            className={`relative ${stageBoxClass} rounded-xl overflow-hidden bg-black border border-violet-400/50 ring-1 ring-violet-500/20 shadow-[0_18px_50px_rgba(0,0,0,0.65)] cursor-pointer select-none group`}
+          >
+            {/* Subtle Corner Framing Dots matching Studio Reference */}
+            <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 z-[38] w-1.5 h-1.5 rounded-full bg-white/90 shadow-xs" />
+            <span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 z-[38] w-1.5 h-1.5 rounded-full bg-white/90 shadow-xs" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-1 left-1 z-[38] w-1.5 h-1.5 rounded-full bg-white/90 shadow-xs" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-1 right-1 z-[38] w-1.5 h-1.5 rounded-full bg-white/90 shadow-xs" />
           {/* Scene Content Wrapper (video + captions + graphics; receives Stage 2 vertical motion blur & stretch together) */}
           <div
             style={{
@@ -4020,68 +4109,84 @@ export function ClipPlayer({
 
           {!isPlaying && videoReady && !videoError && (
             <div className="absolute inset-0 z-[34] flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity">
-              <span className="w-12 h-12 rounded-full bg-black/75 border border-white/20 flex items-center justify-center text-white">
+              <span className="w-12 h-12 rounded-full bg-violet-600/85 border border-violet-300/40 flex items-center justify-center text-white shadow-lg shadow-violet-950/60">
                 <Play className="w-5 h-5 ml-0.5" aria-hidden="true" />
               </span>
             </div>
           )}
+          </div>
         </div>
-      </div>
 
-      {/* Transport + Precision Trim Scrubber */}
-      <div className="w-full space-y-2.5 rounded-xl border border-slate-800 bg-[#121826] p-2.5 sm:p-3">
-        {/* Transport Row */}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={togglePlay}
-              aria-label={isPlaying ? 'Pause clip' : 'Play clip'}
-              className="ui-btn-primary w-10 h-10 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center cursor-pointer shrink-0"
-            >
-              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-            </button>
+        {/* CENTERED TRANSPORT BAR */}
+        <div className="px-3 sm:px-4 py-2.5 border-t border-[#211E3D] bg-[#121024]/95 flex flex-wrap items-center justify-between gap-2.5">
+          {/* Timecode Readout */}
+          <div className="text-xs font-mono tabular-nums text-slate-400 flex items-center gap-1.5 min-w-[140px]">
+            <span className="text-slate-100 font-semibold text-[13px]">{formatTimecode(relCurrent, true)}</span>
+            <span className="text-slate-600">/</span>
+            <span>{formatTimecode(clipDuration, true)}</span>
+            <span className="hidden md:inline text-slate-500 ml-1.5">
+              ({formatTimecode(clip.startTime)}–{formatTimecode(clip.endTime)})
+            </span>
+          </div>
+
+          {/* Center Playback Cluster */}
+          <div className="flex items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => seekTo(Math.max(clip.startTime, liveTime - 5))}
               title="Back 5 seconds"
-              className="ui-btn-secondary px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg border text-xs font-mono flex items-center gap-1 cursor-pointer"
+              aria-label="Back 5 seconds"
+              className="w-9 h-9 rounded-lg border border-transparent hover:border-[#2E2A52] hover:bg-[#1B1836] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>5s</span>
+              <SkipBack className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={togglePlay}
+              title={isPlaying ? 'Pause clip (Space)' : 'Play clip (Space)'}
+              aria-label={isPlaying ? 'Pause clip' : 'Play clip'}
+              className="w-10 h-10 rounded-full bg-gradient-to-br from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white flex items-center justify-center cursor-pointer shrink-0 shadow-[0_0_20px_rgba(139,92,246,0.45)] transition-all active:scale-95"
+            >
+              {isPlaying ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />}
             </button>
             <button
               type="button"
               onClick={() => seekTo(Math.min(clip.endTime, liveTime + 5))}
               title="Forward 5 seconds"
-              className="ui-btn-secondary px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg border text-xs font-mono flex items-center gap-1 cursor-pointer"
+              aria-label="Forward 5 seconds"
+              className="w-9 h-9 rounded-lg border border-transparent hover:border-[#2E2A52] hover:bg-[#1B1836] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
-              <span>5s</span>
-              <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <SkipForward className="w-4 h-4" aria-hidden="true" />
             </button>
+          </div>
+
+          {/* Right Utility Controls */}
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             <button
               type="button"
+              title={isMuted ? 'Unmute audio' : 'Mute audio'}
               aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
               onClick={() => {
                 unlockAudioContext();
                 setIsMuted(!isMuted);
               }}
-              className="ui-btn-secondary p-2 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 rounded-lg border cursor-pointer flex items-center justify-center"
+              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white cursor-pointer flex items-center justify-center transition-colors"
             >
-              {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+              {isMuted ? <VolumeX className="w-4 h-4 text-red-400" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
             </button>
             <button
               type="button"
               onClick={() => setLoopClip(!loopClip)}
               aria-pressed={loopClip}
-              className={`px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
+              title="Toggle clip loop"
+              className={`px-2.5 h-8 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
                 loopClip
-                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
-                  : 'ui-btn-secondary'
+                  ? 'bg-violet-600/90 text-white border-violet-400/60 font-semibold shadow-xs shadow-violet-950/60'
+                  : 'border-[#2B274B] bg-[#181530] text-slate-300 hover:text-white'
               }`}
             >
               <Repeat className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Loop</span>
+              <span className="hidden sm:inline">Loop</span>
             </button>
             <button
               type="button"
@@ -4091,7 +4196,7 @@ export function ClipPlayer({
                 setPlaybackRate(next);
               }}
               title="Cycle playback speed"
-              className="ui-btn-secondary px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg border text-xs font-mono tabular-nums cursor-pointer whitespace-nowrap"
+              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-200 text-xs font-mono tabular-nums cursor-pointer whitespace-nowrap"
             >
               {playbackRate}x
             </button>
@@ -4100,14 +4205,14 @@ export function ClipPlayer({
               onClick={() => setShowSafeZone(!showSafeZone)}
               aria-pressed={showSafeZone}
               title="Toggle Shorts/Reels safe zone guide"
-              className={`px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
+              className={`h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
                 showSafeZone
-                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
-                  : 'ui-btn-secondary'
+                  ? 'bg-violet-600/90 text-white border-violet-400/60 font-semibold'
+                  : 'border-[#2B274B] bg-[#181530] text-slate-300 hover:text-white'
               }`}
             >
               <Frame className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Safe Zone</span>
+              <span className="hidden md:inline">Safe Zone</span>
             </button>
             {(typeof clip.hookScore === 'number' || Boolean(clip.hookAnalysis)) && (() => {
               const hw = getEffectiveHookWindow(clip);
@@ -4118,226 +4223,53 @@ export function ClipPlayer({
                   type="button"
                   onClick={() => seekTo(hw.hookTimestampStart)}
                   title={`Jump to 2-second hook (${formatTimecode(hw.hookTimestampStart, true)} – ${formatTimecode(hw.hookTimestampEnd, true)}) · Score ${hScore}/100`}
-                  className="ui-btn-secondary px-2.5 py-2 min-h-[40px] sm:min-h-0 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap text-slate-200"
                 >
                   <Zap
-                    className={`w-3.5 h-3.5 ${priority ? 'text-emerald-400' : 'text-indigo-400'}`}
+                    className={`w-3.5 h-3.5 ${priority ? 'text-emerald-400' : 'text-violet-400'}`}
                     aria-hidden="true"
                   />
                   <span>2s Hook</span>
-                  <span className={`font-mono tabular-nums ${priority ? 'text-emerald-400 font-semibold' : 'text-indigo-300'}`}>
+                  <span className={`font-mono tabular-nums ${priority ? 'text-emerald-400 font-semibold' : 'text-violet-300'}`}>
                     {hScore}
                   </span>
                 </button>
               );
             })()}
           </div>
-
-          <div className="text-xs font-mono tabular-nums text-slate-400">
-            <span className="text-slate-100 font-semibold">{formatTimecode(relCurrent, true)}</span>
-            <span className="text-slate-600 mx-1.5">/</span>
-            <span>{formatTimecode(clipDuration, true)}</span>
-            <span className="text-slate-500 ml-2.5">
-              ({formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)})
-            </span>
-          </div>
         </div>
+      </div>
 
-        {/* Filmstrip Range Scrubber */}
-        <div
-          ref={timelineRef}
-          onPointerDown={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-            seekTo(ratio * project.duration);
-            setDraggingHandle('playhead');
-          }}
-          className="relative h-14 sm:h-12 rounded-lg overflow-hidden border border-slate-700 bg-black select-none touch-none cursor-pointer"
-        >
-          {/* 8 Filmstrip frames */}
-          <div className="grid grid-cols-8 h-full w-full opacity-75 pointer-events-none">
-            {Array.from({ length: project.thumbnailCount || 8 }).map((_, idx) => (
-              <img
-                key={idx}
-                src={mediaUrl(`/api/videos/${project.id}/thumbnail/${idx}`)}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).style.opacity = '0';
-                }}
-              />
-            ))}
-          </div>
-
-          {/* Dimmed Outside Left & Right */}
-          <div
-            className="absolute inset-y-0 left-0 bg-black/70 pointer-events-none"
-            style={{ width: `${startPct}%` }}
-          />
-          <div
-            className="absolute inset-y-0 right-0 bg-black/70 pointer-events-none"
-            style={{ width: `${Math.max(0, 100 - endPct)}%` }}
-          />
-
-          {/* Active Clip Window */}
-          <div
-            className="absolute inset-y-0 border-y-2 border-white bg-white/15 pointer-events-none"
-            style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
-          />
-
-          {/* 2-Second Opening Hook Window Marker */}
-          {(typeof clip.hookScore === 'number' || Boolean(clip.hookAnalysis)) && (() => {
-            const durDenom = Math.max(0.1, project.duration);
-            const hw = getEffectiveHookWindow(clip);
-            const leftPct = (hw.hookTimestampStart / durDenom) * 100;
-            const widthPct = Math.max(0.6, ((hw.hookTimestampEnd - hw.hookTimestampStart) / durDenom) * 100);
-            const priority = isPriorityHook(clip);
-            const hScore = getEffectiveHookScore(clip);
-            return (
-              <div
-                title={`2s Hook (${hScore}/100${clip.hookType ? ` · ${clip.hookType}` : ''}): ${formatTimecode(hw.hookTimestampStart, true)} – ${formatTimecode(hw.hookTimestampEnd, true)}`}
-                style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                className={`absolute top-0 h-2 z-20 pointer-events-none ${
-                  priority
-                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-                    : 'bg-indigo-400 shadow-[0_0_6px_rgba(129,140,248,0.75)]'
-                }`}
-              />
-            );
-          })()}
-
-          {/* Left Trim Handle */}
-          <div
-            role="slider"
-            aria-label="Clip start handle"
-            aria-valuemin={0}
-            aria-valuemax={clip.endTime}
-            aria-valuenow={clip.startTime}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              setDraggingHandle('start');
-            }}
-            style={{ left: `calc(${startPct}% - 8px)` }}
-            className="absolute inset-y-0 w-4 sm:w-2.5 bg-white hover:bg-zinc-200 cursor-ew-resize z-20 flex items-center justify-center rounded-l-sm touch-none shadow-sm"
-          >
-            <span className="w-0.5 h-5 sm:h-4 bg-zinc-950 rounded-full" />
-          </div>
-
-          {/* Right Trim Handle */}
-          <div
-            role="slider"
-            aria-label="Clip end handle"
-            aria-valuemin={clip.startTime}
-            aria-valuemax={project.duration}
-            aria-valuenow={clip.endTime}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              setDraggingHandle('end');
-            }}
-            style={{ left: `calc(${endPct}% - 8px)` }}
-            className="absolute inset-y-0 w-4 sm:w-2.5 bg-white hover:bg-zinc-200 cursor-ew-resize z-20 flex items-center justify-center rounded-r-sm touch-none shadow-sm"
-          >
-            <span className="w-0.5 h-5 sm:h-4 bg-zinc-950 rounded-full" />
-          </div>
-
-          {/* AI Editing Decision Spans on Scrubber */}
-          {Array.isArray(clip.aiEditDecisions) &&
-            clip.aiEditDecisions
-              .filter((d) => d.enabled !== false)
-              .map((d) => {
-                const durDenom = Math.max(0.1, project.duration);
-                const leftPct = (d.startTime / durDenom) * 100;
-                const widthPct = Math.max(0.45, ((d.endTime - d.startTime) / durDenom) * 100);
-                const barColor =
-                  d.type === 'unchanged'
-                    ? 'bg-zinc-400/75'
-                    : d.type === 'punch-in' || d.type === 'zoom' || d.type === 'reaction'
-                    ? 'bg-sky-400'
-                    : d.type === 'transition'
-                    ? 'bg-rose-400'
-                    : d.type === 'caption-emphasis' || d.type === 'overlay'
-                    ? 'bg-emerald-400'
-                    : 'bg-violet-400';
-                return (
-                  <div
-                    key={d.id}
-                    title={`${AI_EDIT_EVENT_LABELS[d.type]}: ${d.label}`}
-                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                    className={`absolute top-0 h-1.5 ${barColor} z-20 pointer-events-none`}
-                  />
-                );
-              })}
-
-          {/* Subtitle Cue Indicators on Scrubber */}
-          {Array.isArray(clip.captions) &&
-            clip.captions.length > 0 &&
-            clip.captions.map((beat) => {
-              const durDenom = Math.max(0.1, project.duration);
-              const effStart = beat.start + captionOffset;
-              const effEnd = beat.end + captionOffset;
-              if (effEnd <= 0 || effStart >= project.duration) return null;
-              const leftPct = Math.max(0, (effStart / durDenom) * 100);
-              const rightPct = Math.min(100, (effEnd / durDenom) * 100);
-              const widthPct = Math.max(0.35, rightPct - leftPct);
-              return (
-                <div
-                  key={beat.id}
-                  title={beat.text}
-                  style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                  className="absolute bottom-0 h-1 bg-teal-400/90 z-10 pointer-events-none"
-                />
-              );
-            })}
-
-          {/* SFX Cue Pins */}
-          {clip.sfxEnabled &&
-            Array.isArray(clip.sfxCues) &&
-            clip.sfxCues.map((cue) => {
-              const pct = (cue.time / Math.max(0.1, project.duration)) * 100;
-              return (
-                <div
-                  key={cue.id}
-                  title={SFX_BY_ID[cue.sfxId]?.label || cue.sfxId}
-                  style={{ left: `${pct}%` }}
-                  className="absolute bottom-0 top-1/2 w-[3px] -translate-x-1/2 bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)] z-20 pointer-events-none"
-                />
-              );
-            })}
-
-          {/* Playhead Needle */}
-          <div
-            style={{ left: `${playheadPct}%` }}
-            className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.95)] z-30 pointer-events-none"
-          />
-        </div>
-
-        {/* Fine Nudge Trim Controls */}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 w-10 sm:w-auto shrink-0">Start:</span>
-            <button
-              type="button"
-              onClick={() => {
-                const next = Math.max(0, Number((clip.startTime - 0.5).toFixed(2)));
-                onUpdateClip({ startTime: next });
-                seekTo(next);
-              }}
-              className="ui-btn-secondary px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded border font-mono cursor-pointer"
-            >
-              -0.5s
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = Math.min(clip.endTime - 1.5, Number((clip.startTime + 0.5).toFixed(2)));
-                onUpdateClip({ startTime: next });
-                seekTo(next);
-              }}
-              className="ui-btn-secondary px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded border font-mono cursor-pointer"
-            >
-              +0.5s
-            </button>
+      {/* UNIFIED MULTI-TRACK TIMELINE DOCK (Toolbar + Ruler + Video + Captions + Audio) */}
+      <div className="w-full rounded-2xl border border-[#24203F] bg-[#121024] overflow-hidden shadow-lg shadow-black/40">
+        {/* Timeline Action Toolbar */}
+        <div className="px-3 py-2 border-b border-[#211E3D] bg-[#16132B] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {timelineActions?.onUndo && (
+              <button
+                type="button"
+                disabled={!timelineActions.canUndo}
+                onClick={timelineActions.onUndo}
+                title="Undo (Ctrl+Z)"
+                aria-label="Undo"
+                className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              >
+                <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {timelineActions?.onRedo && (
+              <button
+                type="button"
+                disabled={!timelineActions.canRedo}
+                onClick={timelineActions.onRedo}
+                title="Redo (Ctrl+Y)"
+                aria-label="Redo"
+                className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              >
+                <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+            <div className="h-5 w-px bg-[#28244A] mx-0.5 hidden sm:block" aria-hidden="true" />
             <button
               type="button"
               onClick={() => {
@@ -4345,33 +4277,11 @@ export function ClipPlayer({
                   onUpdateClip({ startTime: Number(liveTime.toFixed(2)) });
                 }
               }}
-              className="ui-btn-primary flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded font-medium cursor-pointer whitespace-nowrap"
+              title="Set clip In point at playhead"
+              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 hover:text-white text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              Set In
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 w-10 sm:w-auto shrink-0">End:</span>
-            <button
-              type="button"
-              onClick={() => {
-                const next = Math.max(clip.startTime + 1.5, Number((clip.endTime - 0.5).toFixed(2)));
-                onUpdateClip({ endTime: next });
-              }}
-              className="ui-btn-secondary px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded border font-mono cursor-pointer"
-            >
-              -0.5s
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = Math.min(project.duration, Number((clip.endTime + 0.5).toFixed(2)));
-                onUpdateClip({ endTime: next });
-              }}
-              className="ui-btn-secondary px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded border font-mono cursor-pointer"
-            >
-              +0.5s
+              <Scissors className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              <span>Set In</span>
             </button>
             <button
               type="button"
@@ -4380,12 +4290,380 @@ export function ClipPlayer({
                   onUpdateClip({ endTime: Number(liveTime.toFixed(2)) });
                 }
               }}
-              className="ui-btn-primary flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded font-medium cursor-pointer whitespace-nowrap"
+              title="Set clip Out point at playhead"
+              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 hover:text-white text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              Set Out
+              <Scissors className="w-3.5 h-3.5 rotate-180 text-purple-400" aria-hidden="true" />
+              <span>Set Out</span>
             </button>
+
+            <div className="hidden xl:flex items-center gap-1 pl-1 text-[11px] font-mono">
+              <button
+                type="button"
+                title="Trim start -0.5s"
+                onClick={() => {
+                  const next = Math.max(0, Number((clip.startTime - 0.5).toFixed(2)));
+                  onUpdateClip({ startTime: next });
+                  seekTo(next);
+                }}
+                className="h-7 px-2 rounded border border-[#2B274B] bg-[#100E20] text-slate-300 hover:text-white cursor-pointer"
+              >
+                In -0.5s
+              </button>
+              <button
+                type="button"
+                title="Trim start +0.5s"
+                onClick={() => {
+                  const next = Math.min(clip.endTime - 1.5, Number((clip.startTime + 0.5).toFixed(2)));
+                  onUpdateClip({ startTime: next });
+                  seekTo(next);
+                }}
+                className="h-7 px-2 rounded border border-[#2B274B] bg-[#100E20] text-slate-300 hover:text-white cursor-pointer"
+              >
+                In +0.5s
+              </button>
+              <button
+                type="button"
+                title="Trim end -0.5s"
+                onClick={() => {
+                  const next = Math.max(clip.startTime + 1.5, Number((clip.endTime - 0.5).toFixed(2)));
+                  onUpdateClip({ endTime: next });
+                }}
+                className="h-7 px-2 rounded border border-[#2B274B] bg-[#100E20] text-slate-300 hover:text-white cursor-pointer"
+              >
+                Out -0.5s
+              </button>
+              <button
+                type="button"
+                title="Trim end +0.5s"
+                onClick={() => {
+                  const next = Math.min(project.duration, Number((clip.endTime + 0.5).toFixed(2)));
+                  onUpdateClip({ endTime: next });
+                }}
+                className="h-7 px-2 rounded border border-[#2B274B] bg-[#100E20] text-slate-300 hover:text-white cursor-pointer"
+              >
+                Out +0.5s
+              </button>
+            </div>
+
+            {timelineActions?.onDuplicate && (
+              <button
+                type="button"
+                onClick={timelineActions.onDuplicate}
+                title="Duplicate clip"
+                aria-label="Duplicate clip"
+                className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {timelineActions?.canDelete && timelineActions?.onDelete && (
+              <button
+                type="button"
+                onClick={timelineActions.onDelete}
+                title="Delete clip"
+                aria-label="Delete clip"
+                className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-red-500/50 text-slate-300 hover:text-red-400 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Quick framing crop mode"
+              value={clip.cropMode}
+              onChange={(e) => onUpdateClip({ cropMode: e.target.value as CropMode })}
+              className="h-8 rounded-lg border border-[#2B274B] bg-[#100E20] px-2.5 text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+            >
+              <option value="fill">Fill</option>
+              <option value="fit">Fit</option>
+              <option value="split">Split</option>
+            </select>
+            {timelineActions?.onExport && (
+              <button
+                type="button"
+                disabled={timelineActions.isExporting}
+                onClick={timelineActions.onExport}
+                className="h-8 px-3.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-md shadow-violet-950/60 disabled:opacity-60 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{timelineActions.isExporting ? timelineActions.exportLabel || 'Exporting...' : 'Export'}</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Ruler Row */}
+        <div className="flex items-stretch border-b border-[#201C3B] bg-[#0E0C1C]">
+          <div className="w-[78px] sm:w-[92px] shrink-0 border-r border-[#201C3B] px-2.5 py-1.5 flex items-center text-[10px] font-mono uppercase tracking-wider text-slate-500">
+            Ruler
+          </div>
+          <div className="relative flex-1 min-w-0 h-7 px-1">
+            {timelineTicks.map((tk, idx) => (
+              <div
+                key={idx}
+                style={{ left: `${tk.pct}%` }}
+                className={`absolute top-1.5 bottom-0 flex flex-col ${
+                  idx === timelineTicks.length - 1
+                    ? '-translate-x-full items-end'
+                    : idx === 0
+                    ? 'items-start'
+                    : '-translate-x-1/2 items-center'
+                }`}
+              >
+                <span className="text-[10px] font-mono tabular-nums text-slate-400 leading-none">
+                  {tk.label}
+                </span>
+                <span className="mt-1 w-px flex-1 bg-[#2D2950]" />
+              </div>
+            ))}
+            {/* Purple Playhead Cap */}
+            <div
+              style={{ left: `${playheadPct}%` }}
+              className="absolute bottom-0 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center"
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-violet-400 ring-2 ring-violet-300/60 shadow-[0_0_8px_rgba(167,139,250,0.95)]" />
+            </div>
+          </div>
+        </div>
+
+        {/* TRACK 1: VIDEO FILMSTRIP */}
+        <div className="flex items-stretch border-b border-[#201C3B]">
+          <div className="w-[78px] sm:w-[92px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-2 flex items-center gap-2 text-xs font-medium text-slate-200">
+            <Film className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <span>Video</span>
+          </div>
+          <div className="flex-1 min-w-0 p-1.5 bg-[#0A0816]">
+            <div
+              ref={timelineRef}
+              onPointerDown={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                seekTo(ratio * project.duration);
+                setDraggingHandle('playhead');
+              }}
+              className="relative h-14 sm:h-12 rounded-lg overflow-hidden border border-[#2C2850] bg-black select-none touch-none cursor-pointer"
+            >
+              {/* 8 Filmstrip frames */}
+              <div className="grid grid-cols-8 h-full w-full opacity-80 pointer-events-none">
+                {Array.from({ length: project.thumbnailCount || 8 }).map((_, idx) => (
+                  <img
+                    key={idx}
+                    src={mediaUrl(`/api/videos/${project.id}/thumbnail/${idx}`)}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.opacity = '0';
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* Dimmed Outside Left & Right */}
+              <div
+                className="absolute inset-y-0 left-0 bg-black/75 pointer-events-none"
+                style={{ width: `${startPct}%` }}
+              />
+              <div
+                className="absolute inset-y-0 right-0 bg-black/75 pointer-events-none"
+                style={{ width: `${Math.max(0, 100 - endPct)}%` }}
+              />
+
+              {/* Active Clip Window */}
+              <div
+                className="absolute inset-y-0 border-y-2 border-violet-400 bg-violet-500/10 pointer-events-none"
+                style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
+              />
+
+              {/* 2-Second Opening Hook Window Marker */}
+              {(typeof clip.hookScore === 'number' || Boolean(clip.hookAnalysis)) && (() => {
+                const durDenom = Math.max(0.1, project.duration);
+                const hw = getEffectiveHookWindow(clip);
+                const leftPct = (hw.hookTimestampStart / durDenom) * 100;
+                const widthPct = Math.max(0.6, ((hw.hookTimestampEnd - hw.hookTimestampStart) / durDenom) * 100);
+                const priority = isPriorityHook(clip);
+                const hScore = getEffectiveHookScore(clip);
+                return (
+                  <div
+                    title={`2s Hook (${hScore}/100${clip.hookType ? ` · ${clip.hookType}` : ''}): ${formatTimecode(hw.hookTimestampStart, true)} – ${formatTimecode(hw.hookTimestampEnd, true)}`}
+                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    className={`absolute top-0 h-2 z-20 pointer-events-none ${
+                      priority
+                        ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                        : 'bg-violet-400 shadow-[0_0_6px_rgba(167,139,250,0.8)]'
+                    }`}
+                  />
+                );
+              })()}
+
+              {/* Left Trim Handle */}
+              <div
+                role="slider"
+                aria-label="Clip start handle"
+                aria-valuemin={0}
+                aria-valuemax={clip.endTime}
+                aria-valuenow={clip.startTime}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setDraggingHandle('start');
+                }}
+                style={{ left: `calc(${startPct}% - 6px)` }}
+                className="absolute inset-y-0 w-3.5 sm:w-2.5 bg-violet-300 hover:bg-white cursor-ew-resize z-20 flex items-center justify-center rounded-l-sm touch-none shadow-sm"
+              >
+                <span className="w-0.5 h-5 sm:h-4 bg-[#121024] rounded-full" />
+              </div>
+
+              {/* Right Trim Handle */}
+              <div
+                role="slider"
+                aria-label="Clip end handle"
+                aria-valuemin={clip.startTime}
+                aria-valuemax={project.duration}
+                aria-valuenow={clip.endTime}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setDraggingHandle('end');
+                }}
+                style={{ left: `calc(${endPct}% - 6px)` }}
+                className="absolute inset-y-0 w-3.5 sm:w-2.5 bg-violet-300 hover:bg-white cursor-ew-resize z-20 flex items-center justify-center rounded-r-sm touch-none shadow-sm"
+              >
+                <span className="w-0.5 h-5 sm:h-4 bg-[#121024] rounded-full" />
+              </div>
+
+              {/* AI Editing Decision Spans on Scrubber */}
+              {Array.isArray(clip.aiEditDecisions) &&
+                clip.aiEditDecisions
+                  .filter((d) => d.enabled !== false)
+                  .map((d) => {
+                    const durDenom = Math.max(0.1, project.duration);
+                    const leftPct = (d.startTime / durDenom) * 100;
+                    const widthPct = Math.max(0.45, ((d.endTime - d.startTime) / durDenom) * 100);
+                    const barColor =
+                      d.type === 'unchanged'
+                        ? 'bg-zinc-400/75'
+                        : d.type === 'punch-in' || d.type === 'zoom' || d.type === 'reaction'
+                        ? 'bg-sky-400'
+                        : d.type === 'transition'
+                        ? 'bg-rose-400'
+                        : d.type === 'caption-emphasis' || d.type === 'overlay'
+                        ? 'bg-emerald-400'
+                        : 'bg-violet-400';
+                    return (
+                      <div
+                        key={d.id}
+                        title={`${AI_EDIT_EVENT_LABELS[d.type]}: ${d.label}`}
+                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                        className={`absolute top-0 h-1.5 ${barColor} z-20 pointer-events-none`}
+                      />
+                    );
+                  })}
+
+              {/* Subtitle Cue Indicators on Scrubber */}
+              {Array.isArray(clip.captions) &&
+                clip.captions.length > 0 &&
+                clip.captions.map((beat) => {
+                  const durDenom = Math.max(0.1, project.duration);
+                  const effStart = beat.start + captionOffset;
+                  const effEnd = beat.end + captionOffset;
+                  if (effEnd <= 0 || effStart >= project.duration) return null;
+                  const leftPct = Math.max(0, (effStart / durDenom) * 100);
+                  const rightPct = Math.min(100, (effEnd / durDenom) * 100);
+                  const widthPct = Math.max(0.35, rightPct - leftPct);
+                  return (
+                    <div
+                      key={beat.id}
+                      title={beat.text}
+                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                      className="absolute bottom-0 h-1 bg-violet-400/90 z-10 pointer-events-none"
+                    />
+                  );
+                })}
+
+              {/* SFX Cue Pins */}
+              {clip.sfxEnabled &&
+                Array.isArray(clip.sfxCues) &&
+                clip.sfxCues.map((cue) => {
+                  const pct = (cue.time / Math.max(0.1, project.duration)) * 100;
+                  return (
+                    <div
+                      key={cue.id}
+                      title={SFX_BY_ID[cue.sfxId]?.label || cue.sfxId}
+                      style={{ left: `${pct}%` }}
+                      className="absolute bottom-0 top-1/2 w-[3px] -translate-x-1/2 bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)] z-20 pointer-events-none"
+                    />
+                  );
+                })}
+
+              {/* Playhead Needle */}
+              <div
+                style={{ left: `${playheadPct}%` }}
+                className="absolute inset-y-0 w-0.5 bg-violet-300 shadow-[0_0_10px_rgba(167,139,250,0.95)] z-30 pointer-events-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* TRACK 2: CAPTIONS (Embedded SubtitleTimeline) */}
+        {timelineCaptionSlot}
+
+        {/* TRACK 3: AUDIO WAVEFORM */}
+        <div className="flex items-stretch border-b border-[#201C3B]">
+          <div className="w-[78px] sm:w-[92px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-2 flex items-center gap-2 text-xs font-medium text-slate-200">
+            <Music className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <span>Audio</span>
+          </div>
+          <div className="flex-1 min-w-0 p-1.5 bg-[#0A0816]">
+            <div
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                seekTo(ratio * project.duration);
+              }}
+              title="Click audio waveform to seek"
+              className="relative h-10 rounded-lg border border-[#242042] bg-[#0D0B1A] px-1.5 flex items-center gap-[2px] overflow-hidden cursor-pointer"
+            >
+              {audioWaveformBars.map((bar) => {
+                const inClip = bar.t >= clip.startTime && bar.t <= clip.endTime;
+                return (
+                  <span
+                    key={bar.idx}
+                    style={{ height: `${bar.pct}%` }}
+                    className={`flex-1 min-w-[1px] rounded-full transition-colors ${
+                      inClip
+                        ? 'bg-gradient-to-t from-violet-700/80 via-violet-500/85 to-purple-400/90'
+                        : 'bg-slate-700/30'
+                    }`}
+                  />
+                );
+              })}
+
+              {clip.sfxEnabled &&
+                Array.isArray(clip.sfxCues) &&
+                clip.sfxCues.map((cue) => {
+                  const pct = (cue.time / Math.max(0.1, project.duration)) * 100;
+                  return (
+                    <div
+                      key={`aud_${cue.id}`}
+                      title={`SFX: ${SFX_BY_ID[cue.sfxId]?.label || cue.sfxId}`}
+                      style={{ left: `${pct}%` }}
+                      className="absolute inset-y-1 w-[2px] -translate-x-1/2 bg-amber-400/90 z-10 pointer-events-none"
+                    />
+                  );
+                })}
+
+              <div
+                style={{ left: `${playheadPct}%` }}
+                className="absolute inset-y-0 w-0.5 bg-violet-300 shadow-[0_0_8px_rgba(167,139,250,0.95)] z-20 pointer-events-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* SUBTITLE TIMELINE TOOLBAR / AUTO-EDIT FOOTER */}
+        {timelineFooterSlot}
       </div>
     </div>
   );

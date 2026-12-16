@@ -10,7 +10,9 @@
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: #0B0F17;
+    background-color: #090812;
+    background-image: radial-gradient(ellipse 85% 42% at 50% -12%, rgba(124, 58, 237, 0.14), transparent 70%);
+    background-attachment: fixed;
     color: #F1F5F9;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -172,12 +174,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(148, 139, 196, 0.24);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(129, 140, 248, 0.55);
+  background: rgba(139, 92, 246, 0.55);
 }
 
 @keyframes klip-bounce-in {
@@ -682,11 +684,11 @@
 .ui-btn-primary {
   position: relative;
   overflow: hidden;
-  background-image: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+  background-image: linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%);
   color: #ffffff;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 4px 14px -2px rgba(79, 70, 229, 0.48);
+    0 4px 16px -2px rgba(124, 58, 237, 0.5);
 }
 
 .ui-btn-primary::after {
@@ -705,11 +707,11 @@
 }
 
 .ui-btn-primary:hover:not(:disabled) {
-  background-image: linear-gradient(180deg, #818cf8 0%, #6366f1 100%);
+  background-image: linear-gradient(180deg, #a78bfa 0%, #7c3aed 100%);
   transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 8px 20px -3px rgba(99, 102, 241, 0.58);
+    0 8px 22px -3px rgba(139, 92, 246, 0.58);
 }
 
 .ui-btn-primary:hover:not(:disabled)::after {
@@ -717,20 +719,20 @@
 }
 
 .ui-btn-secondary {
-  background-color: #182032;
+  background-color: #1b1833;
   color: #e2e8f0;
-  border-color: #2a364f;
+  border-color: #312c56;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .ui-btn-secondary:hover:not(:disabled) {
-  background-color: #212c43;
-  border-color: rgba(129, 140, 248, 0.55);
+  background-color: #252145;
+  border-color: rgba(167, 139, 250, 0.55);
   color: #ffffff;
   transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 4px 12px -4px rgba(15, 23, 42, 0.65);
+    0 4px 14px -4px rgba(15, 10, 42, 0.72);
 }
 
 .ui-card-hover {
@@ -743,8 +745,39 @@
 
 .ui-card-hover:hover {
   transform: translateY(-2px);
-  border-color: rgba(99, 102, 241, 0.42);
-  box-shadow: 0 14px 32px -12px rgba(2, 6, 23, 0.78);
+  border-color: rgba(139, 92, 246, 0.45);
+  box-shadow: 0 14px 32px -12px rgba(9, 8, 22, 0.85);
+}
+
+/* Landing 3D floating stage & subtle hardware-accelerated hover motion */
+@keyframes klip-3d-float {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+@keyframes klip-3d-chip-float {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+.klip-3d-float {
+  animation: klip-3d-float 6.5s ease-in-out infinite;
+}
+
+.klip-3d-chip-float {
+  animation: klip-3d-chip-float 5.2s ease-in-out infinite;
+}
+
+.klip-3d-chip-float-delayed {
+  animation: klip-3d-chip-float 5.8s ease-in-out 1.4s infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -112,7 +112,7 @@ export function ExportsView({
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
-      <div className="rounded-xl border border-slate-800 bg-[#121826] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-lg shadow-black/25">
+      <div className="rounded-xl border border-[#262344] bg-[#141226] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-lg shadow-black/25">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-lg sm:text-xl font-bold text-slate-50">Rendered MP4 Exports</h1>
@@ -139,12 +139,13 @@ export function ExportsView({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter exports..."
                   aria-label="Filter exported videos"
-                  className="w-full h-9 rounded-lg border border-slate-700/80 bg-[#182032] pl-8 pr-7 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 focus:bg-[#1C263B] transition-colors"
+                  className="w-full h-9 rounded-lg border border-[#312C56] bg-[#1B1833] pl-8 pr-7 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 focus:bg-[#141226] transition-colors"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
+                    title="Clear export filter"
                     aria-label="Clear export filter"
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100 cursor-pointer"
                   >
@@ -153,7 +154,7 @@ export function ExportsView({
                 )}
               </div>
 
-              <div className="inline-flex rounded-lg border border-slate-700/80 bg-[#182032] p-0.5">
+              <div className="inline-flex rounded-lg border border-[#312C56] bg-[#1B1833] p-0.5">
                 {(['all', '9:16', '1:1', '16:9'] as const).map((ratio) => {
                   const active = aspectFilter === ratio;
                   return (
@@ -163,8 +164,8 @@ export function ExportsView({
                       onClick={() => setAspectFilter(ratio)}
                       className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         active
-                          ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-950/60'
-                          : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                          ? 'bg-violet-600 text-white shadow-sm shadow-violet-950/60'
+                          : 'text-slate-400 hover:text-slate-100 hover:bg-[#252145]/70'
                       }`}
                     >
                       {ratio === 'all' ? 'All' : ratio}
@@ -211,15 +212,15 @@ export function ExportsView({
       )}
 
       {exportsList.length === 0 ? (
-        <div className="rounded-xl border border-slate-800 bg-[#121826] p-8 sm:p-12 text-center space-y-2 animate-ui-list">
-          <Film className="w-8 h-8 text-indigo-400/70 mx-auto" aria-hidden="true" />
+        <div className="rounded-xl border border-[#262344] bg-[#141226] p-8 sm:p-12 text-center space-y-2 animate-ui-list">
+          <Film className="w-8 h-8 text-violet-400/70 mx-auto" aria-hidden="true" />
           <p className="text-sm font-medium text-slate-100">No clips exported yet</p>
           <p className="text-xs text-slate-400">
             Open a clip in Studio or Podcast Studio and click Export MP4 to render a downloadable video.
           </p>
         </div>
       ) : filteredExports.length === 0 ? (
-        <div className="rounded-xl border border-slate-800 bg-[#121826] p-8 text-center space-y-2 animate-ui-list">
+        <div className="rounded-xl border border-[#262344] bg-[#141226] p-8 text-center space-y-2 animate-ui-list">
           <p className="text-sm font-medium text-slate-100">No matching exports</p>
           <p className="text-xs text-slate-400">
             Clear your search or aspect ratio filter to view all {exportsList.length} rendered clips.
@@ -235,9 +236,9 @@ export function ExportsView({
               <div
                 key={exp.id}
                 style={{ animationDelay: `${Math.min(idx * 35, 240)}ms` }}
-                className="rounded-xl border border-slate-800 bg-[#121826] overflow-hidden flex flex-col justify-between ui-card-hover animate-ui-list"
+                className="rounded-xl border border-[#262344] bg-[#141226] overflow-hidden flex flex-col justify-between ui-card-hover animate-ui-list"
               >
-                <div className="aspect-video bg-[#070A10] border-b border-slate-800">
+                <div className="aspect-video bg-[#090812] border-b border-[#262344]">
                   <video
                     src={videoSrc}
                     controls
@@ -296,7 +297,7 @@ export function ExportsView({
                       title={`Delete ${exp.clipTitle}`}
                       aria-label={`Delete ${exp.clipTitle}`}
                       onClick={() => onDeleteExport(exp.id)}
-                      className="min-h-[42px] min-w-[42px] sm:min-h-0 sm:min-w-0 p-2 rounded-lg border border-slate-700/80 bg-[#182032] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 transition-colors cursor-pointer flex items-center justify-center"
+                      className="min-h-[42px] min-w-[42px] sm:min-h-0 sm:min-w-0 p-2 rounded-lg border border-[#312C56] bg-[#1B1833] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 transition-colors cursor-pointer flex items-center justify-center"
                     >
                       <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>

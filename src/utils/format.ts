@@ -31,7 +31,7 @@ export function getScoreLabel(score: number): { label: string; textClass: string
     return { label: 'High Viral', textClass: 'text-emerald-400', barClass: 'bg-emerald-500' };
   }
   if (score >= 75) {
-    return { label: 'Strong', textClass: 'text-indigo-300', barClass: 'bg-indigo-500' };
+    return { label: 'Strong', textClass: 'text-violet-300', barClass: 'bg-violet-500' };
   }
   return { label: 'Solid', textClass: 'text-slate-400', barClass: 'bg-slate-500' };
 }
@@ -54,8 +54,8 @@ export function getHookScoreTone(score: number): {
     return {
       label: 'Moderate',
       isPriority: false,
-      textClass: 'text-indigo-300',
-      barClass: 'bg-indigo-500',
+      textClass: 'text-violet-300',
+      barClass: 'bg-violet-500',
     };
   }
   return {

@@ -46,7 +46,7 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
   };
 
   return (
-    <div className={compact ? 'space-y-2' : 'space-y-2.5 rounded-lg border border-slate-800 bg-[#182032]/75 p-2.5'}>
+    <div className={compact ? 'space-y-2' : 'space-y-2.5 rounded-lg border border-[#262344] bg-[#1B1833]/75 p-2.5'}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-slate-100">Word / Phrase Controller</span>
         <span className="text-[10px] font-mono text-slate-400 tabular-nums">
@@ -69,8 +69,8 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
           }
           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap border ${
             currentMode === 'phrase'
-              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
-              : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-white'
+              ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
+              : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
           }`}
         >
           Phrase (Max {currentMode === 'phrase' ? effectiveMax : clip.captionMaxWords && clip.captionMaxWords >= 2 ? clampCaptionMaxWords(clip.captionMaxWords) : 4} words)
@@ -85,8 +85,8 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
           }
           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap border ${
             currentMode === 'single-word'
-              ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
-              : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-white'
+              ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
+              : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
           }`}
         >
           Single Word (1)
@@ -115,7 +115,7 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
           step={1}
           value={effectiveMax}
           onChange={(e) => setMaxWords(Number(e.target.value))}
-          className="w-full accent-indigo-500 cursor-pointer"
+          className="w-full accent-violet-500 cursor-pointer"
         />
         <div className="grid grid-cols-7 gap-1">
           {QUICK_WORD_COUNTS.map((n) => {
@@ -128,8 +128,8 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
                 onClick={() => setMaxWords(n)}
                 className={`py-1 rounded text-[11px] font-mono transition-all cursor-pointer border ${
                   active
-                    ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
-                    : 'bg-[#121826] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-white'
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
+                    : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
                 }`}
               >
                 {n}

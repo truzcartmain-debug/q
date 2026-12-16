@@ -116,16 +116,16 @@ export function AiUsageDashboardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#04070D]/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-ui-backdrop"
+      className="fixed inset-0 z-50 bg-[#04030A]/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-ui-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="AI Router & Quota Usage Dashboard"
     >
-      <div className="bg-[#121826] border border-slate-800 rounded-2xl shadow-2xl shadow-black/70 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-ui-modal">
+      <div className="bg-[#141226] border border-[#262344] rounded-2xl shadow-2xl shadow-black/70 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-ui-modal">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-[#0E1420]">
+        <div className="px-5 py-4 border-b border-[#262344] flex flex-wrap items-center justify-between gap-3 bg-[#0F0E1E]">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-indigo-950/50">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-violet-950/50">
               <Activity className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -134,7 +134,7 @@ export function AiUsageDashboardModal({
               </h2>
               <p className="text-[11px] text-slate-400">
                 Mode:{' '}
-                <span className="font-mono font-semibold text-indigo-300">
+                <span className="font-mono font-semibold text-violet-300">
                   {aiMode === 'resilient'
                     ? 'Smart Hybrid'
                     : aiMode === 'pro'
@@ -178,10 +178,11 @@ export function AiUsageDashboardModal({
             <button
               type="button"
               onClick={onClose}
+              title="Close AI Usage Dashboard"
               aria-label="Close AI Usage Dashboard"
-              className="p-1.5 rounded-lg border border-slate-700/80 bg-[#182032] hover:bg-slate-800 text-slate-400 hover:text-slate-100 cursor-pointer"
+              className="p-1.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:bg-[#252145] text-slate-400 hover:text-slate-100 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -202,7 +203,7 @@ export function AiUsageDashboardModal({
           {snapshot && (
             <>
               {snapshot.emergencySpendCap && (
-                <div className="rounded-xl border border-slate-800 bg-[#182032]/80 p-3.5 space-y-1.5">
+                <div className="rounded-xl border border-[#262344] bg-[#1B1833]/80 p-3.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-100">
                       Emergency Spend &amp; Provider Billing Cap
@@ -244,7 +245,7 @@ export function AiUsageDashboardModal({
                       ? 'border-red-500/30 bg-red-500/10'
                       : p.health === 'degraded'
                       ? 'border-amber-500/30 bg-amber-500/10'
-                      : 'border-slate-800 bg-[#182032]';
+                      : 'border-[#262344] bg-[#1B1833]';
                   const badgeClass =
                     p.health === 'healthy'
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
@@ -252,7 +253,7 @@ export function AiUsageDashboardModal({
                       ? 'bg-red-500/20 text-red-300 border border-red-500/30'
                       : p.health === 'degraded'
                       ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                      : 'bg-slate-800 text-slate-300 border border-slate-700';
+                      : 'bg-[#1B1833] text-slate-300 border border-[#312C56]';
 
                   return (
                     <div key={p.provider} className={`rounded-xl border p-3.5 space-y-2.5 ${statusColor}`}>
@@ -282,7 +283,7 @@ export function AiUsageDashboardModal({
                         )}
                       </div>
 
-                      <div className="grid grid-cols-3 gap-1.5 text-center bg-[#0E1420]/80 rounded-lg border border-slate-800 p-2">
+                      <div className="grid grid-cols-3 gap-1.5 text-center bg-[#0F0E1E]/80 rounded-lg border border-[#262344] p-2">
                         <div>
                           <div className="text-[10px] text-slate-400">RPM</div>
                           <div className="text-xs font-mono font-bold text-slate-100">{p.rpmUsed}</div>
@@ -323,17 +324,17 @@ export function AiUsageDashboardModal({
               </div>
 
               {/* Per-Task Routing Matrix */}
-              <div className="rounded-xl border border-slate-800 bg-[#182032]/60 overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#0E1420] border-b border-slate-800 flex items-center justify-between">
+              <div className="rounded-xl border border-[#262344] bg-[#1B1833]/60 overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#0F0E1E] border-b border-[#262344] flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                    <Sparkles className="w-3.5 h-3.5 text-violet-400" />
                     <h3 className="text-xs font-bold text-slate-100">Intelligent Per-Task AI Routing</h3>
                   </div>
                   <span className="text-[10px] text-slate-400">
                     Each pipeline step chooses its optimal specialized model &amp; fallback chain
                   </span>
                 </div>
-                <div className="divide-y divide-slate-800/80">
+                <div className="divide-y divide-[#262344]">
                   {Object.entries(snapshot.taskRouting).map(([taskKey, info]) => (
                     <div
                       key={taskKey}
@@ -360,8 +361,8 @@ export function AiUsageDashboardModal({
                               key={mId}
                               className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
                                 mId === info.activeBest
-                                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold'
-                                  : 'bg-[#121826] text-slate-300 border-slate-700/80'
+                                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                                  : 'bg-[#141226] text-slate-300 border-[#312C56]'
                               }`}
                             >
                               {idx + 1}. {mId}
@@ -375,10 +376,10 @@ export function AiUsageDashboardModal({
               </div>
 
               {/* Per-Model Quota Table */}
-              <div className="rounded-xl border border-slate-800 bg-[#182032]/60 overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#0E1420] border-b border-slate-800 flex items-center justify-between">
+              <div className="rounded-xl border border-[#262344] bg-[#1B1833]/60 overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#0F0E1E] border-b border-[#262344] flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Zap className="w-3.5 h-3.5 text-indigo-400" />
+                    <Zap className="w-3.5 h-3.5 text-violet-400" />
                     <h3 className="text-xs font-bold text-slate-100">
                       Model RPM / RPD / TPM &amp; Header Rate-Limit Ledger
                     </h3>
@@ -390,7 +391,7 @@ export function AiUsageDashboardModal({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-[11px]">
                     <thead>
-                      <tr className="border-b border-slate-800 bg-[#0E1420]/70 text-slate-400 font-semibold">
+                      <tr className="border-b border-[#262344] bg-[#0F0E1E]/70 text-slate-400 font-semibold">
                         <th className="px-3 py-2">Model</th>
                         <th className="px-3 py-2">Provider</th>
                         <th className="px-3 py-2">Status</th>
@@ -401,11 +402,11 @@ export function AiUsageDashboardModal({
                         <th className="px-3 py-2">Cooldown / Reset</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/70">
+                    <tbody className="divide-y divide-[#262344]">
                       {snapshot.models.map((m) => (
                         <tr
                           key={m.id}
-                          className={!m.configured ? 'opacity-45 bg-[#0E1420]/40' : 'hover:bg-slate-800/40'}
+                          className={!m.configured ? 'opacity-45 bg-[#0F0E1E]/40' : 'hover:bg-[#252145]/40'}
                         >
                           <td className="px-3 py-2">
                             <div className="font-semibold text-slate-100">{m.label}</div>
@@ -424,8 +425,8 @@ export function AiUsageDashboardModal({
                                   : m.status === 'overloaded'
                                   ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                                   : m.status === 'untested'
-                                  ? 'bg-slate-800 text-slate-300 border border-slate-700'
-                                  : 'bg-[#121826] text-slate-500 border border-slate-800'
+                                  ? 'bg-[#1B1833] text-slate-300 border border-[#312C56]'
+                                  : 'bg-[#141226] text-slate-500 border border-[#262344]'
                               }`}
                             >
                               {m.status}

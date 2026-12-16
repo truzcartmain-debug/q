@@ -48,7 +48,7 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
             <button
               type="button"
               onClick={() => onUpdateClip({ captionX: undefined, captionY: undefined })}
-              className="text-[10px] font-medium text-indigo-300 hover:text-indigo-200 cursor-pointer"
+              className="text-[10px] font-medium text-violet-300 hover:text-violet-200 cursor-pointer"
             >
               Reset
             </button>
@@ -72,8 +72,8 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
               }
               className={`${compact ? 'py-1' : 'py-1.5'} rounded text-[11px] capitalize cursor-pointer border transition-all ${
                 isMatched
-                  ? 'bg-indigo-600 text-white border-indigo-500 font-semibold shadow-xs shadow-indigo-950/60'
-                  : 'bg-[#182032] text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-white'
+                  ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
+                  : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
               }`}
             >
               {pos}
@@ -103,7 +103,7 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
                   onClick={() =>
                     onUpdateClip({ captionX: hasCustomY ? 50 : undefined })
                   }
-                  className="text-[10px] text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                  className="text-[10px] text-violet-300 hover:text-violet-200 cursor-pointer"
                 >
                   Center
                 </button>
@@ -118,7 +118,7 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
             step={1}
             value={curX}
             onChange={(e) => onUpdateClip({ captionX: Number(e.target.value) })}
-            className="w-full accent-indigo-500 cursor-pointer"
+            className="w-full accent-violet-500 cursor-pointer"
           />
         </div>
 
@@ -144,7 +144,7 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
             step={1}
             value={curY}
             onChange={(e) => onUpdateClip({ captionY: Number(e.target.value) })}
-            className="w-full accent-indigo-500 cursor-pointer"
+            className="w-full accent-violet-500 cursor-pointer"
           />
         </div>
       </div>

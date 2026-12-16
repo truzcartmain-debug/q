@@ -224,9 +224,9 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
   const playheadPct = timeToPct(currentTime);
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-[#121826] overflow-hidden">
+    <div className="rounded-xl border border-[#262344] bg-[#141226] overflow-hidden">
       {/* Timeline Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 bg-[#0E1420]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#262344] bg-[#0F0E1E]">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-slate-100">
             Multitrack Podcast Timeline
@@ -242,7 +242,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             onClick={handleSplitAtPlayhead}
             className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer"
           >
-            <Scissors className="w-3 h-3 text-indigo-400" />
+            <Scissors className="w-3 h-3 text-violet-400" />
             Split Camera Shot
           </button>
           <button
@@ -250,7 +250,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             onClick={handleSplitTurnAtPlayhead}
             className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer"
           >
-            <Subtitles className="w-3 h-3 text-indigo-400" />
+            <Subtitles className="w-3 h-3 text-violet-400" />
             Split Subtitle
           </button>
           <button
@@ -258,19 +258,20 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             onClick={handleAddBrollAtPlayhead}
             className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer"
           >
-            <Plus className="w-3 h-3 text-indigo-400" />
+            <Plus className="w-3 h-3 text-violet-400" />
             Add B-Roll Slot
           </button>
 
-          <div className="h-4 w-px bg-slate-800 mx-0.5" />
+          <div className="h-4 w-px bg-[#262344] mx-0.5" />
 
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
             className="ui-btn-secondary p-1 rounded border cursor-pointer"
             title="Zoom Out"
+            aria-label="Zoom Out"
           >
-            <ZoomOut className="w-3.5 h-3.5" />
+            <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <span className="text-[11px] font-mono text-slate-300 w-7 text-center tabular-nums">
             {zoom}x
@@ -280,8 +281,9 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             onClick={() => setZoom((z) => Math.min(3.5, Number((z + 0.5).toFixed(1))))}
             className="ui-btn-secondary p-1 rounded border cursor-pointer"
             title="Zoom In"
+            aria-label="Zoom In"
           >
-            <ZoomIn className="w-3.5 h-3.5" />
+            <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -289,7 +291,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
       {/* Synchronized 8-Track Scrollable Grid */}
       <div className="flex overflow-x-auto">
         {/* Track Labels Column */}
-        <div className="w-40 shrink-0 border-r border-slate-800 bg-[#0E1420] divide-y divide-slate-800/80 text-[11px] font-medium text-slate-300">
+        <div className="w-40 shrink-0 border-r border-[#262344] bg-[#0F0E1E] divide-y divide-[#262344] text-[11px] font-medium text-slate-300">
           <div className="h-6 px-2.5 flex items-center text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             Timecode
           </div>
@@ -308,7 +310,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
                 {short.fx.audioMuted ? (
                   <VolumeX className="w-3 h-3 text-red-400" />
                 ) : (
-                  <Volume2 className="w-3 h-3 text-indigo-400" />
+                  <Volume2 className="w-3 h-3 text-violet-400" />
                 )}
               </button>
               <span className="truncate">Original Audio</span>
@@ -347,10 +349,10 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
           <div
             ref={trackAreaRef}
             onClick={(e) => onSeek(clientXToTime(e.clientX))}
-            className="divide-y divide-slate-800/80 relative cursor-pointer"
+            className="divide-y divide-[#262344] relative cursor-pointer"
           >
             {/* 0. Time Ruler */}
-            <div className="h-6 bg-[#0E1420] relative">
+            <div className="h-6 bg-[#0F0E1E] relative">
               {rulerTicks.map((tk, i) => (
                 <span
                   key={i}
@@ -363,8 +365,8 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             </div>
 
             {/* 1. Original Video Track */}
-            <div className="h-7 bg-[#121826] relative px-1 flex items-center">
-              <div className="w-full h-5 rounded border border-slate-700/80 bg-[#182032] px-2 flex items-center justify-between text-[10px] font-medium text-slate-300">
+            <div className="h-7 bg-[#141226] relative px-1 flex items-center">
+              <div className="w-full h-5 rounded border border-[#312C56] bg-[#1B1833] px-2 flex items-center justify-between text-[10px] font-medium text-slate-300">
                 <span className="truncate">Continuous Source Segment</span>
                 <span className="font-mono text-slate-400 tabular-nums">
                   {viewStart.toFixed(1)}s → {viewEnd.toFixed(1)}s
@@ -373,13 +375,13 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             </div>
 
             {/* 2. Original Audio Waveform Track */}
-            <div className="h-10 bg-[#0E1420]/70 relative px-0.5 flex items-center overflow-hidden">
+            <div className="h-10 bg-[#0F0E1E]/70 relative px-0.5 flex items-center overflow-hidden">
               <div className="w-full h-8 flex items-center gap-px">
                 {visiblePeaks.map((p, idx) => (
                   <div
                     key={idx}
                     className={`flex-1 rounded-xs ${
-                      short.fx.audioMuted ? 'bg-slate-700' : 'bg-indigo-400/80'
+                      short.fx.audioMuted ? 'bg-[#312C56]' : 'bg-violet-400/80'
                     }`}
                     style={{ height: `${Math.round(clampNum(p * 100, 10, 96))}%` }}
                   />
@@ -388,7 +390,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             </div>
 
             {/* 3. Camera Shots & Speaker Cutouts Track */}
-            <div className="h-8 bg-[#121826] relative">
+            <div className="h-8 bg-[#141226] relative">
               {short.shots.map((shot) => {
                 const l = timeToPct(shot.start);
                 const r = timeToPct(shot.end);
@@ -413,8 +415,8 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
                     style={{ left: `${l}%`, width: `${w}%` }}
                     className={`absolute top-1 bottom-1 rounded border text-[10px] font-semibold px-1.5 truncate text-left transition-all cursor-pointer ${
                       active
-                        ? 'border-indigo-400 bg-indigo-600 text-white z-10 shadow-xs shadow-indigo-950/60'
-                        : 'border-slate-700 bg-[#182032] text-slate-200 hover:border-indigo-400/60'
+                        ? 'border-violet-400 bg-violet-600 text-white z-10 shadow-xs shadow-violet-950/60'
+                        : 'border-[#312C56] bg-[#1B1833] text-slate-200 hover:border-violet-400/60'
                     }`}
                     title={`${badge} (${shot.start.toFixed(1)}s–${shot.end.toFixed(1)}s)`}
                   >
@@ -425,7 +427,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             </div>
 
             {/* 4. Speaker Cutout Attribution Track */}
-            <div className="h-8 bg-[#121826] relative">
+            <div className="h-8 bg-[#141226] relative">
               {short.dialogue.map((turn) => {
                 const l = timeToPct(turn.start);
                 const r = timeToPct(turn.end);
@@ -439,7 +441,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
                       width: `${w}%`,
                       borderLeftColor: spk?.accentColor || '#FACC15',
                     }}
-                    className="absolute top-1.5 bottom-1.5 rounded-r bg-[#182032] border border-slate-700/80 border-l-4 px-1 flex items-center text-[10px] font-medium text-slate-300 truncate pointer-events-none"
+                    className="absolute top-1.5 bottom-1.5 rounded-r bg-[#1B1833] border border-[#312C56] border-l-4 px-1 flex items-center text-[10px] font-medium text-slate-300 truncate pointer-events-none"
                   >
                     {spk?.label || turn.speakerId}
                   </div>
@@ -448,7 +450,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             </div>
 
             {/* 5. B-Roll Overlay Track (Draggable & Resizable) */}
-            <div className="h-8 bg-[#121826] relative">
+            <div className="h-8 bg-[#141226] relative">
               {short.broll.map((br) => {
                 const l = timeToPct(br.start);
                 const r = timeToPct(br.end);
@@ -469,7 +471,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
                         ? 'border-amber-400 bg-amber-500/20 text-amber-200 z-10'
                         : br.enabled && br.mediaUrl
                         ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
-                        : 'border-dashed border-slate-700 bg-[#182032] text-slate-400'
+                        : 'border-dashed border-[#312C56] bg-[#1B1833] text-slate-400'
                     }`}
                   >
                     <span className="truncate">{br.topic || 'B-Roll'}</span>
@@ -483,12 +485,13 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
                         }}
                         className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-red-300 cursor-pointer"
                         title="Delete B-Roll"
+                        aria-label="Delete B-Roll"
                       >
-                        <Trash2 className="w-2.5 h-2.5" />
+                        <Trash2 className="w-2.5 h-2.5" aria-hidden="true" />
                       </button>
                       <span
                         onMouseDown={(e) => startDragBroll(e, br, 'resize-right')}
-                        className="w-1.5 h-4 rounded-xs bg-slate-500/70 hover:bg-indigo-400 cursor-ew-resize"
+                        className="w-1.5 h-4 rounded-xs bg-slate-500/70 hover:bg-violet-400 cursor-ew-resize"
                         title="Drag to resize B-Roll duration"
                       />
                     </div>
@@ -498,7 +501,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             </div>
 
             {/* 6. Subtitles & Karaoke Turns Track */}
-            <div className="h-8 bg-[#121826] relative">
+            <div className="h-8 bg-[#141226] relative">
               {short.dialogue.map((turn) => {
                 const l = timeToPct(turn.start);
                 const r = timeToPct(turn.end);
@@ -516,8 +519,8 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
                     style={{ left: `${l}%`, width: `${w}%` }}
                     className={`absolute top-1 bottom-1 rounded border text-[10px] px-1.5 truncate text-left cursor-pointer transition-colors ${
                       active
-                        ? 'border-indigo-400 bg-indigo-600 text-white font-semibold z-10'
-                        : 'border-slate-700/80 bg-[#182032] text-slate-300 hover:border-indigo-400/60'
+                        ? 'border-violet-400 bg-violet-600 text-white font-semibold z-10'
+                        : 'border-[#312C56] bg-[#1B1833] text-slate-300 hover:border-violet-400/60'
                     }`}
                     title={turn.text}
                   >
@@ -528,7 +531,7 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
             </div>
 
             {/* 7. Word Highlighting Ticks + Branding & Background FX */}
-            <div className="h-7 bg-[#0E1420] relative">
+            <div className="h-7 bg-[#0F0E1E] relative">
               {short.dialogue.flatMap((turn) =>
                 turn.words.map((wd, wIdx) => {
                   const l = timeToPct(wd.start);
@@ -548,16 +551,16 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
                 })
               )}
               {short.watermark.enabled && (
-                <div className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-indigo-500/35 pointer-events-none" />
+                <div className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-violet-500/35 pointer-events-none" />
               )}
             </div>
 
             {/* Vertical Playhead Scrubber */}
             <div
               style={{ left: `${playheadPct}%` }}
-              className="absolute top-0 bottom-0 w-0.5 bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.8)] pointer-events-none z-20"
+              className="absolute top-0 bottom-0 w-0.5 bg-violet-400 shadow-[0_0_8px_rgba(139,92,246,0.8)] pointer-events-none z-20"
             >
-              <div className="w-2.5 h-2.5 rounded-full bg-indigo-400 -translate-x-[4px] -translate-y-0.5 shadow-sm" />
+              <div className="w-2.5 h-2.5 rounded-full bg-violet-400 -translate-x-[4px] -translate-y-0.5 shadow-sm" />
             </div>
           </div>
         </div>

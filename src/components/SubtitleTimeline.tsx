@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignLeft,
+  Captions,
   ChevronDown,
   ChevronUp,
+  Plus,
+  RefreshCw,
   Scissors,
   Sparkles,
   Trash2,
@@ -15,6 +18,9 @@ interface SubtitleTimelineProps {
   currentTime: number;
   onSeekTo: (time: number) => void;
   onUpdateClip: (patch: Partial<ClipCandidate>) => void;
+  onAutoSync?: () => void;
+  isSyncing?: boolean;
+  embedded?: boolean;
   uploadedRawCues?: RawSubtitleCue[] | null;
   uploadTimingMode?: SubtitleUploadTimingMode;
   onReapplyUploadedMode?: (mode: SubtitleUploadTimingMode) => void;
@@ -67,6 +73,9 @@ export function SubtitleTimeline({
   currentTime,
   onSeekTo,
   onUpdateClip,
+  onAutoSync,
+  isSyncing = false,
+  embedded = false,
   uploadedRawCues,
   uploadTimingMode = 'clip',
   onReapplyUploadedMode,
@@ -151,9 +160,8 @@ export function SubtitleTimeline({
     };
   }, [dragState, clip.captions, clip.startTime, clip.endTime, clipDur, onUpdateClip]);
 
-  if (captions.length === 0) return null;
+  if (!embedded && captions.length === 0) return null;
 
-  // Bake existing captionOffset + an additional delta directly into cue timestamps and clamp neatly inside [clip.startTime, clip.endTime]
   const shiftAllCaptionsBy = (deltaSec: number) => {
     const netShift = deltaSec + captionOffset;
     const minDur = 0.12;
@@ -218,6 +226,24 @@ export function SubtitleTimeline({
     });
   };
 
+  const addSubtitleAtPlayhead = () => {
+    const t = Math.max(clip.startTime, Math.min(clip.endTime - 0.5, currentTime || clip.startTime));
+    const newId = `cap_man_${Date.now().toString(36)}`;
+    const newBeat: CaptionBeat = {
+      id: newId,
+      start: Number(t.toFixed(2)),
+      end: Number(Math.min(clip.endTime, t + 1.8).toFixed(2)),
+      text: 'New subtitle line',
+    };
+    const nextList = [...clip.captions, newBeat].sort((a, b) => a.start - b.start);
+    onUpdateClip({
+      captions: nextList,
+      captionStyle: clip.captionStyle === 'none' ? 'hormozi' : clip.captionStyle,
+    });
+    setSelectedId(newId);
+    setCollapsed(false);
+  };
+
   const splitSelectedAtPlayhead = () => {
     if (!selectedBeat) return;
     const targetTime = Number((currentTime - captionOffset).toFixed(2));
@@ -256,121 +282,49 @@ export function SubtitleTimeline({
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-[#121826] overflow-hidden shrink-0">
-      <div className="px-3.5 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0E1420]">
-        <div className="flex items-center gap-2 min-w-0">
-          <AlignLeft className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden="true" />
-          <span className="text-xs font-semibold text-slate-100 truncate">
-            Subtitle Timeline
-          </span>
-          <span className="text-[11px] font-mono text-slate-400 tabular-nums whitespace-nowrap">
-            {captions.length} cues
-          </span>
-          {uploadedFileName && (
-            <span className="text-[10px] font-mono text-indigo-300 border border-slate-700/80 bg-[#182032] px-1.5 py-0.5 rounded truncate max-w-[140px]">
-              {uploadedFileName}
-            </span>
-          )}
-          {captionOffset !== 0 && (
-            <span className="text-[10px] font-mono text-slate-200 border border-slate-700/80 bg-[#182032] px-1.5 py-0.5 rounded tabular-nums">
-              {captionOffset > 0 ? '+' : ''}
-              {captionOffset.toFixed(2)}s
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1">
-          {uploadedRawCues && uploadedRawCues.length > 0 && onReapplyUploadedMode && (
-            <div className="flex items-center gap-0.5 rounded border border-slate-700/80 bg-[#182032] p-0.5 mr-1">
-              {(
-                [
-                  { id: 'clip', label: 'Start 0s' },
-                  { id: 'auto', label: 'Auto' },
-                  { id: 'video', label: 'Video' },
-                  { id: 'fit', label: 'Fit' },
-                ] as Array<{ id: SubtitleUploadTimingMode; label: string }>
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onReapplyUploadedMode(m.id)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-all ${
-                    uploadTimingMode === m.id
-                      ? 'bg-indigo-600 text-white font-semibold'
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => shiftAllCaptionsBy(-0.25)}
-            title="Shift all subtitles 0.25s earlier"
-            className="ui-btn-secondary px-1.5 py-1 rounded border text-[10px] font-mono cursor-pointer"
-          >
-            -0.25s
-          </button>
-          <button
-            type="button"
-            onClick={() => shiftAllCaptionsBy(0.25)}
-            title="Shift all subtitles 0.25s later"
-            className="ui-btn-secondary px-1.5 py-1 rounded border text-[10px] font-mono cursor-pointer"
-          >
-            +0.25s
-          </button>
-          <button
-            type="button"
-            onClick={() => alignFirstCueTo(clip.startTime)}
-            title="Snap first subtitle cue to clip start (0s)"
-            className="ui-btn-secondary px-2 py-1 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap"
-          >
-            Snap 0s
-          </button>
-          <button
-            type="button"
-            onClick={() => alignFirstCueTo(currentTime)}
-            title="Align first subtitle cue to current playhead"
-            className="ui-btn-secondary px-2 py-1 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap"
-          >
-            Align @ Playhead
-          </button>
-          <button
-            type="button"
-            onClick={fitAllCaptionsToClip}
-            title="Stretch or compress all cues to fill the clip timeline"
-            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap"
-          >
-            <Sparkles className="w-2.5 h-2.5 text-indigo-400" aria-hidden="true" />
-            <span>Fit Clip</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand subtitle timeline' : 'Collapse subtitle timeline'}
-            className="ui-btn-secondary p-1 rounded border cursor-pointer"
-          >
-            {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-      </div>
-
+    <section
+      className={
+        embedded
+          ? 'border-b border-[#201C3B]'
+          : 'rounded-xl border border-[#282348] bg-[#121024] overflow-hidden shrink-0'
+      }
+    >
+      {/* Interactive Captions Track Row */}
       {!collapsed && (
-        <div className="p-2.5 space-y-2">
-          {/* Interactive Drag/Resize Subtitle Track */}
+        <div
+          className={
+            embedded
+              ? 'flex items-stretch border-b border-[#201C3B]'
+              : 'px-3 pt-2.5 flex items-stretch gap-2.5'
+          }
+        >
           <div
-            ref={trackRef}
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              if (rect.width <= 0) return;
-              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-              onSeekTo(Number((clip.startTime + ratio * clipDur).toFixed(2)));
-            }}
-            className="relative h-12 rounded-lg border border-slate-800 bg-[#0E1420] overflow-hidden cursor-pointer select-none touch-none"
+            className={
+              embedded
+                ? 'w-[78px] sm:w-[92px] shrink-0 border-r border-[#201C3B] bg-[#100E20] px-2.5 py-2 flex items-center gap-2 text-xs font-medium text-slate-200'
+                : 'hidden sm:flex w-[88px] shrink-0 rounded-lg border border-[#262344] bg-[#0B0A17] px-2.5 items-center gap-1.5 text-xs font-medium text-slate-300'
+            }
           >
+            <Captions className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <span className="truncate">Captions</span>
+          </div>
+
+          <div className={embedded ? 'flex-1 min-w-0 p-1.5 bg-[#0A0816]' : 'flex-1 min-w-0'}>
+            <div
+              ref={trackRef}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                onSeekTo(Number((clip.startTime + ratio * clipDur).toFixed(2)));
+              }}
+              className="relative w-full h-11 rounded-lg border border-[#242042] bg-[#0D0B1A] overflow-hidden cursor-pointer select-none touch-none"
+            >
+              {captions.length === 0 && (
+                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-500 pointer-events-none">
+                  No captions yet — click Auto Sync or + Add Subtitle
+                </div>
+              )}
             {captions.map((beat, idx) => {
               const effStart = beat.start + captionOffset;
               const effEnd = beat.end + captionOffset;
@@ -379,7 +333,7 @@ export function SubtitleTimeline({
               if (rawRightPct <= 0 || rawLeftPct >= 100) return null;
               const leftPct = Math.max(0, rawLeftPct);
               const rightPct = Math.min(100, rawRightPct);
-              const widthPct = Math.max(1.8, rightPct - leftPct);
+              const widthPct = Math.max(2.6, rightPct - leftPct);
               const adjTime = currentTime - captionOffset;
               const isPlayingHere = adjTime >= beat.start && adjTime <= beat.end;
               const isSelected = beat.id === selectedId;
@@ -402,12 +356,12 @@ export function SubtitleTimeline({
                       origEnd: beat.end,
                     });
                   }}
-                  className={`absolute ${rowClass} h-4.5 rounded border px-1.5 flex items-center text-[9px] font-medium truncate cursor-grab active:cursor-grabbing transition-colors ${
+                  className={`absolute ${rowClass} h-4.5 rounded-md border px-2 flex items-center text-[10px] font-medium truncate cursor-grab active:cursor-grabbing transition-all ${
                     isPlayingHere
-                      ? 'bg-indigo-600 text-white border-indigo-400 z-10 shadow-xs shadow-indigo-950/60'
+                      ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-300 z-10 shadow-[0_2px_10px_rgba(124,58,237,0.65)]'
                       : isSelected
-                      ? 'bg-sky-500/25 text-sky-100 border-sky-400 ring-1 ring-sky-400 z-10'
-                      : 'bg-[#182032] text-slate-200 border-slate-700 hover:border-indigo-400/60'
+                      ? 'bg-sky-500/35 text-white border-sky-400 ring-1 ring-sky-400 z-10'
+                      : 'bg-violet-600/35 text-violet-100 border-violet-500/50 hover:bg-violet-600/55 hover:border-violet-400'
                   }`}
                 >
                   {/* Left resize handle */}
@@ -423,7 +377,7 @@ export function SubtitleTimeline({
                         origEnd: beat.end,
                       });
                     }}
-                    className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-indigo-400/50 rounded-l"
+                    className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/40 rounded-l"
                   />
                   <span className="truncate pointer-events-none">{beat.text}</span>
                   {/* Right resize handle */}
@@ -439,128 +393,270 @@ export function SubtitleTimeline({
                         origEnd: beat.end,
                       });
                     }}
-                    className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-indigo-400/50 rounded-r"
+                    className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/40 rounded-r"
                   />
                 </div>
               );
             })}
 
-            {/* Playhead Needle */}
-            <div
-              style={{ left: `${playheadPct}%` }}
-              className="absolute inset-y-0 w-0.5 bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.8)] z-20 pointer-events-none"
-            />
-          </div>
-
-          {/* Selected Subtitle Cue Quick Editor */}
-          {selectedBeat && (
-            <div className="rounded-lg border border-slate-800 bg-[#182032] px-2.5 py-2 space-y-2 animate-ui-list">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={selectedBeat.text}
-                  aria-label="Selected subtitle cue text"
-                  onChange={(e) => {
-                    const updated = clip.captions.map((c) =>
-                      c.id === selectedBeat.id ? updateBeatTokensForText(c, e.target.value) : c
-                    );
-                    onUpdateClip({ captions: updated });
-                  }}
-                  className="flex-1 min-w-[160px] rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-xs font-medium text-slate-100 focus:outline-none focus:border-indigo-500"
-                />
-
-                <label className="flex items-center gap-1 rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-400">
-                  <span>In</span>
-                  <input
-                    type="number"
-                    step={0.1}
-                    min={0}
-                    max={Math.max(0, Number((selectedBeat.end - clip.startTime - 0.1).toFixed(2)))}
-                    value={Number(Math.max(0, selectedBeat.start - clip.startTime).toFixed(2))}
-                    onChange={(e) => {
-                      const relS = Math.max(
-                        0,
-                        Math.min(
-                          selectedBeat.end - clip.startTime - 0.1,
-                          Number(e.target.value) || 0
-                        )
-                      );
-                      const absStart = Number((clip.startTime + relS).toFixed(2));
-                      const updated = clip.captions.map((c) =>
-                        c.id === selectedBeat.id
-                          ? {
-                              ...c,
-                              start: absStart,
-                              words: rescaleWords(c, absStart, c.end),
-                            }
-                          : c
-                      );
-                      onUpdateClip({ captions: updated });
-                    }}
-                    className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
-                  />
-                </label>
-
-                <label className="flex items-center gap-1 rounded border border-slate-700/80 bg-[#0E1420] px-2 py-1 text-[11px] text-slate-400">
-                  <span>Out</span>
-                  <input
-                    type="number"
-                    step={0.1}
-                    min={Number(Math.max(0.1, selectedBeat.start - clip.startTime + 0.1).toFixed(2))}
-                    max={Number(clipDur.toFixed(2))}
-                    value={Number(Math.max(0, selectedBeat.end - clip.startTime).toFixed(2))}
-                    onChange={(e) => {
-                      const relE = Math.max(
-                        selectedBeat.start - clip.startTime + 0.1,
-                        Math.min(clipDur, Number(e.target.value) || 0)
-                      );
-                      const absEnd = Number((clip.startTime + relE).toFixed(2));
-                      const updated = clip.captions.map((c) =>
-                        c.id === selectedBeat.id
-                          ? {
-                              ...c,
-                              end: absEnd,
-                              words: rescaleWords(c, c.start, absEnd),
-                            }
-                          : c
-                      );
-                      onUpdateClip({ captions: updated });
-                    }}
-                    className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  onClick={splitSelectedAtPlayhead}
-                  disabled={
-                    currentTime - captionOffset <= selectedBeat.start + 0.15 ||
-                    currentTime - captionOffset >= selectedBeat.end - 0.15
-                  }
-                  title="Split cue at playhead"
-                  className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer disabled:opacity-40"
-                >
-                  <Scissors className="w-3 h-3" aria-hidden="true" />
-                  <span>Split</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = clip.captions.filter((c) => c.id !== selectedBeat.id);
-                    onUpdateClip({ captions: next });
-                    setSelectedId(null);
-                  }}
-                  aria-label="Delete selected subtitle cue"
-                  className="p-1.5 rounded border border-slate-700/80 bg-[#121826] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
+              {/* Playhead Needle */}
+              <div
+                style={{ left: `${playheadPct}%` }}
+                className="absolute inset-y-0 w-0.5 bg-violet-300 shadow-[0_0_8px_rgba(167,139,250,0.95)] z-20 pointer-events-none"
+              />
             </div>
-          )}
+          </div>
         </div>
       )}
+
+      {/* Selected Subtitle Cue Quick Editor */}
+      {!collapsed && selectedBeat && (
+        <div
+          className={
+            embedded
+              ? 'rounded-lg border border-[#312C56] bg-[#17142B] px-3 py-2 space-y-2 animate-ui-list'
+              : 'mx-3 mt-2 rounded-lg border border-[#312C56] bg-[#17142B] px-3 py-2 space-y-2 animate-ui-list'
+          }
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={selectedBeat.text}
+              aria-label="Selected subtitle cue text"
+              onChange={(e) => {
+                const updated = clip.captions.map((c) =>
+                  c.id === selectedBeat.id ? updateBeatTokensForText(c, e.target.value) : c
+                );
+                onUpdateClip({ captions: updated });
+              }}
+              className="flex-1 min-w-[160px] rounded-md border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:outline-none focus:border-violet-500"
+            />
+
+            <label className="flex items-center gap-1 rounded-md border border-[#312C56] bg-[#0B0A17] px-2 py-1 text-[11px] text-slate-400">
+              <span>In</span>
+              <input
+                type="number"
+                step={0.1}
+                min={0}
+                max={Math.max(0, Number((selectedBeat.end - clip.startTime - 0.1).toFixed(2)))}
+                value={Number(Math.max(0, selectedBeat.start - clip.startTime).toFixed(2))}
+                onChange={(e) => {
+                  const relS = Math.max(
+                    0,
+                    Math.min(
+                      selectedBeat.end - clip.startTime - 0.1,
+                      Number(e.target.value) || 0
+                    )
+                  );
+                  const absStart = Number((clip.startTime + relS).toFixed(2));
+                  const updated = clip.captions.map((c) =>
+                    c.id === selectedBeat.id
+                      ? {
+                          ...c,
+                          start: absStart,
+                          words: rescaleWords(c, absStart, c.end),
+                        }
+                      : c
+                  );
+                  onUpdateClip({ captions: updated });
+                }}
+                className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+              />
+            </label>
+
+            <label className="flex items-center gap-1 rounded-md border border-[#312C56] bg-[#0B0A17] px-2 py-1 text-[11px] text-slate-400">
+              <span>Out</span>
+              <input
+                type="number"
+                step={0.1}
+                min={Number(Math.max(0.1, selectedBeat.start - clip.startTime + 0.1).toFixed(2))}
+                max={Number(clipDur.toFixed(2))}
+                value={Number(Math.max(0, selectedBeat.end - clip.startTime).toFixed(2))}
+                onChange={(e) => {
+                  const relE = Math.max(
+                    selectedBeat.start - clip.startTime + 0.1,
+                    Math.min(clipDur, Number(e.target.value) || 0)
+                  );
+                  const absEnd = Number((clip.startTime + relE).toFixed(2));
+                  const updated = clip.captions.map((c) =>
+                    c.id === selectedBeat.id
+                      ? {
+                          ...c,
+                          end: absEnd,
+                          words: rescaleWords(c, c.start, absEnd),
+                        }
+                      : c
+                  );
+                  onUpdateClip({ captions: updated });
+                }}
+                className="w-12 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={splitSelectedAtPlayhead}
+              disabled={
+                currentTime - captionOffset <= selectedBeat.start + 0.15 ||
+                currentTime - captionOffset >= selectedBeat.end - 0.15
+              }
+              title="Split cue at playhead"
+              className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-medium cursor-pointer disabled:opacity-40"
+            >
+              <Scissors className="w-3 h-3" aria-hidden="true" />
+              <span>Split</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = clip.captions.filter((c) => c.id !== selectedBeat.id);
+                onUpdateClip({ captions: next });
+                setSelectedId(null);
+              }}
+              title="Delete selected subtitle cue"
+              aria-label="Delete selected subtitle cue"
+              className="p-1.5 rounded-md border border-[#312C56] bg-[#141226] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Subtitle Timeline Footer Controls Bar */}
+      <div
+        className={
+          embedded
+            ? 'px-3 py-2 bg-[#141226] flex flex-wrap items-center justify-between gap-2'
+            : 'px-3.5 py-2 border-t border-[#262344] flex flex-wrap items-center justify-between gap-2 bg-[#0F0E1E]'
+        }
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100 hover:text-white cursor-pointer"
+          >
+            <AlignLeft className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <span>Subtitle Timeline</span>
+            {collapsed ? (
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            )}
+          </button>
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums whitespace-nowrap">
+            {captions.length} cues
+          </span>
+          {uploadedFileName && (
+            <span className="text-[10px] font-mono text-violet-300 border border-[#312C56] bg-[#1B1833] px-1.5 py-0.5 rounded truncate max-w-[140px]">
+              {uploadedFileName}
+            </span>
+          )}
+          {captionOffset !== 0 && (
+            <span className="text-[10px] font-mono text-slate-200 border border-[#312C56] bg-[#1B1833] px-1.5 py-0.5 rounded tabular-nums">
+              {captionOffset > 0 ? '+' : ''}
+              {captionOffset.toFixed(2)}s
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {uploadedRawCues && uploadedRawCues.length > 0 && onReapplyUploadedMode && (
+            <div className="flex items-center gap-0.5 rounded-md border border-[#312C56] bg-[#1B1833] p-0.5 mr-1">
+              {(
+                [
+                  { id: 'clip', label: 'Start 0s' },
+                  { id: 'auto', label: 'Auto' },
+                  { id: 'video', label: 'Video' },
+                  { id: 'fit', label: 'Fit' },
+                ] as Array<{ id: SubtitleUploadTimingMode; label: string }>
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onReapplyUploadedMode(m.id)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-all ${
+                    uploadTimingMode === m.id
+                      ? 'bg-violet-600 text-white font-semibold'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => shiftAllCaptionsBy(-0.25)}
+            title="Shift all subtitles 0.25s earlier"
+            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-mono cursor-pointer"
+          >
+            -0.25s
+          </button>
+          <button
+            type="button"
+            onClick={() => shiftAllCaptionsBy(0.25)}
+            title="Shift all subtitles 0.25s later"
+            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-mono cursor-pointer"
+          >
+            +0.25s
+          </button>
+          <button
+            type="button"
+            onClick={() => alignFirstCueTo(clip.startTime)}
+            title="Snap first subtitle cue to clip start (0s)"
+            className="ui-btn-secondary px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap"
+          >
+            Snap 0s
+          </button>
+          <button
+            type="button"
+            onClick={() => alignFirstCueTo(currentTime)}
+            title="Align first subtitle cue to current playhead"
+            className="ui-btn-secondary hidden sm:inline-flex px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap"
+          >
+            Align @ Playhead
+          </button>
+          <button
+            type="button"
+            onClick={fitAllCaptionsToClip}
+            title="Stretch or compress all cues to fill the clip timeline"
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
+            <span>Fit Clip</span>
+          </button>
+          <button
+            type="button"
+            onClick={addSubtitleAtPlayhead}
+            title="Add a new subtitle cue at playhead"
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3 h-3 text-violet-400" aria-hidden="true" />
+            <span>Add Subtitle</span>
+          </button>
+          {onAutoSync && (
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={onAutoSync}
+              title="Re-sync subtitles with AI"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-violet-500/50 bg-violet-600/18 hover:bg-violet-600/30 text-violet-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+            >
+              <RefreshCw
+                className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{isSyncing ? 'Syncing...' : 'Auto Sync'}</span>
+            </button>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
+

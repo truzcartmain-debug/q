@@ -5,6 +5,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { TopBar, WorkspaceTab } from './components/TopBar';
+import { HomeLandingPage, LandingTemplateSelection } from './components/HomeLandingPage';
 import { UploadWorkspace } from './components/UploadWorkspace';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { PodcastStudioWorkspace } from './components/PodcastStudioWorkspace';
@@ -188,7 +189,15 @@ async function uploadChunkWithXhr(
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('library');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => {
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash.replace(/^#/, '');
+      if (hash === 'library' || hash === 'podcast' || hash === 'exports') {
+        return hash;
+      }
+    }
+    return 'home';
+  });
   const [projects, setProjects] = useState<VideoProject[]>([]);
   const [exportsList, setExportsList] = useState<ExportRecord[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -2467,25 +2476,48 @@ export default function App() {
     }
   };
 
-  return (
-    <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex flex-col">
-      <TopBar
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        hasActiveProject={Boolean(activeProject)}
-        exportCount={exportsList.length}
-        clipCount={activeProject?.clips.length ?? 0}
-        onUploadClick={() => {
-          setActiveTab('library');
-          window.setTimeout(() => fileInputRef.current?.click(), 50);
-        }}
-        user={authUser}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onSignOut={handleSignOut}
-        onOpenAiUsage={() => setAiUsageModalOpen(true)}
-      />
+  const handleSelectLandingTemplate = useCallback(
+    (selection: LandingTemplateSelection) => {
+      if (selection.openPodcast) {
+        setActiveTab('podcast');
+        return;
+      }
+      if (selection.presetId) {
+        handleSelectUploadPresetId(selection.presetId);
+        setActiveTab('library');
+        return;
+      }
+      handleSettingsChange({
+        ...settings,
+        ...(selection.videoMode ? { videoMode: selection.videoMode } : {}),
+        autoEditStyle: selection.autoEditStyle,
+      });
+      setActiveTab('library');
+    },
+    [handleSelectUploadPresetId, handleSettingsChange, settings]
+  );
 
-      {errorMessage && activeTab !== 'library' && (
+  return (
+    <div className="min-h-screen bg-[#090812] text-slate-100 flex flex-col">
+      {activeTab !== 'home' && (
+        <TopBar
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          hasActiveProject={Boolean(activeProject)}
+          exportCount={exportsList.length}
+          clipCount={activeProject?.clips.length ?? 0}
+          onUploadClick={() => {
+            setActiveTab('library');
+            window.setTimeout(() => fileInputRef.current?.click(), 50);
+          }}
+          user={authUser}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onSignOut={handleSignOut}
+          onOpenAiUsage={() => setAiUsageModalOpen(true)}
+        />
+      )}
+
+      {errorMessage && activeTab !== 'library' && activeTab !== 'home' && (
         <div
           role="alert"
           className="animate-ui-enter bg-red-950/60 border-b border-red-900/60 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-200"
@@ -2521,7 +2553,26 @@ export default function App() {
         </div>
       )}
 
-      <div key={activeTab} className="flex-1 min-h-0 pb-20 md:pb-0 animate-ui-enter">
+      <div
+        key={activeTab}
+        className={`flex-1 min-h-0 animate-ui-enter ${
+          activeTab === 'home' ? 'pb-0' : 'pb-20 md:pb-0'
+        }`}
+      >
+        {activeTab === 'home' && (
+          <HomeLandingPage
+            user={authUser}
+            savedPresets={savedPresets}
+            projectCount={projects.length}
+            sampleLoading={sampleLoading}
+            onStartEditingFree={() => setActiveTab('library')}
+            onTrySampleVideo={handleLoadSample}
+            onSelectTemplate={handleSelectLandingTemplate}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onSignOut={handleSignOut}
+          />
+        )}
+
         {reuseNotice && activeTab === 'studio' && (
           <div
             role="status"
@@ -2663,6 +2714,8 @@ export default function App() {
             onProbeModels={() => handleProbeModels(true)}
             probingModels={probingModels}
             aiProviderStatus={aiProviderStatus}
+            onNavigateTab={setActiveTab}
+            onOpenAiUsage={() => setAiUsageModalOpen(true)}
           />
         )}
 

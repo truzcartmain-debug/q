@@ -706,13 +706,13 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
     <div className="flex flex-col items-center gap-2.5">
       {/* Top Stage Header Bar */}
       <div className="w-full flex items-center justify-between gap-2 px-1">
-        <div className="inline-flex rounded-lg border border-slate-800 bg-[#0E1420] p-0.5 text-[11px] font-semibold">
+        <div className="inline-flex rounded-lg border border-[#262344] bg-[#0F0E1E] p-0.5 text-[11px] font-semibold">
           <button
             type="button"
             onClick={() => setViewMode('composited')}
             className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
               viewMode === 'composited'
-                ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                ? 'bg-violet-600 text-white shadow-xs shadow-violet-950/60'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -723,7 +723,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
             onClick={() => setViewMode('original')}
             className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
               viewMode === 'original'
-                ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-950/60'
+                ? 'bg-violet-600 text-white shadow-xs shadow-violet-950/60'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -739,7 +739,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
 
       {/* 9:16 Vertical Stage Viewport */}
       <div
-        className={`relative rounded-xl overflow-hidden border border-slate-800 bg-black shadow-sm flex items-center justify-center ${
+        className={`relative rounded-xl overflow-hidden border border-[#262344] bg-black shadow-sm flex items-center justify-center ${
           short.aspectRatio === '16:9'
             ? 'w-full max-w-[440px] aspect-video'
             : short.aspectRatio === '1:1'
@@ -865,15 +865,16 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
       )}
 
       {/* Playback Transport Bar */}
-      <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#121826] px-2.5 py-1.5">
+      <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-[#262344] bg-[#141226] px-2.5 py-1.5">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => onPlayPause(!isPlaying)}
             className="ui-btn-primary inline-flex items-center justify-center w-8 h-8 rounded-md cursor-pointer"
             title={isPlaying ? 'Pause' : 'Play Short'}
+            aria-label={isPlaying ? 'Pause' : 'Play Short'}
           >
-            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+            {isPlaying ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5 ml-0.5" aria-hidden="true" />}
           </button>
           <button
             type="button"
@@ -883,8 +884,9 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
             }}
             className="ui-btn-secondary inline-flex items-center justify-center w-8 h-8 rounded-md border cursor-pointer"
             title="Restart Short"
+            aria-label="Restart Short"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
 
@@ -899,11 +901,12 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
             onClick={() => onUpdateFx({ audioMuted: !short.fx.audioMuted })}
             className="ui-btn-secondary inline-flex items-center justify-center w-7 h-7 rounded-md border cursor-pointer"
             title={short.fx.audioMuted ? 'Unmute Audio' : 'Mute Audio'}
+            aria-label={short.fx.audioMuted ? 'Unmute Audio' : 'Mute Audio'}
           >
             {short.fx.audioMuted ? (
-              <VolumeX className="w-3.5 h-3.5 text-red-400" />
+              <VolumeX className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
             ) : (
-              <Volume2 className="w-3.5 h-3.5" />
+              <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
             )}
           </button>
           <input
@@ -916,7 +919,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
               onUpdateFx({ audioMuted: false, audioGain: Number(e.target.value) })
             }
             aria-label="Podcast audio level"
-            className="w-16 accent-indigo-500 cursor-pointer"
+            className="w-16 accent-violet-500 cursor-pointer"
           />
           <CompactNumberInput
             ariaLabel="Podcast audio level percentage"
