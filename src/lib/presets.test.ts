@@ -24,10 +24,16 @@ const SAMPLE_PRESET: SavedClipPreset = {
     focusY: 0.5,
     videoZoom: 1,
     splitSource: 'self',
+    splitDirection: 'top-bottom',
     splitRatio: 0.44,
+    splitSpacing: 8,
     splitDivider: true,
-    splitTopCrop: { x: 0.5, y: 0.25, zoom: 1.4 },
+    splitTopCrop: { x: 0.5, y: 0.25, zoom: 1.4, width: 0.24, height: 0.3 },
     splitBottomCrop: { x: 0.5, y: 0.72, zoom: 1.0 },
+    facecamSize: 0.9,
+    facecamBorderWidth: 2,
+    facecamBorderColor: '#ffffff',
+    facecamCornerRadius: 12,
     colorGrade: 'ultra-4k',
     sharpness: 55,
     sharpnessEdge: 70,
@@ -71,11 +77,17 @@ test('buildPresetExportBundle round-trips cleanly through parseImportedPresets',
   assert.equal(imported.presets.length, 1);
   assert.equal(imported.presets[0].name, 'Speed Facecam Setup');
   assert.equal(imported.presets[0].settings.cropMode, 'split');
+  assert.equal(imported.presets[0].settings.splitDirection, 'top-bottom');
+  assert.equal(imported.presets[0].settings.splitSpacing, 8);
+  assert.equal(imported.presets[0].settings.facecamSize, 0.9);
+  assert.equal(imported.presets[0].settings.facecamBorderWidth, 2);
+  assert.equal(imported.presets[0].settings.facecamCornerRadius, 12);
   assert.equal(imported.presets[0].settings.captionMaxWords, 3);
   assert.equal(imported.presets[0].settings.colorGrade, 'ultra-4k');
   assert.equal(imported.presets[0].settings.sharpness, 55);
   assert.equal(imported.presets[0].settings.sharpnessEdge, 70);
   assert.equal(imported.presets[0].settings.splitTopCrop?.zoom, 1.4);
+  assert.equal(imported.presets[0].settings.splitTopCrop?.width, 0.24);
   assert.ok(imported.presets[0].settings.watermark?.imageDataUrl?.startsWith('data:image/png;base64,'));
   assert.ok(imported.presets[0].settings.skullConfig?.customImageDataUrl?.startsWith('data:image/webp;base64,'));
 });

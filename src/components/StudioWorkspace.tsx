@@ -18,6 +18,7 @@ import {
   AiRewritePlatform,
   AiRewriteTone,
   AuthUser,
+  CampaignProfile,
   CaptionAnimation,
   CaptionStyle,
   ClipCandidate,
@@ -66,6 +67,7 @@ import {
 import {
   rankClipsByHookPriority,
 } from '../lib/hookRanking';
+import { evaluateCampaignCompliance } from '../lib/campaignRules';
 import { ClipPlayer } from './ClipPlayer';
 import { CaptionPositionControls } from './CaptionPositionControls';
 import { CompactNumberInput } from './CompactNumberInput';
@@ -200,6 +202,7 @@ interface StudioWorkspaceProps {
   aiProviderStatus?: AiProviderStatus;
   onNavigateTab?: (tab: WorkspaceTab) => void;
   onOpenAiUsage?: () => void;
+  campaigns?: CampaignProfile[];
 }
 
 function resizeWatermarkImageToPng(file: File): Promise<string> {
@@ -302,6 +305,7 @@ export function StudioWorkspace({
   aiProviderStatus,
   onNavigateTab,
   onOpenAiUsage,
+  campaigns = [],
 }: StudioWorkspaceProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -663,6 +667,13 @@ export function StudioWorkspace({
       bmv: activeClip.backgroundMusicVolume,
       bms: activeClip.backgroundMusicStartBoundSec,
       bmend: activeClip.backgroundMusicEndSec,
+      nr: activeClip.noiseReduction,
+      ve: activeClip.voiceEnhance,
+      ala: activeClip.autoLevelAudio,
+      vd: activeClip.voiceDucking,
+      bse: activeClip.beatSyncEnabled,
+      cbg: activeClip.captionBgEnabled,
+      cbgo: activeClip.captionBgOpacity,
       aed: activeClip.aiEditDecisions,
     });
   }, [activeClip, exportQuality]);
@@ -681,6 +692,22 @@ export function StudioWorkspace({
     }
     return null;
   }, [activeClip?.id, activeClipExportSignature, exportsForProject, lastExported]);
+
+  const activeCampaign = useMemo(() => {
+    if (!project.campaignProfileId) return null;
+    return campaigns.find((c) => c.id === project.campaignProfileId) || null;
+  }, [campaigns, project.campaignProfileId]);
+
+  const studioCampaignCompliance = useMemo(() => {
+    if (!activeCampaign || !activeClip) return null;
+    return evaluateCampaignCompliance({
+      profile: activeCampaign,
+      project,
+      clip: activeClip,
+      exportQuality,
+      allProjects,
+    });
+  }, [activeCampaign, project, activeClip, exportQuality, allProjects]);
 
   const resolveVisibleCaptionStyle = (clip: ClipCandidate): CaptionStyle =>
     clip.captionStyle !== 'none'
@@ -2273,6 +2300,7 @@ export function StudioWorkspace({
         onToggleMute={() => setIsMuted((v) => !v)}
         selectedElement={selectedElement}
         onSelectElement={handleSelectElement}
+        previewQuality={previewQuality}
         trackVisibility={{
           video: trackVisibility.V1,
           overlay: trackVisibility.T2,
@@ -2632,6 +2660,10 @@ export function StudioWorkspace({
         downloadProgressPct={downloadProgressPct}
         onDownloadExport={handleDownloadRecord}
         exportsForProject={exportsForProject}
+        campaignReport={studioCampaignCompliance}
+        onJumpToCampaignRules={() => onNavigateTab?.('quick-edit')}
+        selectedPlatform={activeClip.targetPlatform}
+        onSelectPlatform={(platform) => handleUpdateClipSaved(activeClip.id, { targetPlatform: platform })}
       />
 
       {cropModalTarget && (

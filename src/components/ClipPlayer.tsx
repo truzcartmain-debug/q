@@ -38,6 +38,7 @@ import {
   CropMode,
   SfxId,
   SplitRegionConfig,
+  StudioPreviewQuality,
   StudioSelectedElement,
   VideoProject,
 } from '../types';
@@ -76,6 +77,11 @@ import {
   resolveGamingHookBannerConfig,
 } from '../lib/gamingHookBanner';
 import { computeFillZoomOutFrame } from '../lib/videoFraming';
+import {
+  computeAspectSafeCropRect,
+  computeSplitLayoutGeometry,
+  interpolateFacecamKeyframe,
+} from '../lib/facecamSplit';
 import {
   BACKGROUND_MUSIC_TRACKS,
   getBackgroundMusicTimeAtClipRel,
@@ -139,6 +145,7 @@ interface ClipPlayerProps {
   onToggleMute?: () => void;
   selectedElement?: StudioSelectedElement;
   onSelectElement?: (el: StudioSelectedElement) => void;
+  previewQuality?: StudioPreviewQuality;
   trackVisibility?: { video: boolean; overlay: boolean; audio: boolean; captions: boolean };
   onToggleTrackVisibility?: (track: 'video' | 'overlay' | 'audio' | 'captions') => void;
   trackLocks?: { video: boolean; overlay: boolean; audio: boolean; captions: boolean };
@@ -159,19 +166,7 @@ function computeSplitCropRect(
   paneAR: number,
   region: SplitRegionConfig = { x: 0.5, y: 0.5, zoom: 1 }
 ): { safeW: number; safeH: number; cropX: number; cropY: number; cropW: number; cropH: number } {
-  const safeW = Math.max(16, srcW || 1280);
-  const safeH = Math.max(16, srcH || 720);
-  const srcAR = safeW / safeH;
-  const baseW = srcAR > paneAR ? safeH * paneAR : safeW;
-  const baseH = srcAR > paneAR ? safeH : safeW / paneAR;
-  const z = Math.max(1, Math.min(6, Number(region.zoom) || 1));
-  const cropW = Math.min(safeW, Math.max(32, baseW / z));
-  const cropH = Math.min(safeH, Math.max(32, baseH / z));
-  const cx = Math.max(0, Math.min(1, Number(region.x ?? 0.5))) * safeW;
-  const cy = Math.max(0, Math.min(1, Number(region.y ?? 0.5))) * safeH;
-  const cropX = Math.max(0, Math.min(safeW - cropW, cx - cropW / 2));
-  const cropY = Math.max(0, Math.min(safeH - cropH, cy - cropH / 2));
-  return { safeW, safeH, cropX, cropY, cropW, cropH };
+  return computeAspectSafeCropRect(srcW, srcH, paneAR, region);
 }
 
 function computeSplitVideoStyle(
@@ -317,6 +312,7 @@ export function ClipPlayer({
   onToggleMute,
   selectedElement = 'none',
   onSelectElement,
+  previewQuality = 'auto',
   trackVisibility,
   onToggleTrackVisibility,
   trackLocks,
@@ -1566,13 +1562,51 @@ export function ClipPlayer({
   const effectiveCropMode = autoEditFrame.activeCropMode;
   const splitRatio = Math.max(0.25, Math.min(0.75, autoEditFrame.activeSplitRatio));
   const stageAR = clip.aspectRatio === '9:16' ? 9 / 16 : clip.aspectRatio === '1:1' ? 1 : 16 / 9;
+  const splitDirection = clip.splitDirection || 'top-bottom';
+  const splitStageW = 1080;
+  const splitStageH = Math.max(360, Math.round(splitStageW / Math.max(0.25, stageAR)));
+  const splitGeom = useMemo(
+    () =>
+      computeSplitLayoutGeometry({
+        stageW: splitStageW,
+        stageH: splitStageH,
+        splitDirection,
+        splitRatio,
+        splitSpacing: clip.splitSpacing ?? 0,
+        splitDivider: clip.splitDivider,
+        facecamSize: clip.facecamSize ?? 1,
+      }),
+    [splitStageW, splitStageH, splitDirection, splitRatio, clip.splitSpacing, clip.splitDivider, clip.facecamSize]
+  );
+  const splitUsesBlurredMatte = splitGeom.gap > 0 || (clip.facecamSize ?? 1) < 0.999;
+  const liveFacecamCrop = useMemo(
+    () =>
+      interpolateFacecamKeyframe(
+        clip.facecamKeyframes,
+        liveTime,
+        autoEditFrame.topCrop
+      ),
+    [clip.facecamKeyframes, liveTime, autoEditFrame.topCrop]
+  );
+  const facecamPaneAR = Math.max(
+    0.15,
+    splitGeom.facecamContent.w / Math.max(1, splitGeom.facecamContent.h)
+  );
+  const gameplayPaneAR = Math.max(
+    0.15,
+    splitGeom.gameplaySlot.w / Math.max(1, splitGeom.gameplaySlot.h)
+  );
 
   const defaultCapY =
     clip.captionPosition === 'top'
       ? 15
       : clip.captionPosition === 'middle'
       ? effectiveCropMode === 'split'
-        ? Math.round(splitRatio * 100)
+        ? splitDirection === 'top-bottom'
+          ? Math.round(splitRatio * 100)
+          : splitDirection === 'bottom-top'
+          ? Math.round((1 - splitRatio) * 100)
+          : 50
         : 50
       : 85;
   const hasCustomCapX =
@@ -1595,7 +1629,7 @@ export function ClipPlayer({
         transform: 'translate(-50%, -50%)',
       }
     : effectiveCropMode === 'split' && clip.captionPosition === 'middle'
-    ? { top: `${Math.round(splitRatio * 100)}%`, transform: 'translateY(-50%)' }
+    ? { top: `${defaultCapY}%`, transform: 'translateY(-50%)' }
     : undefined;
 
   const captionPosClass = hasCustomCapPos
@@ -2806,9 +2840,9 @@ export function ClipPlayer({
     if (!vid || vid.readyState < 2 || vid.videoWidth === 0 || vid.videoHeight === 0) return;
 
     const bgCanvas = bgCanvasRef.current;
-    if (bgCanvas && effectiveCropMode === 'fit') {
-      const targetW = 160;
-      const targetH = Math.max(60, Math.round(160 / Math.max(0.25, stageAR)));
+    if (bgCanvas && (effectiveCropMode === 'fit' || (effectiveCropMode === 'split' && splitUsesBlurredMatte))) {
+      const targetW = previewQuality === '1080p' ? 240 : previewQuality === '720p' ? 120 : 160;
+      const targetH = Math.max(60, Math.round(targetW / Math.max(0.25, stageAR)));
       if (bgCanvas.width !== targetW || bgCanvas.height !== targetH) {
         bgCanvas.width = targetW;
         bgCanvas.height = targetH;
@@ -2837,21 +2871,24 @@ export function ClipPlayer({
 
     const bottomCanvas = bottomCanvasRef.current;
     if (bottomCanvas && effectiveCropMode === 'split' && !secondaryProject) {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const paneFrac = Math.max(0.2, 1 - splitRatio);
-      const targetW = Math.max(2, Math.round(stageSize.width * dpr));
-      const targetH = Math.max(2, Math.round(stageSize.height * paneFrac * dpr));
+      const dpr =
+        previewQuality === '720p'
+          ? 1
+          : previewQuality === '1080p'
+          ? Math.min(2.5, Math.max(1.5, window.devicePixelRatio || 1))
+          : Math.min(2, window.devicePixelRatio || 1);
+      const targetW = Math.max(2, Math.round(stageSize.width * (splitGeom.gameplaySlot.w / splitStageW) * dpr));
+      const targetH = Math.max(2, Math.round(stageSize.height * (splitGeom.gameplaySlot.h / splitStageH) * dpr));
       if (bottomCanvas.width !== targetW || bottomCanvas.height !== targetH) {
         bottomCanvas.width = targetW;
         bottomCanvas.height = targetH;
       }
       const ctx = bottomCanvas.getContext('2d');
       if (ctx) {
-        const paneAR = stageAR / paneFrac;
         const { cropX, cropY, cropW, cropH } = computeSplitCropRect(
           vid.videoWidth,
           vid.videoHeight,
-          paneAR,
+          gameplayPaneAR,
           autoEditFrame.bottomCrop
         );
         try {
@@ -2872,11 +2909,16 @@ export function ClipPlayer({
     videoReady,
     effectiveCropMode,
     splitRatio,
+    splitDirection,
+    clip.splitSpacing,
+    clip.facecamSize,
     stageAR,
+    gameplayPaneAR,
     stageSize.width,
     stageSize.height,
     autoEditFrame.bottomCrop,
     secondaryProject?.id,
+    previewQuality,
   ]);
 
   const handlePrimaryLoadedMetadata = () => {
@@ -3022,7 +3064,7 @@ export function ClipPlayer({
           {/* Top-right Quick Aspect Ratio & Canvas Zoom Selector */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="mb-2 self-end sm:mb-0 sm:absolute sm:top-2.5 sm:right-2.5 z-30 flex items-center gap-1 rounded-xl border border-[#2C274E] bg-[#121024]/90 backdrop-blur-md p-1 shadow-lg shadow-black/40 shrink-0"
+            className="mb-2 self-end sm:mb-0 sm:absolute sm:top-2.5 sm:right-2.5 z-20 flex items-center gap-1 rounded-xl border border-[#2C274E] bg-[#121024]/90 backdrop-blur-md p-1 shadow-lg shadow-black/40 shrink-0"
           >
             {(['9:16', '1:1', '16:9'] as AspectRatio[]).map((ar) => (
               <button
@@ -3056,6 +3098,7 @@ export function ClipPlayer({
 
           <div
             ref={stageBoxRef}
+            data-preview-quality={previewQuality}
             onClick={togglePlay}
             style={
               previewZoom !== 'fit'
@@ -3090,27 +3133,95 @@ export function ClipPlayer({
               isSkullEnding ? '' : 'transition-[filter,opacity] duration-150'
             } ${stageShakeActive ? 'animate-klip-impact-shake' : ''}`}
           >
-            <div className="relative w-full h-full flex flex-col">
-              {/* Top / Primary Video Pane (single HTTP stream + decoder across split/fill/fit) */}
-              <div
-                className={`relative w-full overflow-hidden bg-black ${
-                  hasSplitLayout ? 'transition-[height] duration-150' : ''
-                }`}
-                style={{
-                  height:
-                    effectiveCropMode === 'split'
-                      ? `${Math.round(splitRatio * 100)}%`
-                      : '100%',
-                }}
-              >
-                {effectiveCropMode === 'fit' && (
-                  <canvas
-                    ref={bgCanvasRef}
-                    aria-hidden="true"
-                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-70 pointer-events-none"
-                  />
-                )}
+            <div className="relative w-full h-full bg-black">
+              {(effectiveCropMode === 'fit' ||
+                (effectiveCropMode === 'split' && splitUsesBlurredMatte)) && (
+                <canvas
+                  ref={bgCanvasRef}
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-75 pointer-events-none"
+                />
+              )}
 
+              {/* Gameplay / Secondary Pane (Zero-latency canvas mirror for self-split; <video> only for secondary source project) */}
+              {hasSplitLayout && (
+                <div
+                  className="absolute overflow-hidden bg-black transition-all duration-150"
+                  style={
+                    effectiveCropMode !== 'split'
+                      ? { width: 0, height: 0, opacity: 0, pointerEvents: 'none' }
+                      : {
+                          left: `${(splitGeom.gameplaySlot.x / splitStageW) * 100}%`,
+                          top: `${(splitGeom.gameplaySlot.y / splitStageH) * 100}%`,
+                          width: `${(splitGeom.gameplaySlot.w / splitStageW) * 100}%`,
+                          height: `${(splitGeom.gameplaySlot.h / splitStageH) * 100}%`,
+                        }
+                  }
+                >
+                  {secondaryProject ? (
+                    <video
+                      ref={bottomVideoRef}
+                      src={bottomVideoSrc}
+                      muted
+                      playsInline
+                      preload="auto"
+                      aria-hidden="true"
+                      onLoadedMetadata={() => {
+                        if (bottomVideoRef.current) {
+                          bottomVideoRef.current.currentTime = computeBottomTargetTime(clip.startTime);
+                        }
+                      }}
+                      style={computeSplitVideoStyle(
+                        secondaryProject.width,
+                        secondaryProject.height,
+                        gameplayPaneAR,
+                        autoEditFrame.bottomCrop
+                      )}
+                    />
+                  ) : (
+                    <canvas
+                      ref={bottomCanvasRef}
+                      aria-hidden="true"
+                      className="w-full h-full block pointer-events-none"
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* Facecam / Primary Video Pane (single HTTP stream + decoder across split/fill/fit) */}
+              <div
+                className="overflow-hidden bg-black transition-all duration-150"
+                style={
+                  effectiveCropMode === 'split'
+                    ? {
+                        position: 'absolute',
+                        zIndex: 10,
+                        left: `${(splitGeom.facecamContent.x / splitStageW) * 100}%`,
+                        top: `${(splitGeom.facecamContent.y / splitStageH) * 100}%`,
+                        width: `${(splitGeom.facecamContent.w / splitStageW) * 100}%`,
+                        height: `${(splitGeom.facecamContent.h / splitStageH) * 100}%`,
+                        borderRadius: `${Math.round(
+                          ((clip.facecamCornerRadius ?? 0) * Math.max(160, stageSize.width)) / 1080
+                        )}px`,
+                        border:
+                          (clip.facecamBorderWidth ?? 0) > 0
+                            ? `${Math.max(
+                                1,
+                                Math.round(
+                                  ((clip.facecamBorderWidth ?? 0) * Math.max(160, stageSize.width)) /
+                                    1080
+                                )
+                              )}px solid ${clip.facecamBorderColor || '#ffffff'}`
+                            : undefined,
+                        boxSizing: 'border-box',
+                      }
+                    : {
+                        position: 'relative',
+                        width: '100%',
+                        height: '100%',
+                      }
+                }
+              >
                 <video
                   ref={videoRef}
                   src={videoSrc}
@@ -3217,8 +3328,8 @@ export function ClipPlayer({
                       ? computeSplitVideoStyle(
                           project.width,
                           project.height,
-                          stageAR / splitRatio,
-                          autoEditFrame.topCrop
+                          facecamPaneAR,
+                          liveFacecamCrop
                         )
                       : fillZoomOutStyle
                       ? fillZoomOutStyle
@@ -3236,55 +3347,21 @@ export function ClipPlayer({
                 />
               </div>
 
-              {/* Bottom Pane (Zero-latency canvas mirror for self-split; <video> only for secondary source project) */}
-              {hasSplitLayout && (
-                <div
-                  className="relative w-full overflow-hidden bg-black transition-[height] duration-150"
-                  style={{
-                    height:
-                      effectiveCropMode !== 'split'
-                        ? '0%'
-                        : `${100 - Math.round(splitRatio * 100)}%`,
-                  }}
-                >
-                  {secondaryProject ? (
-                    <video
-                      ref={bottomVideoRef}
-                      src={bottomVideoSrc}
-                      muted
-                      playsInline
-                      preload="auto"
-                      aria-hidden="true"
-                      onLoadedMetadata={() => {
-                        if (bottomVideoRef.current) {
-                          bottomVideoRef.current.currentTime = computeBottomTargetTime(clip.startTime);
-                        }
-                      }}
-                      style={computeSplitVideoStyle(
-                        secondaryProject.width,
-                        secondaryProject.height,
-                        stageAR / Math.max(0.2, 1 - splitRatio),
-                        autoEditFrame.bottomCrop
-                      )}
-                    />
-                  ) : (
-                    <canvas
-                      ref={bottomCanvasRef}
-                      aria-hidden="true"
-                      className="w-full h-full block pointer-events-none"
-                    />
-                  )}
-                </div>
-              )}
-
               {/* Divider Line */}
-              {effectiveCropMode === 'split' && clip.splitDivider !== false && (
-                <div
-                  aria-hidden="true"
-                  style={{ top: `${Math.round(splitRatio * 100)}%` }}
-                  className="absolute inset-x-0 h-[3px] -translate-y-1/2 bg-[#090D11]/95 pointer-events-none z-10"
-                />
-              )}
+              {effectiveCropMode === 'split' &&
+                clip.splitDivider !== false &&
+                splitGeom.divider && (
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      left: `${(splitGeom.divider.x / splitStageW) * 100}%`,
+                      top: `${(splitGeom.divider.y / splitStageH) * 100}%`,
+                      width: `${(splitGeom.divider.w / splitStageW) * 100}%`,
+                      height: `${(splitGeom.divider.h / splitStageH) * 100}%`,
+                    }}
+                    className="absolute bg-[#090D11]/95 pointer-events-none z-20"
+                  />
+                )}
             </div>
 
           </div>

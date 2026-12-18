@@ -3,10 +3,12 @@ import {
   ArrowUpDown,
   AudioLines,
   Crop,
+  Crosshair,
   FileText,
   Film,
   Gamepad2,
   Gauge,
+  Loader2,
   Mic,
   Music,
   Palette,
@@ -53,6 +55,9 @@ import {
   SfxId,
   SfxIntensity,
   SkullFramingMode,
+  SplitDirection,
+  SplitFacecamCandidate,
+  SplitFacecamKeyframe,
   SplitRegionConfig,
   StudioContentType,
   StudioRightTab,
@@ -61,6 +66,8 @@ import {
   VideoMode,
   VideoProject,
 } from '../../types';
+import { apiFetch, safeParseJson } from '../../lib/api';
+import { FacecamSelectorModal } from '../FacecamSelectorModal';
 import {
   COLOR_GRADE_PRESETS,
   HIGH_QUALITY_CC_PATCH,
@@ -87,6 +94,7 @@ import {
   formatDurationLabel,
   formatTimecode,
   getScoreLabel,
+  normalizeUnitMixRatio,
   RawSubtitleCue,
   SubtitleUploadTimingMode,
 } from '../../utils/format';
@@ -347,6 +355,72 @@ export function StudioRightInspector({
   highlightedToolAnchor,
 }: StudioRightInspectorProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [studioFacecamModalOpen, setStudioFacecamModalOpen] = React.useState(false);
+  const [detectingStudioFacecam, setDetectingStudioFacecam] = React.useState(false);
+  const [studioFacecamError, setStudioFacecamError] = React.useState<string | null>(null);
+
+  const handleRunStudioAutoDetectFacecam = async () => {
+    if (detectingStudioFacecam) return;
+    setDetectingStudioFacecam(true);
+    setStudioFacecamError(null);
+    try {
+      const res = await apiFetch(
+        `/api/videos/${encodeURIComponent(project.id)}/clips/${encodeURIComponent(activeClip.id)}/detect-facecam`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clip: activeClip,
+            aspectRatio: activeClip.aspectRatio,
+            splitDirection: activeClip.splitDirection || 'top-bottom',
+            splitRatio: activeClip.splitRatio ?? 0.38,
+            splitSpacing: activeClip.splitSpacing ?? 6,
+            facecamSize: activeClip.facecamSize ?? 1,
+          }),
+        }
+      );
+      const data = await safeParseJson<{
+        detected?: boolean;
+        uncertain?: boolean;
+        confidence?: 'high' | 'medium' | 'low';
+        warning?: string;
+        candidates?: SplitFacecamCandidate[];
+        keyframes?: SplitFacecamKeyframe[];
+        recommendedRegion?: SplitRegionConfig;
+        error?: string;
+      }>(res);
+      if (!res.ok) throw new Error(data.error || 'Auto facecam detection failed.');
+      if (data.detected && data.recommendedRegion) {
+        onUpdateClip(activeClip.id, {
+          cropMode: 'split',
+          splitTopCrop: data.recommendedRegion,
+          facecamCandidates: data.candidates || [],
+          facecamKeyframes:
+            data.keyframes && data.keyframes.length > 0 ? data.keyframes : activeClip.facecamKeyframes,
+          facecamAutoDetected: true,
+          facecamManualOverride: false,
+          facecamDetectionStatus: data.uncertain ? 'uncertain' : 'detected',
+          facecamDetectionWarning: data.warning || undefined,
+          facecamDetectionConfidence: data.confidence,
+        });
+      } else {
+        onUpdateClip(activeClip.id, {
+          cropMode: 'split',
+          facecamCandidates: data.candidates || [],
+          facecamAutoDetected: false,
+          facecamDetectionStatus: data.uncertain ? 'uncertain' : 'failed',
+          facecamDetectionWarning:
+            data.warning || 'Could not confirm webcam box automatically. Draw it manually.',
+          facecamDetectionConfidence: data.confidence,
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Facecam detection failed.';
+      setStudioFacecamError(msg);
+    } finally {
+      setDetectingStudioFacecam(false);
+    }
+  };
 
   const aspectChoices: Array<{ id: AspectRatio; label: string }> = [
     { id: '9:16', label: '9:16' },
@@ -741,7 +815,7 @@ export function StudioRightInspector({
                   onClick={handleTurnOffSplitScreen}
                   className="px-2 py-0.5 rounded border border-[#312C56] bg-[#1B1833] text-[10px] font-semibold text-slate-200 hover:text-white cursor-pointer"
                 >
-                  Split Off
+                  Turn Off
                 </button>
               ) : (
                 <button
@@ -766,25 +840,86 @@ export function StudioRightInspector({
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
-                onClick={() => setCropModalTarget('top')}
+                disabled={detectingStudioFacecam}
+                onClick={() => void handleRunStudioAutoDetectFacecam()}
+                className="ui-btn-secondary border py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+              >
+                {detectingStudioFacecam ? (
+                  <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
+                )}
+                <span>{detectingStudioFacecam ? 'Scanning...' : 'Auto Detect Cam'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudioFacecamModalOpen(true)}
                 className="ui-btn-primary py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
               >
+                <Crosshair className="w-3 h-3" aria-hidden="true" />
+                <span>Draw Facecam</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCropModalTarget('top')}
+                className="ui-btn-secondary border py-1.5 px-2 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
                 <Crop className="w-3 h-3" aria-hidden="true" />
-                <span>Select Facecam</span>
+                <span>Quick Cam Crop</span>
               </button>
               <button
                 type="button"
                 onClick={() => setCropModalTarget('bottom')}
-                className="ui-btn-secondary border py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                className="ui-btn-secondary border py-1.5 px-2 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Crop className="w-3 h-3" aria-hidden="true" />
                 <span>Select Main Area</span>
               </button>
             </div>
 
+            {(studioFacecamError ||
+              activeClip.facecamDetectionStatus === 'failed' ||
+              activeClip.facecamDetectionStatus === 'uncertain') && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-950/35 px-2.5 py-1.5 text-[10px] text-amber-200">
+                {studioFacecamError ||
+                  activeClip.facecamDetectionWarning ||
+                  'Auto-detection uncertain. Use Draw Facecam to set the webcam box directly.'}
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <span className="block text-[10px] text-slate-400">Split Direction</span>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: 'top-bottom', label: 'Top' },
+                    { id: 'bottom-top', label: 'Bottom' },
+                    { id: 'left-right', label: 'Left' },
+                    { id: 'right-left', label: 'Right' },
+                  ] as Array<{ id: SplitDirection; label: string }>
+                ).map((dir) => (
+                  <button
+                    key={dir.id}
+                    type="button"
+                    onClick={() => onUpdateClip(activeClip.id, { splitDirection: dir.id })}
+                    className={`py-1 rounded text-[10px] font-semibold border cursor-pointer ${
+                      (activeClip.splitDirection || 'top-bottom') === dir.id
+                        ? 'bg-violet-600 border-violet-500 text-white'
+                        : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+                    }`}
+                  >
+                    {dir.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
               <span>
-                Top: {Math.round(topCrop.x * 100)}%, {Math.round(topCrop.y * 100)}% ({topCrop.zoom.toFixed(1)}x)
+                Cam: {Math.round(topCrop.x * 100)}%, {Math.round(topCrop.y * 100)}% ({topCrop.zoom.toFixed(1)}x)
               </span>
               <button
                 type="button"
@@ -867,7 +1002,7 @@ export function StudioRightInspector({
               ))}
             </div>
 
-            <div className="space-y-1.5 pt-1 border-t border-[#262344]">
+            <div className="space-y-2 pt-1 border-t border-[#262344]">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-300">Split Ratio</span>
                 <CompactNumberInput
@@ -891,6 +1026,104 @@ export function StudioRightInspector({
                 onChange={(e) => onUpdateClip(activeClip.id, { splitRatio: Number(e.target.value) })}
                 className="w-full accent-violet-500 cursor-pointer"
               />
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Facecam Size</span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {Math.round((activeClip.facecamSize ?? 1) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={1}
+                    step={0.02}
+                    value={activeClip.facecamSize ?? 1}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, { facecamSize: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Section Gap</span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {Math.round(activeClip.splitSpacing ?? 0)}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={40}
+                    step={2}
+                    value={activeClip.splitSpacing ?? 0}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, { splitSpacing: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Corner Radius</span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {Math.round(activeClip.facecamCornerRadius ?? 0)}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={36}
+                    step={2}
+                    value={activeClip.facecamCornerRadius ?? 0}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, { facecamCornerRadius: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Cam Border</span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {Math.round(activeClip.facecamBorderWidth ?? 0)}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={12}
+                    step={1}
+                    value={activeClip.facecamBorderWidth ?? 0}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, { facecamBorderWidth: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {(activeClip.facecamBorderWidth ?? 0) > 0 && (
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="text-slate-300">Border Color</span>
+                  <input
+                    type="color"
+                    aria-label="Facecam border color"
+                    value={activeClip.facecamBorderColor || '#ffffff'}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, { facecamBorderColor: e.target.value })
+                    }
+                    className="w-7 h-5 rounded border border-[#312C56] bg-transparent cursor-pointer"
+                  />
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <span className="text-[11px] text-slate-300">Divider Seam Line</span>
                 <button
@@ -914,6 +1147,18 @@ export function StudioRightInspector({
                 </button>
               </div>
             </div>
+
+            <FacecamSelectorModal
+              open={studioFacecamModalOpen}
+              project={project}
+              clip={activeClip}
+              currentTime={currentTime}
+              detectingFacecam={detectingStudioFacecam}
+              detectError={studioFacecamError}
+              onRunAutoDetect={handleRunStudioAutoDetectFacecam}
+              onApplySelection={(patch) => onUpdateClip(activeClip.id, patch)}
+              onClose={() => setStudioFacecamModalOpen(false)}
+            />
           </CollapsibleToolGroup>
         )}
 
@@ -1101,8 +1346,8 @@ export function StudioRightInspector({
     const clipVol = typeof activeClip.clipVolume === 'number' ? activeClip.clipVolume : 1;
     const fadeIn = typeof activeClip.audioFadeInSec === 'number' ? activeClip.audioFadeInSec : 0;
     const fadeOut = typeof activeClip.audioFadeOutSec === 'number' ? activeClip.audioFadeOutSec : 0;
-    const noiseRed = typeof activeClip.noiseReduction === 'number' ? activeClip.noiseReduction : 0;
-    const voiceDuck = typeof activeClip.voiceDucking === 'number' ? activeClip.voiceDucking : 65;
+    const noiseRed = normalizeUnitMixRatio(activeClip.noiseReduction, 0);
+    const voiceDuck = normalizeUnitMixRatio(activeClip.voiceDucking, 0.65);
 
     return (
       <div className="space-y-3 animate-ui-enter">
@@ -1243,14 +1488,16 @@ export function StudioRightInspector({
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-300">Noise Reduction</span>
-              <span className="font-mono text-[11px] text-slate-200 tabular-nums">{noiseRed}%</span>
+              <span className="font-mono text-[11px] text-slate-200 tabular-nums">
+                {Math.round(noiseRed * 100)}%
+              </span>
             </div>
             <input
               type="range"
               aria-label="Noise reduction percentage"
               min={0}
-              max={100}
-              step={5}
+              max={1}
+              step={0.05}
               value={noiseRed}
               onChange={(e) => onUpdateClip(activeClip.id, { noiseReduction: Number(e.target.value) })}
               className="w-full accent-violet-500 cursor-pointer"
@@ -1289,14 +1536,16 @@ export function StudioRightInspector({
           <div className="space-y-1 pt-2 border-t border-[#262344]">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-300">Voice Ducking (BGM)</span>
-              <span className="font-mono text-[11px] text-slate-200 tabular-nums">{voiceDuck}%</span>
+              <span className="font-mono text-[11px] text-slate-200 tabular-nums">
+                {Math.round(voiceDuck * 100)}%
+              </span>
             </div>
             <input
               type="range"
               aria-label="Voice ducking depth percentage"
               min={0}
-              max={100}
-              step={5}
+              max={1}
+              step={0.05}
               value={voiceDuck}
               onChange={(e) => onUpdateClip(activeClip.id, { voiceDucking: Number(e.target.value) })}
               className="w-full accent-violet-500 cursor-pointer"

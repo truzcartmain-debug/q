@@ -119,10 +119,10 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tools... (/)"
+            placeholder={compact ? 'Tools...' : 'Search tools... (/)'}
             aria-label="Search studio tools"
-            className={`w-full rounded-xl border border-[#2B274B] bg-[#0B0A17] pl-8 pr-11 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 focus:bg-[#141226] transition-colors ${
-              compact ? 'h-8' : 'h-9 pl-9 pr-12'
+            className={`w-full rounded-xl border border-[#2B274B] bg-[#0B0A17] pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 focus:bg-[#141226] transition-colors ${
+              compact ? 'h-8 pr-7' : 'h-9 pl-9 pr-12'
             }`}
           />
           {query ? (
@@ -138,7 +138,9 @@ export const StudioToolSearchAndBrowser: React.FC<StudioToolSearchAndBrowserProp
           ) : (
             <span
               aria-hidden="true"
-              className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 px-1 py-0.5 rounded border border-[#2D2850] bg-[#141226] font-mono text-[10px] leading-none text-slate-400"
+              className={`hidden sm:inline-block absolute top-1/2 -translate-y-1/2 px-1 py-0.5 rounded border border-[#2D2850] bg-[#141226] font-mono text-[10px] leading-none text-slate-400 ${
+                compact ? 'right-1.5' : 'right-2'
+              }`}
             >
               /
             </span>

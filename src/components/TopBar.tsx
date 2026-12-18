@@ -11,11 +11,19 @@ import {
   Mic,
   Play,
   Scissors,
+  Sparkles,
   Upload,
 } from 'lucide-react';
 import { AuthUser } from '../types';
 
-export type WorkspaceTab = 'home' | 'library' | 'studio' | 'podcast' | 'transcript' | 'exports';
+export type WorkspaceTab =
+  | 'home'
+  | 'library'
+  | 'quick-edit'
+  | 'studio'
+  | 'podcast'
+  | 'transcript'
+  | 'exports';
 
 interface TopBarProps {
   activeTab: WorkspaceTab;
@@ -84,11 +92,23 @@ export function TopBar({
       onClick: () => onTabChange('library'),
     },
     {
+      id: 'quick-edit',
+      label: clipCount > 0 ? `Quick Edit (${clipCount})` : 'Quick Edit',
+      shortLabel: 'Quick Edit',
+      title:
+        clipCount > 0
+          ? 'Open Quick Edit for your selected video'
+          : 'Open Quick Edit to pick a video from your Library',
+      icon: Sparkles,
+      disabled: false,
+      onClick: () => onTabChange('quick-edit'),
+    },
+    {
       id: 'studio',
-      label: clipCount > 0 ? `Studio (${clipCount})` : 'Studio',
-      shortLabel: clipCount > 0 ? `Studio (${clipCount})` : 'Studio',
+      label: 'Studio',
+      shortLabel: 'Studio',
       title: hasActiveProject
-        ? 'Edit viral clips, reframing, kinetic captions, SFX, and render MP4s'
+        ? 'Full multi-track timeline, keyframes, AI tools, and advanced controls'
         : 'Select or upload a video in Library first',
       icon: Play,
       disabled: !hasActiveProject,

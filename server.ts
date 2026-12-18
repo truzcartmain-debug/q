@@ -119,10 +119,41 @@ import {
   type HookDetectorDeps,
 } from "./server/hookDetector.ts";
 import {
+  CAMPAIGN_DEFAULT_GROUP_FOR_ASPECT,
+  collectClipTextSources,
+  computeCampaignCheckInputHash,
+  sanitizeCampaignProfile,
+  syncProfileFromExtractedRules,
+} from "./src/lib/campaignRules.ts";
+import {
+  computeSplitLayoutGeometry,
+  interpolateFacecamKeyframe,
+  regionFromNormalizedBox,
+  sanitizeHexColor,
+  sanitizeSplitDirection,
+} from "./src/lib/facecamSplit.ts";
+import type {
+  CampaignAiCheckResult,
+  CampaignExtractedRule,
+  CampaignPlatform,
+  CampaignProfile,
+  CampaignRuleAspectKey,
+  CampaignRuleConfidence,
+  CampaignRuleGroup,
+  CampaignRuleStatus,
+  SplitDirection,
+  SplitFacecamCandidate,
+  SplitFacecamKeyframe,
+} from "./src/types.ts";
+import {
   buildHookAnalysisSummary,
   HOOK_PRIORITY_THRESHOLD,
   rankClipsByHookPriority,
 } from "./src/lib/hookRanking.ts";
+import {
+  computeAssCaptionBoxStyle,
+  normalizeUnitMixRatio,
+} from "./src/utils/format.ts";
 import type {
   AiEditDecision,
   AiEditStyle,
@@ -369,6 +400,7 @@ const EXPORT_DIR = path.join(WORK_ROOT, "exports");
 const PROJECTS_DB_PATH = path.join(WORK_ROOT, "projects.json");
 const EXPORTS_DB_PATH = path.join(WORK_ROOT, "exports.json");
 const PRESETS_DB_PATH = path.join(WORK_ROOT, "presets.json");
+const CAMPAIGNS_DB_PATH = path.join(WORK_ROOT, "campaigns.json");
 const USERS_DB_PATH = path.join(WORK_ROOT, "users.json");
 const USER_DATA_DB_PATH = path.join(WORK_ROOT, "user_data.json");
 const AI_SETTINGS_DB_PATH = path.join(WORK_ROOT, "ai_settings.json");
@@ -497,10 +529,23 @@ interface ClipCandidate {
   cropMode: "fill" | "fit" | "split";
   splitSource?: "self" | "project";
   splitSecondaryProjectId?: string;
+  splitDirection?: SplitDirection;
   splitRatio?: number;
+  splitSpacing?: number;
   splitDivider?: boolean;
   splitTopCrop?: SplitRegionConfig;
   splitBottomCrop?: SplitRegionConfig;
+  facecamSize?: number;
+  facecamBorderWidth?: number;
+  facecamBorderColor?: string;
+  facecamCornerRadius?: number;
+  facecamManualOverride?: boolean;
+  facecamAutoDetected?: boolean;
+  facecamDetectionStatus?: "idle" | "detected" | "uncertain" | "failed" | "manual";
+  facecamDetectionWarning?: string;
+  facecamDetectionConfidence?: "high" | "medium" | "low";
+  facecamCandidates?: SplitFacecamCandidate[];
+  facecamKeyframes?: SplitFacecamKeyframe[];
   colorGrade?: ColorGrade;
   sharpness?: number;
   sharpnessEdge?: number;
@@ -636,9 +681,14 @@ interface ClipCandidate {
   backgroundMusicStartBoundSec?: number;
   backgroundMusicEndSec?: number;
   captions: CaptionBeat[];
+  socialCaption?: string;
   aiEditStyle?: AiEditStyle;
   aiEditDecisions?: AiEditDecision[];
   aiVideoUnderstanding?: AiVideoUnderstanding;
+  quickEditPresetId?: string;
+  targetPlatform?: CampaignPlatform;
+  campaignAiCheck?: CampaignAiCheckResult;
+  campaignManualRuleMarks?: Record<string, CampaignRuleStatus>;
   thumbnailUrl?: string;
   isCustom?: boolean;
 }
@@ -789,6 +839,7 @@ interface ProjectInternal {
   };
   clips: ClipCandidate[];
   transcript: TranscriptLine[];
+  campaignProfileId?: string | null;
 }
 
 interface ExportRecord {
@@ -843,6 +894,7 @@ interface UserRecord {
 
 interface UserSavedDataRecord {
   presets: SavedClipPreset[];
+  campaigns?: CampaignProfile[];
   settings?: ProjectInternal["analysisSettings"];
   autoAnalyze?: boolean;
   selectedUploadPresetId?: string;
@@ -854,6 +906,7 @@ interface UserSavedDataRecord {
 const projects = new Map<string, ProjectInternal>();
 const exportsList: ExportRecord[] = [];
 const savedPresets: SavedClipPreset[] = [];
+const savedCampaigns: CampaignProfile[] = [];
 const usersById = new Map<string, UserRecord>();
 const usersByEmail = new Map<string, UserRecord>();
 const userDataMap = new Map<string, UserSavedDataRecord>();
@@ -898,6 +951,19 @@ function loadState() {
     console.warn("Could not restore presets index:", err);
   }
   try {
+    if (fs.existsSync(CAMPAIGNS_DB_PATH)) {
+      const raw = JSON.parse(fs.readFileSync(CAMPAIGNS_DB_PATH, "utf-8")) as unknown[];
+      if (Array.isArray(raw)) {
+        for (const item of raw) {
+          const clean = sanitizeCampaignProfile(item);
+          if (clean) savedCampaigns.push(clean);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Could not restore campaigns index:", err);
+  }
+  try {
     if (fs.existsSync(USERS_DB_PATH)) {
       const raw = JSON.parse(fs.readFileSync(USERS_DB_PATH, "utf-8")) as UserRecord[];
       if (Array.isArray(raw)) {
@@ -922,6 +988,12 @@ function loadState() {
           if (data && typeof data === "object") {
             userDataMap.set(uid, {
               presets: Array.isArray(data.presets) ? data.presets.slice(0, 50) : [],
+              campaigns: Array.isArray(data.campaigns)
+                ? data.campaigns
+                    .map(sanitizeCampaignProfile)
+                    .filter((c): c is CampaignProfile => Boolean(c))
+                    .slice(0, 50)
+                : [],
               settings: data.settings,
               autoAnalyze: typeof data.autoAnalyze === "boolean" ? data.autoAnalyze : undefined,
               selectedUploadPresetId:
@@ -967,6 +1039,14 @@ function savePresets() {
     fs.writeFileSync(PRESETS_DB_PATH, JSON.stringify(savedPresets.slice(0, 50), null, 2));
   } catch (err) {
     console.warn("Failed saving presets index:", err);
+  }
+}
+
+function saveCampaigns() {
+  try {
+    fs.writeFileSync(CAMPAIGNS_DB_PATH, JSON.stringify(savedCampaigns.slice(0, 50), null, 2));
+  } catch (err) {
+    console.warn("Failed saving campaigns index:", err);
   }
 }
 
@@ -2316,6 +2396,8 @@ export function buildAssContent(opts: {
   captionX?: number;
   captionY?: number;
   size: "sm" | "md" | "lg";
+  captionBgEnabled?: boolean;
+  captionBgOpacity?: number;
   neonOutlineConfig?: NeonOutlineConfig;
   cinematicGlowConfig?: CinematicGlowConfig;
   clipStart: number;
@@ -2438,6 +2520,8 @@ export function buildAssContent(opts: {
     captionX,
     captionY,
     size,
+    captionBgEnabled = false,
+    captionBgOpacity = 0.72,
     neonOutlineConfig,
     cinematicGlowConfig,
     clipStart,
@@ -2569,6 +2653,19 @@ export function buildAssContent(opts: {
     outline = 0;
     // Shadow is rendered behind the glow layers on Layer 0 so it never smears over white/crimson halo
     shadow = 0;
+  }
+  const capBoxOverride = computeAssCaptionBoxStyle({
+    style,
+    captionBgEnabled,
+    captionBgOpacity,
+    scaleFactor,
+  });
+  if (capBoxOverride) {
+    outlineColor = capBoxOverride.outlineColor;
+    backColor = capBoxOverride.backColor;
+    borderStyle = capBoxOverride.borderStyle;
+    outline = capBoxOverride.outline;
+    shadow = capBoxOverride.shadow;
   }
   const fontSize = Math.round(targetCssFontPx * getAssFontEmScale(fontName));
 
@@ -10529,6 +10626,480 @@ async function startServer() {
     res.json({ ok: true, presets: savedPresets });
   });
 
+  app.get("/api/campaigns", (req, res) => {
+    const { user } = resolveRequestAuth(req);
+    if (user) {
+      const data = getOrCreateUserData(user.id);
+      res.json({ campaigns: data.campaigns || [] });
+      return;
+    }
+    res.json({ campaigns: savedCampaigns });
+  });
+
+  app.post("/api/campaigns", (req, res) => {
+    const campaign = sanitizeCampaignProfile(req.body);
+    if (!campaign) {
+      res.status(400).json({ error: "Campaign name and valid fields are required." });
+      return;
+    }
+    campaign.updatedAt = new Date().toISOString();
+
+    const { user } = resolveRequestAuth(req);
+    if (user) {
+      const data = getOrCreateUserData(user.id);
+      const list = data.campaigns || [];
+      const existingIdx = list.findIndex((c) => c.id === campaign.id);
+      if (existingIdx !== -1) list.splice(existingIdx, 1);
+      list.unshift(campaign);
+      if (list.length > 50) list.length = 50;
+      data.campaigns = list;
+      data.updatedAt = new Date().toISOString();
+      saveUserData();
+      res.json({ campaign, campaigns: data.campaigns });
+      return;
+    }
+
+    const existingIdx = savedCampaigns.findIndex((c) => c.id === campaign.id);
+    if (existingIdx !== -1) savedCampaigns.splice(existingIdx, 1);
+    savedCampaigns.unshift(campaign);
+    if (savedCampaigns.length > 50) savedCampaigns.length = 50;
+    saveCampaigns();
+    res.json({ campaign, campaigns: savedCampaigns });
+  });
+
+  app.delete("/api/campaigns/:id", (req, res) => {
+    const { user } = resolveRequestAuth(req);
+    if (user) {
+      const data = getOrCreateUserData(user.id);
+      const list = data.campaigns || [];
+      const idx = list.findIndex((c) => c.id === req.params.id);
+      if (idx !== -1) {
+        list.splice(idx, 1);
+        data.campaigns = list;
+        data.updatedAt = new Date().toISOString();
+        saveUserData();
+      }
+      res.json({ ok: true, campaigns: data.campaigns || [] });
+      return;
+    }
+
+    const idx = savedCampaigns.findIndex((c) => c.id === req.params.id);
+    if (idx !== -1) {
+      savedCampaigns.splice(idx, 1);
+      saveCampaigns();
+    }
+    res.json({ ok: true, campaigns: savedCampaigns });
+  });
+
+  app.post("/api/campaigns/analyze", async (req, res) => {
+    const campaignName =
+      typeof req.body?.name === "string" && req.body.name.trim()
+        ? req.body.name.trim().slice(0, 96)
+        : "Untitled Campaign";
+    const rawInput =
+      typeof req.body?.instructionsRaw === "string"
+        ? req.body.instructionsRaw
+        : typeof req.body?.instructions === "string"
+          ? req.body.instructions
+          : "";
+    const instructionsRaw = rawInput.trim();
+    if (!instructionsRaw) {
+      res.status(400).json({ error: "Please paste campaign instructions before analyzing rules." });
+      return;
+    }
+    if (getActiveAiMode() === "offline") {
+      res.status(400).json({
+        error:
+          "AI rule extraction requires an active AI mode. Switch away from Offline Mode or add rules manually.",
+      });
+      return;
+    }
+
+    const ai = getAiClientOrNull();
+    const prompt = `You are extracting clipping campaign rules from raw instructions pasted by a creator (e.g., from Whop, Discord, or creator brief).
+Carefully identify any rules matching these 14 aspects:
+1. aspect_ratio (Group: "video")
+2. clip_duration (Group: "video")
+3. resolution_quality (Group: "video")
+4. allowed_sources (Group: "content")
+5. required_captions (Group: "content")
+6. required_intro_outro (Group: "content")
+7. required_hashtags (Group: "hashtags")
+8. required_mentions (Group: "hashtags")
+9. prohibited_content (Group: "restrictions")
+10. copyright_music (Group: "restrictions")
+11. platform_requirements (Group: "platform")
+12. audience_geography (Group: "submission")
+13. submission_requirements (Group: "submission")
+14. additional_instructions (Group: "other")
+
+STRICT RULES:
+- ONLY extract rules actually stated or strongly implied in the pasted text.
+- NEVER invent, assume, or add boilerplate rules that do not appear in the text.
+- If any rule is vague, contradictory, or missing specifics (for example: unclear duration unit, ambiguous payout rule, incomplete requirement), set confidence="unclear", isUnclear=true, and explain in "requirement" what is ambiguous.
+- Quote the short exact snippet from the pasted text in "sourceText" for every rule.
+- Group each rule strictly into one of: "video" | "content" | "platform" | "hashtags" | "restrictions" | "submission" | "other".
+- When numeric or concrete values are clearly stated, also fill the optional structured fields (aspectRatio, minDurationSec, maxDurationSec, minQuality, platforms, hashtags, mentions, sources, phrases, introText, outroText, terms, musicRule).
+
+Campaign Name: ${JSON.stringify(campaignName)}
+Pasted Campaign Instructions:
+"""
+${instructionsRaw.slice(0, 16000)}
+"""`;
+
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        rules: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              group: {
+                type: Type.STRING,
+                enum: [
+                  "video",
+                  "content",
+                  "platform",
+                  "hashtags",
+                  "restrictions",
+                  "submission",
+                  "other",
+                ],
+              },
+              aspectKey: {
+                type: Type.STRING,
+                enum: [
+                  "aspect_ratio",
+                  "clip_duration",
+                  "resolution_quality",
+                  "allowed_sources",
+                  "required_captions",
+                  "required_intro_outro",
+                  "required_hashtags",
+                  "required_mentions",
+                  "prohibited_content",
+                  "copyright_music",
+                  "platform_requirements",
+                  "audience_geography",
+                  "submission_requirements",
+                  "additional_instructions",
+                ],
+              },
+              name: { type: Type.STRING },
+              requirement: { type: Type.STRING },
+              required: { type: Type.BOOLEAN },
+              confidence: { type: Type.STRING, enum: ["high", "medium", "low", "unclear"] },
+              isUnclear: { type: Type.BOOLEAN },
+              sourceText: { type: Type.STRING },
+              aspectRatio: { type: Type.STRING },
+              minDurationSec: { type: Type.NUMBER },
+              maxDurationSec: { type: Type.NUMBER },
+              minQuality: { type: Type.STRING },
+              platforms: { type: Type.ARRAY, items: { type: Type.STRING } },
+              hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+              mentions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              sources: { type: Type.ARRAY, items: { type: Type.STRING } },
+              phrases: { type: Type.ARRAY, items: { type: Type.STRING } },
+              introText: { type: Type.STRING },
+              outroText: { type: Type.STRING },
+              terms: { type: Type.ARRAY, items: { type: Type.STRING } },
+              musicRule: { type: Type.STRING },
+            },
+            required: ["group", "aspectKey", "name", "requirement", "required", "confidence"],
+          },
+        },
+      },
+      required: ["rules"],
+    };
+
+    try {
+      const response = await generateWithFallback(ai, {
+        task: "text_generation",
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: schema,
+        },
+      });
+      const parsed = JSON.parse((response.text ?? "{}").trim()) as {
+        rules?: Array<Record<string, unknown>>;
+      };
+      const rawRules = Array.isArray(parsed.rules) ? parsed.rules : [];
+
+      const extractedRules: CampaignExtractedRule[] = rawRules
+        .map((item, idx): CampaignExtractedRule | null => {
+          const requirement = String(item.requirement || "").trim();
+          if (!requirement) return null;
+          const aspectKey = (item.aspectKey || "additional_instructions") as CampaignRuleAspectKey;
+          const group = (item.group ||
+            CAMPAIGN_DEFAULT_GROUP_FOR_ASPECT[aspectKey] ||
+            "other") as CampaignRuleGroup;
+          const conf = (item.confidence || "medium") as CampaignRuleConfidence;
+          const structuredValue: Record<string, unknown> = {};
+          if (typeof item.aspectRatio === "string" && item.aspectRatio)
+            structuredValue.aspectRatio = item.aspectRatio;
+          if (typeof item.minDurationSec === "number" && item.minDurationSec > 0)
+            structuredValue.minDurationSec = item.minDurationSec;
+          if (typeof item.maxDurationSec === "number" && item.maxDurationSec > 0)
+            structuredValue.maxDurationSec = item.maxDurationSec;
+          if (typeof item.minQuality === "string" && item.minQuality)
+            structuredValue.minQuality = item.minQuality;
+          if (Array.isArray(item.platforms) && item.platforms.length)
+            structuredValue.platforms = item.platforms;
+          if (Array.isArray(item.hashtags) && item.hashtags.length)
+            structuredValue.hashtags = item.hashtags;
+          if (Array.isArray(item.mentions) && item.mentions.length)
+            structuredValue.mentions = item.mentions;
+          if (Array.isArray(item.sources) && item.sources.length)
+            structuredValue.sources = item.sources;
+          if (Array.isArray(item.phrases) && item.phrases.length)
+            structuredValue.phrases = item.phrases;
+          if (typeof item.introText === "string" && item.introText)
+            structuredValue.introText = item.introText;
+          if (typeof item.outroText === "string" && item.outroText)
+            structuredValue.outroText = item.outroText;
+          if (Array.isArray(item.terms) && item.terms.length) structuredValue.terms = item.terms;
+          if (typeof item.musicRule === "string" && item.musicRule)
+            structuredValue.musicRule = item.musicRule;
+
+          return {
+            id: `ex_${Date.now().toString(36)}_${idx}`,
+            group,
+            aspectKey,
+            name: String(item.name || "Campaign Rule").trim().slice(0, 96),
+            requirement: requirement.slice(0, 500),
+            required: item.required !== false,
+            confidence: conf,
+            isUnclear: Boolean(item.isUnclear || conf === "unclear"),
+            sourceText:
+              typeof item.sourceText === "string" && item.sourceText.trim()
+                ? item.sourceText.trim().slice(0, 320)
+                : undefined,
+            structuredValue: Object.keys(structuredValue).length ? structuredValue : undefined,
+          };
+        })
+        .filter((r): r is CampaignExtractedRule => Boolean(r));
+
+      const now = new Date().toISOString();
+      const baseProfile = sanitizeCampaignProfile({
+        id:
+          typeof req.body?.id === "string" && req.body.id.trim()
+            ? req.body.id.trim()
+            : `cmp_${Math.random().toString(36).slice(2, 10)}`,
+        name: campaignName,
+        originalInstructionsRaw: instructionsRaw,
+        extractedRules,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const syncedProfile = baseProfile ? syncProfileFromExtractedRules(baseProfile) : null;
+
+      const unclearCount = extractedRules.filter((r) => r.isUnclear || r.confidence === "unclear").length;
+      res.json({
+        profile: syncedProfile,
+        extractedRules,
+        unclearCount,
+        modelLabel: String((response as { modelId?: string }).modelId || "AI Rule Analyzer"),
+      });
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? `AI campaign rule analysis failed: ${err.message}`
+            : "AI campaign rule analysis failed.",
+      });
+    }
+  });
+
+  app.patch("/api/videos/:id/campaign", (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+    const rawId = req.body?.campaignProfileId;
+    project.campaignProfileId =
+      typeof rawId === "string" && rawId.trim() ? rawId.trim().slice(0, 64) : null;
+    saveProjects();
+    res.json({ project: toPublicProject(project) });
+  });
+
+  app.post("/api/videos/:id/clips/:clipId/campaign-check", async (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+    const profile = sanitizeCampaignProfile(req.body?.profile);
+    if (!profile) {
+      res.status(400).json({ error: "Valid campaign profile is required." });
+      return;
+    }
+    const clipPayload = (req.body?.clip && typeof req.body.clip === "object"
+      ? req.body.clip
+      : project.clips.find((c) => c.id === req.params.clipId)) as ClipCandidate | undefined;
+    if (!clipPayload) {
+      res.status(404).json({ error: "Clip not found." });
+      return;
+    }
+
+    try {
+      const inputHash = computeCampaignCheckInputHash(
+        profile,
+        project as unknown as Parameters<typeof computeCampaignCheckInputHash>[1],
+        clipPayload as unknown as Parameters<typeof computeCampaignCheckInputHash>[2]
+      );
+      const textSources = collectClipTextSources(
+        project as unknown as Parameters<typeof collectClipTextSources>[0],
+        clipPayload as unknown as Parameters<typeof collectClipTextSources>[1]
+      );
+
+      const runLocalFallbackCheck = (reasonLabel: string): CampaignAiCheckResult => {
+        const lower = textSources.combinedContentText.toLowerCase();
+        const prohibitedMatches = profile.prohibitedContent.filter((term) =>
+          lower.includes(term.trim().toLowerCase())
+        );
+        const customRuleVerdicts: CampaignAiCheckResult["customRuleVerdicts"] = {};
+        for (const r of profile.customInstructions) {
+          customRuleVerdicts[r.id] = {
+            status: "warning",
+            explanation: `Local text scan (${reasonLabel}) cannot verify nuanced visual/editorial instruction "${r.text}". Please inspect clip preview manually.`,
+          };
+        }
+        return {
+          checkedAt: new Date().toISOString(),
+          campaignId: profile.id,
+          inputHash,
+          modelLabel: `Local Screening (${reasonLabel})`,
+          isOfflineHeuristic: true,
+          prohibitedVerdict:
+            profile.prohibitedContent.length > 0
+              ? prohibitedMatches.length > 0
+                ? {
+                    status: "failed",
+                    explanation: `Matched prohibited term(s): ${prohibitedMatches.join(", ")}.`,
+                  }
+                : {
+                    status: "warning",
+                    explanation: `No exact keyword matches in transcript/captions (${reasonLabel}); visuals & nuance still require manual check.`,
+                  }
+              : undefined,
+          customRuleVerdicts,
+        };
+      };
+
+      if (getActiveAiMode() === "offline") {
+        res.json({ result: runLocalFallbackCheck("Offline Mode") });
+        return;
+      }
+
+      const ai = getAiClientOrNull();
+      const customList = profile.customInstructions.map((r) => `- [${r.id}] ${r.text}`).join("\n");
+      const prompt = `You are a careful paid-clipping campaign reviewer. Evaluate ONLY what can be checked from the clip's transcript, spoken captions, on-screen overlays, title, and social post text below.
+Be honest: if a rule requires inspecting visual video/audio nuance you cannot observe purely from text, return "warning" and state what needs human review. NEVER claim guaranteed approval.
+
+Clip Title: "${clipPayload.title}"
+Opening Hook: "${clipPayload.hook || ""}"
+Aspect Ratio: "${clipPayload.aspectRatio}", Duration: ${(clipPayload.endTime - clipPayload.startTime).toFixed(1)}s
+On-Screen Text: "${textSources.onScreenText || "(none)"}"
+Spoken Captions / Transcript: "${textSources.combinedContentText || "(none)"}"
+Post Caption & Tags: "${clipPayload.socialCaption || "(none)"}"
+
+Prohibited Content Rules:
+${profile.prohibitedContent.length ? profile.prohibitedContent.map((p) => `- ${p}`).join("\n") : "- None specified"}
+
+Custom Plain-Text Rules:
+${customList || "- None specified"}
+
+Return JSON matching the schema with status ("passed" | "warning" | "failed") and concise 1-sentence explanation.`;
+
+      const schema = {
+        type: Type.OBJECT,
+        properties: {
+          prohibitedStatus: { type: Type.STRING, enum: ["passed", "warning", "failed"] },
+          prohibitedExplanation: { type: Type.STRING },
+          customVerdicts: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                id: { type: Type.STRING },
+                status: { type: Type.STRING, enum: ["passed", "warning", "failed"] },
+                explanation: { type: Type.STRING },
+              },
+              required: ["id", "status", "explanation"],
+            },
+          },
+        },
+        required: ["prohibitedStatus", "prohibitedExplanation", "customVerdicts"],
+      };
+
+      try {
+        const response = await generateWithFallback(ai, {
+          task: "text_generation",
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: "application/json",
+            responseSchema: schema,
+          },
+        });
+        const parsed = JSON.parse((response.text ?? "{}").trim()) as {
+          prohibitedStatus?: string;
+          prohibitedExplanation?: string;
+          customVerdicts?: Array<{ id?: string; status?: string; explanation?: string }>;
+        };
+        const toStatus = (val?: string): "passed" | "warning" | "failed" =>
+          val === "passed" || val === "failed" || val === "warning" ? val : "warning";
+
+        const customMap: CampaignAiCheckResult["customRuleVerdicts"] = {};
+        for (const r of profile.customInstructions) {
+          const found = parsed.customVerdicts?.find((cv) => cv.id === r.id);
+          customMap[r.id] = found
+            ? {
+                status: toStatus(found.status),
+                explanation: String(found.explanation || "AI review completed.").trim(),
+              }
+            : {
+                status: "warning",
+                explanation: "Not evaluated by AI response; inspect manually.",
+              };
+        }
+
+        const result: CampaignAiCheckResult = {
+          checkedAt: new Date().toISOString(),
+          campaignId: profile.id,
+          inputHash,
+          modelLabel: String((response as { modelId?: string }).modelId || "AI Reasoning"),
+          isOfflineHeuristic: false,
+          prohibitedVerdict:
+            profile.prohibitedContent.length > 0
+              ? {
+                  status: toStatus(parsed.prohibitedStatus),
+                  explanation: String(
+                    parsed.prohibitedExplanation || "AI text review completed."
+                  ).trim(),
+                }
+              : undefined,
+          customRuleVerdicts: customMap,
+        };
+        res.json({ result });
+      } catch (aiErr) {
+        res.json({
+          result: runLocalFallbackCheck(
+            aiErr instanceof Error ? "AI Fallback" : "Unavailable"
+          ),
+        });
+      }
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Failed to run campaign compliance check.",
+      });
+    }
+  });
+
   interface PendingUpload {
     id: string;
     originalName: string;
@@ -11426,6 +11997,355 @@ async function startServer() {
       return;
     }
     res.sendFile(thumbPath);
+  });
+
+  app.get("/api/videos/:id/frame", async (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project || !project.filePath || !fs.existsSync(project.filePath)) {
+      res.status(404).send("Video not found");
+      return;
+    }
+    if (project.hasVideo === false) {
+      res.status(400).send("Audio-only project has no video frames");
+      return;
+    }
+    const rawTime = Number(req.query.time);
+    const targetTime = Number.isFinite(rawTime)
+      ? clamp(rawTime, 0, Math.max(0.05, (project.duration || 1) - 0.05))
+      : 0.5;
+    const frameKey = `frame_${Math.round(targetTime * 10)}.jpg`;
+    const frameDir = path.join(WORK_DIR, project.id, "frames");
+    const framePath = path.join(frameDir, frameKey);
+    try {
+      fs.mkdirSync(frameDir, { recursive: true });
+      if (!fs.existsSync(framePath)) {
+        await execFileAsync(
+          FFMPEG_BIN,
+          [
+            "-y",
+            "-ss",
+            targetTime.toFixed(2),
+            "-i",
+            project.filePath,
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=960:-2",
+            "-q:v",
+            "3",
+            framePath,
+          ],
+          { timeout: 12000 }
+        );
+      }
+      if (fs.existsSync(framePath)) {
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.sendFile(framePath);
+        return;
+      }
+    } catch (err) {
+      console.warn("Frame extraction failed:", err);
+    }
+    res.status(500).send("Could not extract video frame");
+  });
+
+  app.post("/api/videos/:id/clips/:clipId/detect-facecam", async (req, res) => {
+    const project = projects.get(req.params.id);
+    if (!project || !project.filePath || !fs.existsSync(project.filePath)) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+    if (project.hasVideo === false) {
+      res.status(400).json({ error: "Audio-only project has no facecam." });
+      return;
+    }
+
+    const clip = project.clips.find((c) => c.id === req.params.clipId);
+    const startTime = clamp(
+      Number(req.body?.startTime ?? clip?.startTime ?? 0),
+      0,
+      Math.max(0, project.duration - 0.5)
+    );
+    const endTime = clamp(
+      Number(req.body?.endTime ?? clip?.endTime ?? project.duration),
+      startTime + 0.5,
+      project.duration
+    );
+    const splitDirection = sanitizeSplitDirection(req.body?.splitDirection ?? clip?.splitDirection);
+    const splitRatio = clamp(Number(req.body?.splitRatio ?? clip?.splitRatio ?? 0.38), 0.25, 0.75);
+    const stageAR =
+      req.body?.aspectRatio === "1:1" ? 1 : req.body?.aspectRatio === "16:9" ? 16 / 9 : 9 / 16;
+    const isHoriz = splitDirection === "left-right" || splitDirection === "right-left";
+    const paneAR = isHoriz ? stageAR * splitRatio : stageAR / splitRatio;
+
+    if (getActiveAiMode() === "offline") {
+      res.json({
+        detected: false,
+        status: "failed",
+        confidence: "low",
+        warning:
+          "Automatic facecam detection is unavailable in Offline Mode. Draw a rectangle around the facecam manually.",
+        candidates: [],
+        keyframes: [],
+      });
+      return;
+    }
+
+    const projWorkDir = path.join(WORK_DIR, project.id);
+    fs.mkdirSync(projWorkDir, { recursive: true });
+    const runId = crypto.randomBytes(4).toString("hex");
+    const dur = Math.max(0.5, endTime - startTime);
+    const sampleTimes = [
+      Number(clamp(startTime + Math.min(0.4, dur * 0.1), 0, project.duration - 0.05).toFixed(2)),
+      Number(clamp(startTime + dur * 0.35, 0, project.duration - 0.05).toFixed(2)),
+      Number(clamp(startTime + dur * 0.68, 0, project.duration - 0.05).toFixed(2)),
+      Number(clamp(endTime - Math.min(0.4, dur * 0.1), 0, project.duration - 0.05).toFixed(2)),
+    ];
+    const tempFiles: string[] = [];
+
+    try {
+      const frames: Array<{ time: number; b64: string }> = [];
+      for (let i = 0; i < sampleTimes.length; i += 1) {
+        const ts = sampleTimes[i];
+        const fPath = path.join(projWorkDir, `fc_${runId}_${i}.jpg`);
+        tempFiles.push(fPath);
+        await execFileAsync(
+          FFMPEG_BIN,
+          [
+            "-y",
+            "-ss",
+            ts.toFixed(2),
+            "-i",
+            project.filePath,
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=640:-2",
+            "-q:v",
+            "4",
+            fPath,
+          ],
+          { timeout: 10000 }
+        ).catch(() => undefined);
+        if (fs.existsSync(fPath)) {
+          frames.push({ time: ts, b64: fs.readFileSync(fPath).toString("base64") });
+        }
+      }
+
+      if (frames.length === 0) {
+        res.json({
+          detected: false,
+          status: "failed",
+          confidence: "low",
+          warning:
+            "Could not capture frames for facecam detection. Draw your facecam box manually on the frame preview.",
+          candidates: [],
+          keyframes: [],
+        });
+        return;
+      }
+
+      const ai = getAiClientOrNull();
+      const contents: Array<Record<string, unknown>> = [
+        {
+          text: `Inspect these ${frames.length} video keyframes (${frames
+            .map((f) => `${f.time.toFixed(1)}s`)
+            .join(", ")}) from a ${project.width}x${project.height} video.
+Your job: Detect whether there is a distinct STREAMER FACECAM / PICTURE-IN-PICTURE WEBCAM OVERLAY box (e.g., in any corner, side-by-side split, or floating webcam rectangle) separate from gameplay or background footage.
+
+CRITICAL ACCURACY RULES:
+- Do NOT assume the webcam is bottom-right. Inspect EVERY corner, edge, and split layout!
+- Distinguish the real streamer webcam box from in-game characters, HUD portraits, NPCs, thumbnails, or full-screen reaction clips.
+- If this video is full-screen gameplay with NO facecam overlay, or full-screen talking head with no gameplay split, OR if you are uncertain whether a region is a webcam vs an in-game character: set detected=false and explain clearly in warning! Never guess an unrelated gameplay face!
+- When a facecam overlay IS present:
+  * Return the primary bounding box + up to 3 candidate regions in normalized top-left coordinates (x: 0..1 from left, y: 0..1 from top, width: 0.05..0.8, height: 0.05..0.8).
+  * Return keyframes[] for each input frame timestamp so if the facecam moves/resizes across the clip, temporal tracking stays locked onto the webcam.`,
+        },
+      ];
+      for (const f of frames) {
+        contents.push({ text: `Keyframe at ${f.time.toFixed(2)}s:` });
+        contents.push({ inlineData: { mimeType: "image/jpeg", data: f.b64 } });
+      }
+
+      const schema = {
+        type: Type.OBJECT,
+        properties: {
+          detected: { type: Type.BOOLEAN },
+          confidence: { type: Type.STRING, enum: ["high", "medium", "low"] },
+          warning: { type: Type.STRING },
+          candidates: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                label: { type: Type.STRING },
+                x: { type: Type.NUMBER },
+                y: { type: Type.NUMBER },
+                width: { type: Type.NUMBER },
+                height: { type: Type.NUMBER },
+                confidence: { type: Type.STRING, enum: ["high", "medium", "low"] },
+                reason: { type: Type.STRING },
+              },
+              required: ["label", "x", "y", "width", "height", "confidence"],
+            },
+          },
+          keyframes: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                time: { type: Type.NUMBER },
+                x: { type: Type.NUMBER },
+                y: { type: Type.NUMBER },
+                width: { type: Type.NUMBER },
+                height: { type: Type.NUMBER },
+              },
+              required: ["time", "x", "y", "width", "height"],
+            },
+          },
+        },
+        required: ["detected", "confidence", "candidates", "keyframes"],
+      };
+
+      const response = await generateWithFallback(ai, {
+        task: "video_analysis",
+        contents,
+        requirements: { requiresVision: true },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: schema,
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? "{}").trim()) as {
+        detected?: boolean;
+        confidence?: "high" | "medium" | "low";
+        warning?: string;
+        candidates?: Array<{
+          label?: string;
+          x?: number;
+          y?: number;
+          width?: number;
+          height?: number;
+          confidence?: "high" | "medium" | "low";
+          reason?: string;
+        }>;
+        keyframes?: Array<{
+          time?: number;
+          x?: number;
+          y?: number;
+          width?: number;
+          height?: number;
+        }>;
+      };
+
+      const mappedCandidates: SplitFacecamCandidate[] = (parsed.candidates || [])
+        .slice(0, 4)
+        .map((c, idx) => {
+          const box = {
+            x: clamp(Number(c.x ?? 0), 0, 0.94),
+            y: clamp(Number(c.y ?? 0), 0, 0.94),
+            width: clamp(Number(c.width ?? 0.2), 0.05, 0.9),
+            height: clamp(Number(c.height ?? 0.2), 0.05, 0.9),
+          };
+          const region = regionFromNormalizedBox(box, project.width || 1280, project.height || 720, paneAR);
+          return {
+            id: `cand_${idx + 1}`,
+            label: String(c.label || `Candidate ${idx + 1}`).slice(0, 48),
+            x: region.x,
+            y: region.y,
+            width: box.width,
+            height: box.height,
+            zoom: region.zoom,
+            confidence: c.confidence === "high" || c.confidence === "low" ? c.confidence : "medium",
+            reason: typeof c.reason === "string" ? c.reason.slice(0, 140) : undefined,
+          };
+        });
+
+      const mappedKeyframes: SplitFacecamKeyframe[] = (parsed.keyframes || [])
+        .filter((k) => Number.isFinite(k.time) && Number.isFinite(k.width) && Number.isFinite(k.height))
+        .map((k) => {
+          const box = {
+            x: clamp(Number(k.x ?? 0), 0, 0.94),
+            y: clamp(Number(k.y ?? 0), 0, 0.94),
+            width: clamp(Number(k.width ?? 0.2), 0.05, 0.9),
+            height: clamp(Number(k.height ?? 0.2), 0.05, 0.9),
+          };
+          const region = regionFromNormalizedBox(box, project.width || 1280, project.height || 720, paneAR);
+          return {
+            time: clamp(Number(k.time), startTime, endTime),
+            x: region.x,
+            y: region.y,
+            zoom: region.zoom,
+            width: box.width,
+            height: box.height,
+          };
+        })
+        .sort((a, b) => a.time - b.time);
+
+      const primary = mappedCandidates[0];
+      const confidence = parsed.confidence || primary?.confidence || "low";
+      const detected = Boolean(parsed.detected && primary && confidence !== "low");
+
+      let status: "detected" | "uncertain" | "failed" = "failed";
+      let warning = typeof parsed.warning === "string" ? parsed.warning.trim() : "";
+
+      if (detected) {
+        status = confidence === "medium" && mappedCandidates.length > 1 ? "uncertain" : "detected";
+      } else if (mappedCandidates.length > 0) {
+        status = "uncertain";
+        if (!warning) {
+          warning =
+            "Facecam detection confidence was low. Pick one of the candidate boxes or draw your facecam rectangle manually.";
+        }
+      } else {
+        status = "failed";
+        if (!warning) {
+          warning =
+            "No distinct streamer facecam overlay was found. Please draw a selection box manually on the frame preview.";
+        }
+      }
+
+      res.json({
+        detected,
+        status,
+        confidence,
+        warning: warning || undefined,
+        splitTopCrop: detected && primary
+          ? {
+              x: primary.x,
+              y: primary.y,
+              zoom: primary.zoom,
+              width: primary.width,
+              height: primary.height,
+            }
+          : undefined,
+        candidates: mappedCandidates,
+        keyframes: detected ? mappedKeyframes : [],
+        modelLabel: String((response as { modelId?: string }).modelId || "Gemini Vision"),
+      });
+    } catch (err) {
+      res.json({
+        detected: false,
+        status: "failed",
+        confidence: "low",
+        warning:
+          err instanceof Error
+            ? `Automatic facecam detection could not run (${err.message}). Draw a selection box manually.`
+            : "Automatic facecam detection failed. Please draw your facecam rectangle manually.",
+        candidates: [],
+        keyframes: [],
+      });
+    } finally {
+      for (const f of tempFiles) {
+        try {
+          if (fs.existsSync(f)) fs.unlinkSync(f);
+        } catch {
+          // ignore
+        }
+      }
+    }
   });
 
   app.post("/api/videos/:id/analyze", (req, res) => {
@@ -12968,10 +13888,17 @@ Rules:
       videoZoom = 1,
       splitSource = "self",
       splitSecondaryProjectId = "",
+      splitDirection = "top-bottom",
       splitRatio = 0.42,
+      splitSpacing = 0,
       splitDivider = true,
       splitTopCrop = { x: 0.5, y: 0.25, zoom: 1 },
       splitBottomCrop = { x: 0.5, y: 0.72, zoom: 1 },
+      facecamSize = 1,
+      facecamBorderWidth = 0,
+      facecamBorderColor = "#ffffff",
+      facecamCornerRadius = 0,
+      facecamKeyframes = [],
       colorGrade = "none",
       sharpness = 0,
       sharpnessEdge = 0,
@@ -12983,6 +13910,11 @@ Rules:
       clipVolume = 1,
       audioFadeInSec = 0,
       audioFadeOutSec = 0,
+      noiseReduction = 0,
+      voiceEnhance = false,
+      autoLevelAudio = false,
+      voiceDucking = 0.65,
+      beatSyncEnabled = false,
       exportFps,
       beatPulse = false,
       impactShake = false,
@@ -13004,6 +13936,8 @@ Rules:
       captionX,
       captionY,
       captionSize = "md",
+      captionBgEnabled = false,
+      captionBgOpacity = 0.72,
       neonOutlineConfig,
       cinematicGlowConfig,
       onScreenTextEnabled = false,
@@ -13041,10 +13975,17 @@ Rules:
       videoZoom?: number;
       splitSource?: "self" | "project";
       splitSecondaryProjectId?: string;
+      splitDirection?: SplitDirection;
       splitRatio?: number;
+      splitSpacing?: number;
       splitDivider?: boolean;
       splitTopCrop?: SplitRegionConfig;
       splitBottomCrop?: SplitRegionConfig;
+      facecamSize?: number;
+      facecamBorderWidth?: number;
+      facecamBorderColor?: string;
+      facecamCornerRadius?: number;
+      facecamKeyframes?: SplitFacecamKeyframe[];
       colorGrade?: ColorGrade;
       sharpness?: number;
       sharpnessEdge?: number;
@@ -13056,6 +13997,11 @@ Rules:
       clipVolume?: number;
       audioFadeInSec?: number;
       audioFadeOutSec?: number;
+      noiseReduction?: number;
+      voiceEnhance?: boolean;
+      autoLevelAudio?: boolean;
+      voiceDucking?: number;
+      beatSyncEnabled?: boolean;
       exportFps?: number;
       beatPulse?: boolean;
       impactShake?: boolean;
@@ -13127,6 +14073,8 @@ Rules:
       captionX?: number;
       captionY?: number;
       captionSize?: "sm" | "md" | "lg";
+      captionBgEnabled?: boolean;
+      captionBgOpacity?: number;
       neonOutlineConfig?: NeonOutlineConfig;
       cinematicGlowConfig?: CinematicGlowConfig;
       onScreenTextEnabled?: boolean;
@@ -13310,6 +14258,8 @@ Rules:
           captionX: typeof captionX === "number" ? captionX : undefined,
           captionY: typeof captionY === "number" ? captionY : undefined,
           size: captionSize,
+          captionBgEnabled: Boolean(captionBgEnabled),
+          captionBgOpacity: normalizeUnitMixRatio(captionBgOpacity, 0.72),
           neonOutlineConfig,
           cinematicGlowConfig,
           clipStart: safeStart,
@@ -13596,7 +14546,7 @@ Rules:
         ccSaturation,
         ccTemperature,
         ccTint,
-        beatPulse: Boolean(beatPulse),
+        beatPulse: Boolean(beatPulse || beatSyncEnabled),
         impactShake: Boolean(impactShake),
         impactFlash: Boolean(impactFlash),
         impactFlashMode:
@@ -14068,46 +15018,113 @@ Rules:
           videoFilterGraph = `${compositeChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
         }
       } else if (cropMode === "split" && hasSourceVideo) {
-        const topH = even(clamp(outH * safeSplitRatio, 120, outH - 120));
-        const botH = outH - topH;
-        const topCropFilter =
-          computeRegionCropFilter(srcVideoW, srcVideoH, outW, topH, splitTopCrop) +
-          buildPaneZoomSuffix("top", outW, topH);
-        const dividerFilter =
-          splitDivider !== false
-            ? `,drawbox=x=0:y=${Math.max(0, topH - 3)}:w=${outW}:h=6:color=0x090D11@0.92:t=fill`
-            : "";
+        const refScale = outW / 1080;
+        const safeSplitDir = sanitizeSplitDirection(splitDirection, "top-bottom");
+        const scaledSpacing = Math.round(clamp(Number(splitSpacing ?? 0), 0, 40) * refScale);
+        const safeFacecamSize = clamp(Number(facecamSize ?? 1), 0.4, 1);
+        const scaledBorderW = Math.round(clamp(Number(facecamBorderWidth ?? 0), 0, 12) * refScale);
+        const safeBorderColorHex = sanitizeHexColor(facecamBorderColor, "#ffffff").replace("#", "0x");
+        const scaledRadius = Math.round(clamp(Number(facecamCornerRadius ?? 0), 0, 48) * refScale);
 
-        if (hasSecondaryInput && secondaryProj) {
-          const splitFps = targetExportFps;
-          const botCropFilter =
-            computeRegionCropFilter(
-              secondaryProj.width,
-              secondaryProj.height,
-              outW,
-              botH,
-              splitBottomCrop
-            ) + buildPaneZoomSuffix("bottom", outW, botH);
-          if (hasAnyVideoOverlay) {
-            videoFilterGraph = applyWatermarkAndSubs(
-              `${baseVideoChain},fps=${splitFps},${topCropFilter}[top];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${splitFps},${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}[vbase]`,
-              "vbase"
-            );
+        const geom = computeSplitLayoutGeometry({
+          stageW: outW,
+          stageH: outH,
+          splitDirection: safeSplitDir,
+          splitRatio: safeSplitRatio,
+          splitSpacing: scaledSpacing,
+          splitDivider: splitDivider !== false,
+          facecamSize: safeFacecamSize,
+        });
+
+        const fcW = even(Math.max(32, geom.facecamContent.w));
+        const fcH = even(Math.max(32, geom.facecamContent.h));
+        const gpW = even(Math.max(32, geom.gameplaySlot.w));
+        const gpH = even(Math.max(32, geom.gameplaySlot.h));
+
+        const midTime = safeStart + clipDur * 0.5;
+        const effectiveFacecamCrop =
+          Array.isArray(facecamKeyframes) && facecamKeyframes.length > 0
+            ? interpolateFacecamKeyframe(facecamKeyframes, midTime, splitTopCrop)
+            : splitTopCrop;
+
+        const fcBaseCropFilter =
+          computeRegionCropFilter(srcVideoW, srcVideoH, fcW, fcH, effectiveFacecamCrop) +
+          buildPaneZoomSuffix("top", fcW, fcH);
+
+        const roundedMaskExpr = (rad: number, bwOffset = 0) => {
+          if (rad <= 0) return "";
+          const r = rad;
+          return `,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lt(X,${r})*lt(Y,${r}),if(lte(hypot(${r}-X,${r}-Y),${r}),255,0),if(gt(X,W-${r})*lt(Y,${r}),if(lte(hypot(X-(W-${r}),${r}-Y),${r}),255,0),if(lt(X,${r})*gt(Y,H-${r}),if(lte(hypot(${r}-X,Y-(H-${r})),${r}),255,0),if(gt(X,W-${r})*gt(Y,H-${r}),if(lte(hypot(X-(W-${r}),Y-(H-${r})),${r}),255,0),255))))'`;
+        };
+
+        const botSrcW = hasSecondaryInput && secondaryProj ? secondaryProj.width : srcVideoW;
+        const botSrcH = hasSecondaryInput && secondaryProj ? secondaryProj.height : srcVideoH;
+        const gpCropFilter =
+          computeRegionCropFilter(botSrcW, botSrcH, gpW, gpH, splitBottomCrop) +
+          buildPaneZoomSuffix("bottom", gpW, gpH);
+
+        const maxRadius = Math.min(scaledRadius, Math.floor(Math.min(fcW, fcH) / 2) - 2);
+        const needAlphaComposite = maxRadius > 0 || scaledBorderW > 0 || geom.gap > 0 || safeFacecamSize < 0.99 || geom.isHorizontal || !geom.facecamFirst;
+
+        if (!needAlphaComposite && safeSplitDir === "top-bottom") {
+          const dividerFilter =
+            splitDivider !== false
+              ? `,drawbox=x=0:y=${Math.max(0, geom.facecamSlot.h - 3)}:w=${outW}:h=6:color=0x090D11@0.92:t=fill`
+              : "";
+          if (hasSecondaryInput && secondaryProj) {
+            const splitFps = targetExportFps;
+            const chain = `${baseVideoChain},fps=${splitFps},${fcBaseCropFilter}[top];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${splitFps},${gpCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}`;
+            videoFilterGraph = hasAnyVideoOverlay
+              ? applyWatermarkAndSubs(`${chain}[vbase]`, "vbase")
+              : `${chain}${hookDrawboxSuffix}${subSuffix}[vout]`;
           } else {
-            videoFilterGraph = `${baseVideoChain},fps=${splitFps},${topCropFilter}[top];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${splitFps},${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
+            const chain = `${baseVideoChain},split=2[top_src][bot_src];[top_src]${fcBaseCropFilter}[top];[bot_src]${gpCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}`;
+            videoFilterGraph = hasAnyVideoOverlay
+              ? applyWatermarkAndSubs(`${chain}[vbase]`, "vbase")
+              : `${chain}${hookDrawboxSuffix}${subSuffix}[vout]`;
           }
         } else {
-          const botCropFilter =
-            computeRegionCropFilter(srcVideoW, srcVideoH, outW, botH, splitBottomCrop) +
-            buildPaneZoomSuffix("bottom", outW, botH);
-          if (hasAnyVideoOverlay) {
-            videoFilterGraph = applyWatermarkAndSubs(
-              `${baseVideoChain},split=2[top_src][bot_src];[top_src]${topCropFilter}[top];[bot_src]${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}[vbase]`,
-              "vbase"
-            );
+          // Generalized 4-direction layout + intelligent blurred/dark matte background + rounded border frame
+          const fcFilter = `${fcBaseCropFilter}${maxRadius > 0 ? roundedMaskExpr(maxRadius) : ""}`;
+          const needsBgBlur = geom.gap > 0 || safeFacecamSize < 0.99;
+          const matteChain = needsBgBlur
+            ? `[bg_src]${computeFillCropFilter(srcVideoW, srcVideoH, outW, outH, 0.5, "fast_bilinear", 0.5, 1.0)},boxblur=28:4,eq=brightness=-0.26:saturation=0.85,setsar=1[canvas_bg]`
+            : `color=c=0x090D11:s=${outW}x${outH}:r=${targetExportFps}:d=${clipDur.toFixed(3)},format=yuv420p[canvas_bg]`;
+
+          const dividerDraw = geom.divider
+            ? `,drawbox=x=${geom.divider.x}:y=${geom.divider.y}:w=${geom.divider.w}:h=${geom.divider.h}:color=0x090D11@0.92:t=fill`
+            : "";
+
+          let fcBuildChain = "";
+          let fcX = geom.facecamContent.x;
+          let fcY = geom.facecamContent.y;
+          if (scaledBorderW > 0) {
+            const bw = scaledBorderW;
+            const bW = even(fcW + bw * 2);
+            const bH = even(fcH + bw * 2);
+            const bRad = maxRadius > 0 ? maxRadius + bw : 0;
+            fcX = Math.max(0, Math.min(outW - bW, geom.facecamContent.x - bw));
+            fcY = Math.max(0, Math.min(outH - bH, geom.facecamContent.y - bw));
+            fcBuildChain =
+              `[top_src]${fcFilter}[fc_inner];` +
+              `color=c=${safeBorderColorHex}:s=${bW}x${bH}:r=${targetExportFps}:d=${clipDur.toFixed(3)}${bRad > 0 ? roundedMaskExpr(bRad) : ",format=rgba"}[fc_border];` +
+              `[fc_border][fc_inner]overlay=${bw}:${bw}:shortest=1[fc_final]`;
           } else {
-            videoFilterGraph = `${baseVideoChain},split=2[top_src][bot_src];[top_src]${topCropFilter}[top];[bot_src]${botCropFilter}[bot];[top][bot]vstack=inputs=2${dividerFilter}${fxChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
+            fcBuildChain = `[top_src]${fcFilter}[fc_final]`;
           }
+
+          const splitInputs = hasSecondaryInput && secondaryProj
+            ? (needsBgBlur ? `${baseVideoChain},fps=${targetExportFps},split=2[bg_src][top_src];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${targetExportFps}[bot_src];` : `${baseVideoChain},fps=${targetExportFps}[top_src];[1:v]trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,fps=${targetExportFps}[bot_src];`)
+            : (needsBgBlur ? `${baseVideoChain},split=3[bg_src][top_src][bot_src];` : `${baseVideoChain},split=2[top_src][bot_src];`);
+
+          const composeChain =
+            `${splitInputs}${matteChain};${fcBuildChain};[bot_src]${gpCropFilter}[gp_final];` +
+            `[canvas_bg][gp_final]overlay=${geom.gameplaySlot.x}:${geom.gameplaySlot.y}[s1];` +
+            `[s1][fc_final]overlay=${fcX}:${fcY},format=yuv420p${dividerDraw}${fxChain}`;
+
+          videoFilterGraph = hasAnyVideoOverlay
+            ? applyWatermarkAndSubs(`${composeChain}[vbase]`, "vbase")
+            : `${composeChain}${hookDrawboxSuffix}${subSuffix}[vout]`;
         }
       } else if (cropMode === "fit" && hasSourceVideo) {
         const { bgFilter, fgScale, overlayX, overlayY } = computeFitOverlayFilter(
@@ -14158,13 +15175,37 @@ Rules:
       const safeClipVol = clamp(typeof clipVolume === "number" ? clipVolume : 1, 0, 1.5);
       const safeFadeIn = clamp(typeof audioFadeInSec === "number" ? audioFadeInSec : 0, 0, 3);
       const safeFadeOut = clamp(typeof audioFadeOutSec === "number" ? audioFadeOutSec : 0, 0, 3);
+      const safeNoiseReduction = normalizeUnitMixRatio(noiseReduction, 0);
+      const safeVoiceDucking = normalizeUnitMixRatio(voiceDucking, 0.65);
+
+      const voicePolishParts: string[] = [];
+      if (safeNoiseReduction > 0.04) {
+        const nfDb = -(12 + safeNoiseReduction * 26);
+        voicePolishParts.push(`afftdn=nf=${nfDb.toFixed(1)}:nt=w`);
+      }
+      if (voiceEnhance) {
+        voicePolishParts.push(
+          "highpass=f=82",
+          "lowpass=f=13800",
+          "equalizer=f=220:t=q:w=1.2:g=-1.5",
+          "equalizer=f=3200:t=q:w=1.1:g=2.8"
+        );
+      }
+      if (autoLevelAudio) {
+        voicePolishParts.push(
+          "acompressor=threshold=-21dB:ratio=3.2:attack=12:release=140:makeup=2.2",
+          "dynaudnorm=f=150:g=15:p=0.92"
+        );
+      }
+      const voicePolishSuffix = voicePolishParts.length > 0 ? `,${voicePolishParts.join(",")}` : "";
+
       const clipVolSuffix = Math.abs(safeClipVol - 1) > 0.01 ? `,volume=${safeClipVol.toFixed(2)}` : "";
       const clipFadeInSuffix = safeFadeIn > 0.04 ? `,afade=t=in:st=0:d=${safeFadeIn.toFixed(2)}` : "";
       const clipFadeOutSuffix =
         safeFadeOut > 0.04 && clipDur > safeFadeOut + 0.1
           ? `,afade=t=out:st=${(clipDur - safeFadeOut).toFixed(2)}:d=${safeFadeOut.toFixed(2)}`
           : "";
-      const baseAudioFilterSuffix = `${clipVolSuffix}${clipFadeInSuffix}${clipFadeOutSuffix}`;
+      const baseAudioFilterSuffix = `${voicePolishSuffix}${clipVolSuffix}${clipFadeInSuffix}${clipFadeOutSuffix}`;
 
       const profanityRanges =
         censorProfanity && project.hasAudio && Array.isArray(captions)
@@ -14218,10 +15259,11 @@ Rules:
           );
         });
 
+        const bgmSegmentLabels: string[] = [];
         bgMusicSegments.forEach((seg, idx) => {
           const inputIdx = bgMusicInputStart + idx;
           const label = `[bgm${idx}]`;
-          extraAudioLabels.push(label);
+          bgmSegmentLabels.push(label);
           const fadeInPart =
             idx === 0 && seg.durationSec > 0.3
               ? `,afade=t=in:st=0:d=0.12`
@@ -14278,8 +15320,32 @@ Rules:
           );
         });
 
+        let voiceMixLabel = "[basea]";
+        if (bgmSegmentLabels.length > 0) {
+          if (bgmSegmentLabels.length === 1) {
+            filterParts.push(`${bgmSegmentLabels[0]}anull[bgm_bed]`);
+          } else {
+            filterParts.push(
+              `${bgmSegmentLabels.join("")}amix=inputs=${bgmSegmentLabels.length}:duration=longest:dropout_transition=0:normalize=0[bgm_bed]`
+            );
+          }
+
+          if (safeVoiceDucking > 0.05 && project.hasAudio && safeClipVol > 0.01) {
+            const duckRatio = (2 + safeVoiceDucking * 14).toFixed(2);
+            const duckThresh = (0.04 - safeVoiceDucking * 0.024).toFixed(4);
+            filterParts.push(`[basea]asplit=2[basea_mix][basea_sc]`);
+            filterParts.push(
+              `[bgm_bed][basea_sc]sidechaincompress=threshold=${duckThresh}:ratio=${duckRatio}:attack=45:release=340:makeup=1[bgm_ducked]`
+            );
+            voiceMixLabel = "[basea_mix]";
+            extraAudioLabels.push("[bgm_ducked]");
+          } else {
+            extraAudioLabels.push("[bgm_bed]");
+          }
+        }
+
         filterParts.push(
-          `[basea]${extraAudioLabels.join("")}amix=inputs=${1 + extraAudioLabels.length}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.96[aout]`
+          `${voiceMixLabel}${extraAudioLabels.join("")}amix=inputs=${1 + extraAudioLabels.length}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.96[aout]`
         );
 
         args.push(

@@ -1594,7 +1594,7 @@ export function StudioLeftSidebar({
               <span className="block text-xs font-semibold text-white">
                 Ending Graphics &amp; Skull Assets
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
                     { id: 'none', label: 'None' },
@@ -1608,7 +1608,9 @@ export function StudioLeftSidebar({
                     key={ef.id}
                     type="button"
                     onClick={() => onUpdateClip(activeClip.id, { endingEffect: ef.id })}
-                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer truncate ${
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer truncate ${
+                      ef.id === 'none' ? 'col-span-2' : ''
+                    } ${
                       (activeClip.endingEffect || 'none') === ef.id
                         ? 'bg-violet-600 text-white border-violet-500 font-semibold'
                         : 'bg-[#1B1833] text-slate-300 border-[#262344] hover:border-violet-400/50 hover:text-white'

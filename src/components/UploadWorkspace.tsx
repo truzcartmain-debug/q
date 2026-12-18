@@ -90,6 +90,8 @@ interface UploadWorkspaceProps {
   onUploadFile: (file: File) => void;
   onLoadSample: () => void;
   onSelectProject: (project: VideoProject) => void;
+  onSendToQuickEdit?: (project: VideoProject) => void;
+  quickEditProject?: VideoProject | null;
   onReuseProject?: (
     project: VideoProject,
     action: 'studio' | 'new-clips' | 'podcast'
@@ -147,6 +149,8 @@ export function UploadWorkspace({
   onUploadFile,
   onLoadSample,
   onSelectProject,
+  onSendToQuickEdit,
+  quickEditProject = null,
   onReuseProject,
   onDeleteProject,
   localVaultEntries = [],
@@ -376,29 +380,41 @@ export function UploadWorkspace({
             </button>
 
             {onNavigateTab && (
-              <button
-                type="button"
-                disabled={!activeStudioProject}
-                onClick={() => {
-                  if (!activeStudioProject) return;
-                  if (activeProjectId === activeStudioProject.id) {
-                    onNavigateTab('studio');
-                  } else {
-                    onSelectProject(activeStudioProject);
-                  }
-                }}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:text-white hover:bg-[#17142B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3">
-                  <Scissors className="w-4 h-4 text-slate-400" aria-hidden="true" />
-                  <span>Studio</span>
-                </span>
-                {activeStudioProject && (
-                  <span className="text-[10px] font-mono text-violet-300 bg-violet-500/15 px-1.5 py-0.5 rounded-md tabular-nums">
-                    {activeStudioProject.clips.length}
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('quick-edit')}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:text-white hover:bg-[#17142B] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    <Sparkles className="w-4 h-4 text-violet-400" aria-hidden="true" />
+                    <span>Quick Edit</span>
                   </span>
-                )}
-              </button>
+                  {quickEditProject && (
+                    <span className="text-[10px] font-mono text-violet-300 bg-violet-500/15 px-1.5 py-0.5 rounded-md tabular-nums">
+                      {quickEditProject.clips.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={!activeStudioProject}
+                  onClick={() => {
+                    if (!activeStudioProject) return;
+                    if (onReuseProject) {
+                      onReuseProject(activeStudioProject, 'studio');
+                    } else {
+                      onNavigateTab('studio');
+                    }
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:text-white hover:bg-[#17142B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    <Scissors className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <span>Studio</span>
+                  </span>
+                </button>
+              </>
             )}
 
             {onOpenAiUsageDashboard && (
@@ -721,9 +737,7 @@ export function UploadWorkspace({
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() =>
-                            onReuseProject ? onReuseProject(proj, 'studio') : onSelectProject(proj)
-                          }
+                          onClick={() => onSelectProject(proj)}
                           className="ui-btn-primary px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer"
                         >
                           Use
@@ -2045,12 +2059,31 @@ export function UploadWorkspace({
                                     type="button"
                                     onClick={() => {
                                       setOpenMenuProjectId(null);
-                                      onSelectProject(proj);
+                                      if (onReuseProject) {
+                                        onReuseProject(proj, 'studio');
+                                      } else {
+                                        onSelectProject(proj);
+                                      }
                                     }}
                                     className="w-full px-3 py-1.5 text-left text-slate-100 hover:bg-violet-600/20 flex items-center gap-2 cursor-pointer"
                                   >
                                     <Play className="w-3.5 h-3.5 text-violet-400" />
-                                    <span>Open in Studio</span>
+                                    <span>Open Studio</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuProjectId(null);
+                                      if (onSendToQuickEdit) {
+                                        onSendToQuickEdit(proj);
+                                      } else {
+                                        onSelectProject(proj);
+                                      }
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left text-slate-100 hover:bg-violet-600/20 flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                                    <span>Send to Quick Edit</span>
                                   </button>
                                   {onReuseProject && (
                                     <>
@@ -2094,48 +2127,63 @@ export function UploadWorkspace({
                             </div>
                           </div>
 
-                          {/* Card Action Row */}
-                          <div className="pt-2 border-t border-[#1F1C38] flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => onSelectProject(proj)}
-                              className="ui-btn-primary flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
-                            >
-                              Open in Studio
-                            </button>
-                            {onReuseProject && (
+                          {/* Card Action Rows */}
+                          <div className="pt-2 border-t border-[#1F1C38] space-y-1.5">
+                            <div className="grid grid-cols-2 gap-1.5">
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                title="Generate new clips without re-uploading"
-                                onClick={() => onReuseProject(proj, 'new-clips')}
-                                className="ui-btn-secondary px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                onClick={() => onSelectProject(proj)}
+                                className="ui-btn-primary px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
                               >
-                                New Clips
+                                Studio
                               </button>
-                            )}
-                            {onReuseProject && (
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                title="Open in Podcast Studio"
-                                aria-label={`Open ${proj.originalName} in Podcast Studio`}
-                                onClick={() => onReuseProject(proj, 'podcast')}
-                                className="ui-btn-secondary p-1.5 rounded-lg border cursor-pointer disabled:opacity-50"
+                                title="Put this video into Quick Edit"
+                                onClick={() =>
+                                  onSendToQuickEdit ? onSendToQuickEdit(proj) : onSelectProject(proj)
+                                }
+                                className="ui-btn-secondary px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
                               >
-                                <Mic className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                                Quick Edit
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              title={`Delete ${proj.originalName}`}
-                              aria-label={`Delete ${proj.originalName}`}
-                              onClick={() => onDeleteProject(proj.id)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {onReuseProject && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  title="Generate new clips without re-uploading"
+                                  onClick={() => onReuseProject(proj, 'new-clips')}
+                                  className="ui-btn-secondary flex-1 px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                >
+                                  New Clips
+                                </button>
+                              )}
+                              {onReuseProject && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  title="Open in Podcast Studio"
+                                  aria-label={`Open ${proj.originalName} in Podcast Studio`}
+                                  onClick={() => onReuseProject(proj, 'podcast')}
+                                  className="ui-btn-secondary p-1.5 rounded-lg border cursor-pointer disabled:opacity-50"
+                                >
+                                  <Mic className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                title={`Delete ${proj.originalName}`}
+                                aria-label={`Delete ${proj.originalName}`}
+                                onClick={() => onDeleteProject(proj.id)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer ml-auto"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </div>

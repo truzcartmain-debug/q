@@ -12,6 +12,7 @@ import {
   Redo2,
   Settings,
   SlidersHorizontal,
+  Sparkles,
   Undo2,
   UserSquare2,
 } from 'lucide-react';
@@ -112,41 +113,59 @@ export function StudioTopToolbar({
   return (
     <header
       aria-label="Studio workspace toolbar"
-      className="relative h-auto lg:h-12 border-b border-[#1E1A36] bg-[#0B0A16] px-2.5 sm:px-3.5 py-2 lg:py-0 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30"
+      className="relative h-auto lg:h-12 border-b border-[#1E1A36] bg-[#0B0A16] px-2.5 sm:px-3.5 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0 z-40"
     >
-      {/* Left Zone: Back Button, Project Name + Clip Title, Undo/Redo, Save Status */}
-      <div className="flex items-center gap-2 min-w-0 flex-1">
+      {/* Back & Quick Edit Buttons */}
+      <div className="order-1 flex items-center gap-1.5 shrink-0 lg:order-none">
         {onNavigateTab && (
-          <button
-            type="button"
-            onClick={() => onNavigateTab('library')}
-            title="Back to Media Library"
-            className="h-8 px-2.5 rounded-lg border border-[#242042] bg-[#131124] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Back</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('library')}
+              title="Back to Media Library"
+              className="h-8 px-2.5 rounded-lg border border-[#242042] bg-[#131124] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('quick-edit')}
+              title="Send this video to Quick Edit"
+              className="h-8 px-2.5 rounded-lg border border-violet-500/40 bg-violet-600/15 hover:bg-violet-600/25 text-violet-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Quick Edit</span>
+            </button>
+          </>
         )}
+      </div>
 
-        <div className="flex items-center gap-1.5 min-w-0 max-w-[360px]">
-          <span
-            title={project.originalName}
-            className="hidden md:inline-block text-xs font-semibold text-slate-300 truncate max-w-[150px]"
-          >
-            {project.originalName}
-          </span>
-          <span className="hidden md:inline text-slate-600 text-xs" aria-hidden="true">
-            /
-          </span>
-          <input
-            type="text"
-            aria-label="Active clip title"
-            value={clip.title}
-            onChange={(e) => onUpdateClipTitle(e.target.value)}
-            className="w-full min-w-[110px] max-w-[200px] bg-[#121022]/80 hover:bg-[#17142C] focus:bg-[#17142C] border border-[#221E3D] focus:border-violet-500 rounded-md px-2 py-1 text-xs font-semibold text-white truncate focus:outline-none transition-colors"
-          />
-        </div>
+      {/* Project Name + Active Clip Title (drops cleanly to full-width row 2 below sm) */}
+      <div className="order-4 basis-full sm:order-2 sm:basis-auto sm:flex-1 sm:min-w-[110px] sm:max-w-[260px] lg:order-none flex items-center gap-1.5 min-w-0">
+        <span
+          title={project.originalName}
+          className="hidden md:inline-block text-xs font-semibold text-slate-300 truncate max-w-[140px]"
+        >
+          {project.originalName}
+        </span>
+        <span className="hidden md:inline text-slate-600 text-xs shrink-0" aria-hidden="true">
+          /
+        </span>
+        <input
+          type="text"
+          aria-label="Active clip title"
+          value={clip.title}
+          onChange={(e) => onUpdateClipTitle(e.target.value)}
+          className="w-full min-w-0 sm:min-w-[110px] sm:max-w-[200px] bg-[#121022]/80 hover:bg-[#17142C] focus:bg-[#17142C] border border-[#221E3D] focus:border-violet-500 rounded-md px-2 py-1 text-xs font-semibold text-white truncate focus:outline-none transition-colors"
+        />
+        <span className="sm:hidden text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap shrink-0">
+          {clip.aspectRatio} · {formatDurationLabel(clipDuration)}
+        </span>
+      </div>
 
+      {/* Undo/Redo + Save Status */}
+      <div className="order-2 sm:order-3 lg:order-none flex items-center gap-2 shrink-0">
         <div className="flex items-center gap-0.5 rounded-lg border border-[#242042] bg-[#131124] p-0.5 shrink-0">
           <button
             type="button"
@@ -193,7 +212,7 @@ export function StudioTopToolbar({
       </div>
 
       {/* Center Zone: Content-Type Context + Workspace Layout */}
-      <div className="hidden lg:flex items-center gap-2 shrink-0">
+      <div className="hidden lg:flex lg:order-none items-center gap-2 shrink-0">
         <div
           role="group"
           aria-label="Content workflow preset"
@@ -270,8 +289,8 @@ export function StudioTopToolbar({
       </div>
 
       {/* Right Zone: Tool Search, Preview Quality, Settings, Export */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <div className="hidden md:block w-48 xl:w-56">
+      <div className="order-3 sm:order-5 lg:order-none ml-auto lg:ml-0 flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="hidden md:block w-52 xl:w-64">
           <StudioToolSearchAndBrowser
             studio="normal"
             compact

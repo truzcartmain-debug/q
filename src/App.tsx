@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TopBar, WorkspaceTab } from './components/TopBar';
 import { HomeLandingPage, LandingTemplateSelection } from './components/HomeLandingPage';
 import { UploadWorkspace } from './components/UploadWorkspace';
+import { QuickEditWorkspace } from './components/QuickEditWorkspace';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { PodcastStudioWorkspace } from './components/PodcastStudioWorkspace';
 import { TranscriptView } from './components/TranscriptView';
@@ -22,6 +23,7 @@ import {
   AiRewriteTone,
   AnalysisSettings,
   AuthUser,
+  CampaignProfile,
   ClipCandidate,
   CustomSkullAsset,
   ExportQuality,
@@ -52,6 +54,10 @@ import {
   shouldRetryUploadChunk,
 } from './lib/httpRetry';
 import {
+  getPostUploadWorkspaceTab,
+  resolveExplicitQuickEditProject,
+} from './lib/quickEditSelection';
+import {
   applyPresetSettingsToClip,
   extractPresetSettingsFromClip,
   loadLocalPresets,
@@ -62,6 +68,11 @@ import {
   saveLocalPresets,
   saveSelectedUploadPresetId,
 } from './lib/presets';
+import {
+  loadLocalCampaigns,
+  saveLocalCampaigns,
+  sanitizeCampaignProfile,
+} from './lib/campaignRules';
 import { DEFAULT_GAMING_HOOK_BANNER } from './lib/gamingHookBanner';
 import {
   loadActiveSkullId,
@@ -192,7 +203,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.replace(/^#/, '');
-      if (hash === 'library' || hash === 'podcast' || hash === 'exports') {
+      if (hash === 'library' || hash === 'quick-edit' || hash === 'podcast' || hash === 'exports') {
         return hash;
       }
     }
@@ -201,6 +212,7 @@ export default function App() {
   const [projects, setProjects] = useState<VideoProject[]>([]);
   const [exportsList, setExportsList] = useState<ExportRecord[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [quickEditProjectId, setQuickEditProjectId] = useState<string | null>(null);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
 
   const [settings, setSettings] = useState<AnalysisSettings>(() => {
@@ -291,6 +303,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [savedPresets, setSavedPresets] = useState<SavedClipPreset[]>(() => loadLocalPresets());
+  const [campaigns, setCampaigns] = useState<CampaignProfile[]>(() => loadLocalCampaigns());
   const [selectedUploadPresetId, setSelectedUploadPresetId] = useState<string>(() =>
     loadSelectedUploadPresetId()
   );
@@ -319,6 +332,37 @@ export default function App() {
   } | null>(null);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+  const quickEditProject = useMemo(
+    () => resolveExplicitQuickEditProject(projects, quickEditProjectId),
+    [projects, quickEditProjectId]
+  );
+
+  const handleOpenQuickEdit = useCallback((project: VideoProject, clipId?: string | null) => {
+    setQuickEditProjectId(project.id);
+    setActiveProjectId(project.id);
+    const targetClip =
+      (clipId ? project.clips.find((c) => c.id === clipId) : null) ||
+      project.clips[0] ||
+      null;
+    setSelectedClipId(targetClip ? targetClip.id : null);
+    setCurrentTime(targetClip ? targetClip.startTime : 0);
+    setActiveTab('quick-edit');
+  }, []);
+
+  const handleNavigateTab = useCallback(
+    (tab: WorkspaceTab) => {
+      if (tab === 'quick-edit' && quickEditProject) {
+        setActiveProjectId(quickEditProject.id);
+        if (!quickEditProject.clips.some((c) => c.id === selectedClipId)) {
+          const first = quickEditProject.clips[0] || null;
+          setSelectedClipId(first ? first.id : null);
+          setCurrentTime(first ? first.startTime : 0);
+        }
+      }
+      setActiveTab(tab);
+    },
+    [quickEditProject, selectedClipId]
+  );
 
   const queueUserDataSync = useCallback(
     (patch: {
@@ -547,6 +591,18 @@ export default function App() {
 
   useEffect(() => {
     const localGuestAtBoot = loadLocalPresets(null);
+    const localCampaignsAtBoot = loadLocalCampaigns();
+    const mergeCampaignLists = (primary: CampaignProfile[], secondary: CampaignProfile[]) => {
+      const seen = new Map<string, CampaignProfile>();
+      for (const item of [...primary, ...secondary]) {
+        const clean = sanitizeCampaignProfile(item);
+        if (!clean) continue;
+        if (!seen.has(clean.id)) {
+          seen.set(clean.id, clean);
+        }
+      }
+      return Array.from(seen.values()).slice(0, 50);
+    };
     Promise.all([
       apiFetch('/api/auth/me')
         .then((r) => safeParseJson<{ user?: AuthUser | null; mediaToken?: string | null }>(r))
@@ -556,6 +612,9 @@ export default function App() {
       apiFetch('/api/presets')
         .then((r) => safeParseJson<{ presets?: SavedClipPreset[] }>(r))
         .catch(() => ({ presets: [] as SavedClipPreset[] })),
+      apiFetch('/api/campaigns')
+        .then((r) => safeParseJson<{ campaigns?: CampaignProfile[] }>(r))
+        .catch(() => ({ campaigns: [] as CampaignProfile[] })),
       apiFetch('/api/ai/models')
         .then((r) =>
           safeParseJson<{
@@ -568,7 +627,7 @@ export default function App() {
         )
         .catch(() => null),
     ])
-      .then(async ([authRes, vidRes, expRes, presetRes, modelRes]) => {
+      .then(async ([authRes, vidRes, expRes, presetRes, campaignRes, modelRes]) => {
         if (modelRes) {
           const modelData = modelRes as {
             selectedMode?: AiExecutionMode;
@@ -641,6 +700,16 @@ export default function App() {
             setSavedPresets(mergedUser);
             saveLocalPresets(mergedUser, signedInUser.id);
 
+            const serverUserCampaigns = Array.isArray(userDataRes.data?.campaigns)
+              ? userDataRes.data!.campaigns
+              : [];
+            const mergedUserCampaigns = mergeCampaignLists(
+              serverUserCampaigns,
+              localCampaignsAtBoot
+            );
+            setCampaigns(mergedUserCampaigns);
+            saveLocalCampaigns(mergedUserCampaigns);
+
             const serverSkulls = Array.isArray(userDataRes.data?.customSkulls)
               ? userDataRes.data!.customSkulls
               : [];
@@ -702,7 +771,14 @@ export default function App() {
         setSavedPresets(merged);
         saveLocalPresets(merged, null);
 
-        // Re-sync any browser-cached guest presets if server storage was reset
+        const serverCampaigns = Array.isArray(campaignRes.campaigns)
+          ? campaignRes.campaigns
+          : [];
+        const mergedCampaigns = mergeCampaignLists(serverCampaigns, localCampaignsAtBoot);
+        setCampaigns(mergedCampaigns);
+        saveLocalCampaigns(mergedCampaigns);
+
+        // Re-sync any browser-cached guest presets or campaigns if server storage was reset
         const serverIds = new Set(serverPresets.map((p) => p.id));
         for (const localPreset of localGuestAtBoot) {
           if (!serverIds.has(localPreset.id)) {
@@ -710,6 +786,16 @@ export default function App() {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(localPreset),
+            }).catch(() => undefined);
+          }
+        }
+        const serverCampaignIds = new Set(serverCampaigns.map((c) => c.id));
+        for (const localCamp of localCampaignsAtBoot) {
+          if (!serverCampaignIds.has(localCamp.id)) {
+            apiFetch('/api/campaigns', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(localCamp),
             }).catch(() => undefined);
           }
         }
@@ -914,7 +1000,7 @@ export default function App() {
           setSelectedClipId(updatedProject.clips[0].id);
           setCurrentTime(updatedProject.clips[0].startTime);
         }
-        setActiveTab('studio');
+        setActiveTab(getPostUploadWorkspaceTab());
         refreshAiModelsCatalog(cfg.aiMode || 'normal');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to analyze video.';
@@ -993,7 +1079,7 @@ export default function App() {
           const firstClip = reusedProj.clips[0] || null;
           setSelectedClipId(firstClip ? firstClip.id : null);
           setCurrentTime(firstClip ? firstClip.startTime : 0);
-          setActiveTab('studio');
+          setActiveTab(getPostUploadWorkspaceTab());
         }
         return reusedProj;
       }
@@ -1167,7 +1253,7 @@ export default function App() {
       if (project.clips.length > 0) {
         setSelectedClipId(project.clips[0].id);
         setCurrentTime(project.clips[0].startTime);
-        setActiveTab('studio');
+        setActiveTab(getPostUploadWorkspaceTab());
       } else {
         await runAnalysis(project.id);
       }
@@ -1191,7 +1277,11 @@ export default function App() {
   ) => {
     setErrorMessage(null);
     if (action === 'studio') {
-      handleSelectProject(project);
+      setActiveProjectId(project.id);
+      const firstClip = project.clips[0] || null;
+      setSelectedClipId(firstClip ? firstClip.id : null);
+      setCurrentTime(firstClip ? firstClip.startTime : 0);
+      setActiveTab('studio');
       return;
     }
     if (action === 'podcast') {
@@ -1267,6 +1357,9 @@ export default function App() {
       await apiFetch(`/api/videos/${projectId}`, { method: 'DELETE' });
       const remaining = projectsRef.current.filter((p) => p.id !== projectId);
       setProjects(remaining);
+      if (quickEditProjectId === projectId) {
+        setQuickEditProjectId(null);
+      }
       if (activeProjectId === projectId) {
         const fallback = remaining[0] || null;
         setActiveProjectId(fallback ? fallback.id : null);
@@ -1709,6 +1802,91 @@ export default function App() {
     }
 
     return { imported: parsed.presets };
+  };
+
+  const handleSaveCampaign = async (profile: CampaignProfile): Promise<CampaignProfile | null> => {
+    const clean = sanitizeCampaignProfile(profile);
+    if (!clean) return null;
+    clean.updatedAt = new Date().toISOString();
+
+    setCampaigns((prev) => {
+      const next = [clean, ...prev.filter((c) => c.id !== clean.id)].slice(0, 50);
+      saveLocalCampaigns(next);
+      return next;
+    });
+
+    try {
+      const res = await apiFetch('/api/campaigns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(clean),
+      });
+      const data = await safeParseJson<{
+        campaign?: CampaignProfile;
+        campaigns?: CampaignProfile[];
+      }>(res);
+      if (res.ok && Array.isArray(data.campaigns)) {
+        setCampaigns(data.campaigns);
+        saveLocalCampaigns(data.campaigns);
+        return data.campaign || clean;
+      }
+    } catch {
+      // Keep local campaign profile if server request fails
+    }
+    return clean;
+  };
+
+  const handleDeleteCampaign = async (campaignId: string): Promise<void> => {
+    setCampaigns((prev) => {
+      const next = prev.filter((c) => c.id !== campaignId);
+      saveLocalCampaigns(next);
+      return next;
+    });
+
+    const affected = projectsRef.current.filter((p) => p.campaignProfileId === campaignId);
+    if (affected.length > 0) {
+      const nextProjects = projectsRef.current.map((p) =>
+        p.campaignProfileId === campaignId ? { ...p, campaignProfileId: null } : p
+      );
+      projectsRef.current = nextProjects;
+      setProjects(nextProjects);
+      for (const proj of affected) {
+        apiFetch(`/api/videos/${proj.id}/campaign`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ campaignProfileId: null }),
+        }).catch(() => undefined);
+      }
+    }
+
+    try {
+      await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      // Ignore offline delete error
+    }
+  };
+
+  const handleSelectProjectCampaign = async (
+    projectId: string,
+    campaignProfileId: string | null
+  ): Promise<void> => {
+    const normalizedId = campaignProfileId && campaignProfileId.trim() ? campaignProfileId.trim() : null;
+    const nextProjects = projectsRef.current.map((p) =>
+      p.id === projectId ? { ...p, campaignProfileId: normalizedId } : p
+    );
+    projectsRef.current = nextProjects;
+    setProjects(nextProjects);
+    try {
+      await apiFetch(`/api/videos/${projectId}/campaign`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ campaignProfileId: normalizedId }),
+      });
+    } catch {
+      // ignore offline sync error
+    }
   };
 
   const handleSwitchVideoMode = async (mode: VideoMode) => {
@@ -2353,10 +2531,17 @@ export default function App() {
           videoZoom: typeof clip.videoZoom === 'number' ? clip.videoZoom : 1,
           splitSource: clip.splitSource,
           splitSecondaryProjectId: clip.splitSecondaryProjectId,
+          splitDirection: clip.splitDirection,
           splitRatio: clip.splitRatio,
+          splitSpacing: clip.splitSpacing,
           splitDivider: clip.splitDivider,
           splitTopCrop: clip.splitTopCrop,
           splitBottomCrop: clip.splitBottomCrop,
+          facecamSize: clip.facecamSize,
+          facecamBorderWidth: clip.facecamBorderWidth,
+          facecamBorderColor: clip.facecamBorderColor,
+          facecamCornerRadius: clip.facecamCornerRadius,
+          facecamKeyframes: clip.facecamKeyframes,
           colorGrade: clip.colorGrade || 'none',
           sharpness: clip.sharpness ?? 0,
           sharpnessEdge: clip.sharpnessEdge ?? 0,
@@ -2370,6 +2555,11 @@ export default function App() {
           clipVolume: typeof clip.clipVolume === 'number' ? clip.clipVolume : 1,
           audioFadeInSec: typeof clip.audioFadeInSec === 'number' ? clip.audioFadeInSec : 0,
           audioFadeOutSec: typeof clip.audioFadeOutSec === 'number' ? clip.audioFadeOutSec : 0,
+          noiseReduction: typeof clip.noiseReduction === 'number' ? clip.noiseReduction : 0,
+          voiceEnhance: Boolean(clip.voiceEnhance),
+          autoLevelAudio: Boolean(clip.autoLevelAudio),
+          voiceDucking: typeof clip.voiceDucking === 'number' ? clip.voiceDucking : 0.65,
+          beatSyncEnabled: Boolean(clip.beatSyncEnabled),
           exportFps: typeof clip.exportFps === 'number' ? clip.exportFps : undefined,
           beatPulse: Boolean(clip.beatPulse),
           impactShake: Boolean(clip.impactShake),
@@ -2393,6 +2583,9 @@ export default function App() {
           captionX: typeof clip.captionX === 'number' ? clip.captionX : undefined,
           captionY: typeof clip.captionY === 'number' ? clip.captionY : undefined,
           captionSize: clip.captionSize,
+          captionBgEnabled: Boolean(clip.captionBgEnabled),
+          captionBgOpacity:
+            typeof clip.captionBgOpacity === 'number' ? clip.captionBgOpacity : 0.72,
           onScreenTextEnabled: Boolean(clip.onScreenTextEnabled),
           onScreenTextStyle: clip.onScreenTextStyle || 'white-box',
           onScreenTextAnimation: clip.onScreenTextAnimation || 'none',
@@ -2558,10 +2751,10 @@ export default function App() {
       {activeTab !== 'home' && !(activeTab === 'studio' && Boolean(activeProject)) && (
         <TopBar
           activeTab={activeTab}
-          onTabChange={setActiveTab}
+          onTabChange={handleNavigateTab}
           hasActiveProject={Boolean(activeProject)}
           exportCount={exportsList.length}
-          clipCount={activeProject?.clips.length ?? 0}
+          clipCount={quickEditProject?.clips.length ?? 0}
           onUploadClick={() => {
             setActiveTab('library');
             window.setTimeout(() => fileInputRef.current?.click(), 50);
@@ -2678,6 +2871,8 @@ export default function App() {
             onUploadFile={handleUploadFile}
             onLoadSample={handleLoadSample}
             onSelectProject={handleSelectProject}
+            onSendToQuickEdit={handleOpenQuickEdit}
+            quickEditProject={quickEditProject}
             onReuseProject={handleReuseProject}
             onDeleteProject={handleDeleteProject}
             localVaultEntries={localVaultEntries}
@@ -2701,14 +2896,130 @@ export default function App() {
             probingModels={probingModels}
             aiProviderStatus={aiProviderStatus}
             onOpenAiUsageDashboard={() => setAiUsageModalOpen(true)}
-            onNavigateTab={setActiveTab}
+            onNavigateTab={handleNavigateTab}
           />
+        )}
+
+        {activeTab === 'quick-edit' && quickEditProject && (
+          <QuickEditWorkspace
+            project={quickEditProject}
+            allProjects={projects}
+            campaigns={campaigns}
+            onSaveCampaign={handleSaveCampaign}
+            onDeleteCampaign={handleDeleteCampaign}
+            onSelectProjectCampaign={handleSelectProjectCampaign}
+            savedPresets={savedPresets}
+            onSavePreset={handleSavePreset}
+            onImportPresets={handleImportPresets}
+            onApplySavedPresetToClip={handleApplyPresetToClip}
+            onDeletePreset={handleDeletePreset}
+            selectedClipId={selectedClipId}
+            onSelectClip={(id) => {
+              setSelectedClipId(id);
+              const target = quickEditProject.clips.find((c) => c.id === id);
+              if (target) {
+                setCurrentTime(target.startTime);
+                setSeekRequest({ time: target.startTime, seq: Date.now() });
+              }
+            }}
+            onUpdateClip={handleUpdateClip}
+            canUndo={canUndoClip}
+            onUndo={handleUndoClipEdit}
+            currentTime={currentTime}
+            onTimeUpdate={setCurrentTime}
+            seekRequest={seekRequest}
+            onExportClip={handleExportClip}
+            exportsForProject={exportsList.filter((e) => e.projectId === quickEditProject.id)}
+            onOpenAdvancedStudio={() => {
+              setActiveProjectId(quickEditProject.id);
+              setActiveTab('studio');
+            }}
+            onBackToLibrary={() => setActiveTab('library')}
+            onRemoveFromQuickEdit={() => setQuickEditProjectId(null)}
+          />
+        )}
+
+        {activeTab === 'quick-edit' && !quickEditProject && (
+          <div className="min-h-[calc(100vh-60px)] bg-[#090814] text-slate-100 px-4 py-10">
+            <div className="max-w-4xl mx-auto rounded-2xl border border-[#242042] bg-[#121022] p-6 sm:p-8 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#221E3D] pb-5">
+                <div className="space-y-1">
+                  <h1 className="text-lg sm:text-xl font-bold text-white">
+                    Quick Edit is empty
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-400">
+                    Uploaded videos stay in your Library and are never sent to Quick Edit automatically. Pick a video below only when you want to edit it here.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('library')}
+                  className="ui-btn-secondary px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Back to Library
+                </button>
+              </div>
+
+              {projects.length === 0 ? (
+                <div className="rounded-xl border border-[#262344] bg-[#0D0B19] p-6 text-center space-y-3">
+                  <p className="text-sm font-semibold text-slate-100">
+                    No uploaded videos in your Library yet
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Upload a video in Library first, then click Quick Edit on any video whenever you want to bring it here.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('library')}
+                    className="ui-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    Go to Library
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {projects.map((proj) => (
+                    <div
+                      key={proj.id}
+                      className="rounded-xl border border-[#262344] bg-[#0D0B19] p-3.5 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <p className="text-sm font-semibold text-white truncate" title={proj.originalName}>
+                          {proj.originalName}
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-400 tabular-nums">
+                          {proj.clips.length} {proj.clips.length === 1 ? 'clip' : 'clips'} · {proj.width}×{proj.height}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenQuickEdit(proj)}
+                          className="ui-btn-primary flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                        >
+                          Put in Quick Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectProject(proj)}
+                          className="ui-btn-secondary px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer"
+                        >
+                          Studio
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         )}
 
         {activeTab === 'studio' && activeProject && (
           <StudioWorkspace
             project={activeProject}
             allProjects={projects}
+            campaigns={campaigns}
             onSwitchProject={(projectId) => {
               const found = projects.find((p) => p.id === projectId);
               if (found) handleSelectProject(found);
@@ -2773,7 +3084,13 @@ export default function App() {
             onProbeModels={() => handleProbeModels(true)}
             probingModels={probingModels}
             aiProviderStatus={aiProviderStatus}
-            onNavigateTab={setActiveTab}
+            onNavigateTab={(tab) => {
+              if (tab === 'quick-edit' && activeProject) {
+                handleOpenQuickEdit(activeProject, selectedClipId);
+                return;
+              }
+              handleNavigateTab(tab);
+            }}
             onOpenAiUsage={() => setAiUsageModalOpen(true)}
           />
         )}

@@ -15,10 +15,16 @@ export function extractPresetSettingsFromClip(
     focusY: typeof clip.focusY === 'number' ? clip.focusY : 0.5,
     videoZoom: typeof clip.videoZoom === 'number' ? clip.videoZoom : 1,
     splitSource: clip.splitSource === 'project' ? 'self' : clip.splitSource || 'self',
+    splitDirection: clip.splitDirection,
     splitRatio: clip.splitRatio,
+    splitSpacing: clip.splitSpacing,
     splitDivider: clip.splitDivider,
     splitTopCrop: clip.splitTopCrop ? { ...clip.splitTopCrop } : undefined,
     splitBottomCrop: clip.splitBottomCrop ? { ...clip.splitBottomCrop } : undefined,
+    facecamSize: clip.facecamSize,
+    facecamBorderWidth: clip.facecamBorderWidth,
+    facecamBorderColor: clip.facecamBorderColor,
+    facecamCornerRadius: clip.facecamCornerRadius,
     colorGrade: clip.colorGrade,
     sharpness: clip.sharpness,
     sharpnessEdge: clip.sharpnessEdge,
@@ -72,6 +78,16 @@ export function extractPresetSettingsFromClip(
     backgroundMusicVolume: clip.backgroundMusicVolume,
     backgroundMusicStartBoundSec: clip.backgroundMusicStartBoundSec,
     backgroundMusicEndSec: clip.backgroundMusicEndSec,
+    clipVolume: clip.clipVolume,
+    noiseReduction: clip.noiseReduction,
+    voiceEnhance: clip.voiceEnhance,
+    autoLevelAudio: clip.autoLevelAudio,
+    voiceDucking: clip.voiceDucking,
+    beatSyncEnabled: clip.beatSyncEnabled,
+    captionBgEnabled: clip.captionBgEnabled,
+    captionBgOpacity: clip.captionBgOpacity,
+    contentType: clip.contentType,
+    aiEditStyle: clip.aiEditStyle,
   };
 }
 
@@ -92,10 +108,24 @@ export function applyPresetSettingsToClip(
       settings.cropMode === 'split' && splitSource === 'self'
         ? undefined
         : clip.splitSecondaryProjectId,
+    splitDirection: settings.splitDirection ?? clip.splitDirection,
     splitRatio: settings.splitRatio,
+    splitSpacing:
+      typeof settings.splitSpacing === 'number' ? settings.splitSpacing : clip.splitSpacing,
     splitDivider: settings.splitDivider,
     splitTopCrop: settings.splitTopCrop ? { ...settings.splitTopCrop } : undefined,
     splitBottomCrop: settings.splitBottomCrop ? { ...settings.splitBottomCrop } : undefined,
+    facecamSize:
+      typeof settings.facecamSize === 'number' ? settings.facecamSize : clip.facecamSize,
+    facecamBorderWidth:
+      typeof settings.facecamBorderWidth === 'number'
+        ? settings.facecamBorderWidth
+        : clip.facecamBorderWidth,
+    facecamBorderColor: settings.facecamBorderColor ?? clip.facecamBorderColor,
+    facecamCornerRadius:
+      typeof settings.facecamCornerRadius === 'number'
+        ? settings.facecamCornerRadius
+        : clip.facecamCornerRadius,
     colorGrade: settings.colorGrade,
     sharpness: settings.sharpness,
     sharpnessEdge: settings.sharpnessEdge,
@@ -149,6 +179,21 @@ export function applyPresetSettingsToClip(
     backgroundMusicVolume: settings.backgroundMusicVolume,
     backgroundMusicStartBoundSec: settings.backgroundMusicStartBoundSec,
     backgroundMusicEndSec: settings.backgroundMusicEndSec,
+    clipVolume: typeof settings.clipVolume === 'number' ? settings.clipVolume : clip.clipVolume,
+    noiseReduction:
+      typeof settings.noiseReduction === 'number' ? settings.noiseReduction : undefined,
+    voiceEnhance: settings.voiceEnhance,
+    autoLevelAudio: settings.autoLevelAudio,
+    voiceDucking:
+      typeof settings.voiceDucking === 'number' ? settings.voiceDucking : clip.voiceDucking,
+    beatSyncEnabled: settings.beatSyncEnabled,
+    captionBgEnabled: settings.captionBgEnabled,
+    captionBgOpacity:
+      typeof settings.captionBgOpacity === 'number'
+        ? settings.captionBgOpacity
+        : clip.captionBgOpacity,
+    contentType: settings.contentType ?? clip.contentType,
+    aiEditStyle: settings.aiEditStyle,
   };
 }
 
@@ -302,9 +347,15 @@ const KNOWN_PRESET_SETTING_KEYS = [
   'sharpnessEdge',
   'onScreenTextStyle',
   'onScreenTextEnabled',
+  'splitDirection',
   'splitRatio',
+  'splitSpacing',
   'splitTopCrop',
   'splitBottomCrop',
+  'facecamSize',
+  'facecamBorderWidth',
+  'facecamBorderColor',
+  'facecamCornerRadius',
   'gamingHookBanner',
   'neonOutlineConfig',
   'cinematicGlowConfig',
@@ -333,11 +384,18 @@ function sanitizeSplitRegion(raw: unknown): ClipPresetSettings['splitTopCrop'] |
   if (typeof obj.x !== 'number' && typeof obj.y !== 'number' && typeof obj.zoom !== 'number') {
     return undefined;
   }
-  return {
+  const region: NonNullable<ClipPresetSettings['splitTopCrop']> = {
     x: clampFinite(obj.x, 0, 1, 0.5),
     y: clampFinite(obj.y, 0, 1, 0.5),
-    zoom: clampFinite(obj.zoom, 1, 4, 1),
+    zoom: clampFinite(obj.zoom, 1, 6, 1),
   };
+  if (typeof obj.width === 'number' && Number.isFinite(obj.width)) {
+    region.width = clampFinite(obj.width, 0.04, 1, 0.25);
+  }
+  if (typeof obj.height === 'number' && Number.isFinite(obj.height)) {
+    region.height = clampFinite(obj.height, 0.04, 1, 0.25);
+  }
+  return region;
 }
 
 function clonePlainObject<T extends object>(raw: unknown): T | undefined {
@@ -405,11 +463,34 @@ export function sanitizeImportedPresetSettings(raw: unknown): ClipPresetSettings
     focusY: typeof obj.focusY === 'number' ? clampFinite(obj.focusY, 0, 1, 0.5) : 0.5,
     videoZoom: typeof obj.videoZoom === 'number' ? clampFinite(obj.videoZoom, 0.5, 3, 1) : 1,
     splitSource: obj.splitSource === 'self' || obj.splitSource === 'project' ? 'self' : undefined,
+    splitDirection:
+      obj.splitDirection === 'top-bottom' ||
+      obj.splitDirection === 'bottom-top' ||
+      obj.splitDirection === 'left-right' ||
+      obj.splitDirection === 'right-left'
+        ? obj.splitDirection
+        : undefined,
     splitRatio:
       typeof obj.splitRatio === 'number' ? clampFinite(obj.splitRatio, 0.25, 0.75, 0.42) : undefined,
+    splitSpacing:
+      typeof obj.splitSpacing === 'number' ? Math.round(clampFinite(obj.splitSpacing, 0, 40, 0)) : undefined,
     splitDivider: typeof obj.splitDivider === 'boolean' ? obj.splitDivider : undefined,
     splitTopCrop: sanitizeSplitRegion(obj.splitTopCrop),
     splitBottomCrop: sanitizeSplitRegion(obj.splitBottomCrop),
+    facecamSize:
+      typeof obj.facecamSize === 'number' ? clampFinite(obj.facecamSize, 0.4, 1, 1) : undefined,
+    facecamBorderWidth:
+      typeof obj.facecamBorderWidth === 'number'
+        ? Math.round(clampFinite(obj.facecamBorderWidth, 0, 12, 0))
+        : undefined,
+    facecamBorderColor:
+      typeof obj.facecamBorderColor === 'string' && /^#[0-9a-fA-F]{3,6}$/.test(obj.facecamBorderColor.trim())
+        ? obj.facecamBorderColor.trim()
+        : undefined,
+    facecamCornerRadius:
+      typeof obj.facecamCornerRadius === 'number'
+        ? Math.round(clampFinite(obj.facecamCornerRadius, 0, 48, 0))
+        : undefined,
     colorGrade:
       typeof obj.colorGrade === 'string'
         ? (obj.colorGrade as ClipPresetSettings['colorGrade'])

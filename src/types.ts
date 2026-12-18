@@ -204,10 +204,35 @@ export interface SfxCue {
   flashColor?: FlashColor;
 }
 
+export type SplitDirection = 'top-bottom' | 'bottom-top' | 'left-right' | 'right-left';
+
 export interface SplitRegionConfig {
-  x: number; // 0.0 to 1.0
-  y: number; // 0.0 to 1.0
-  zoom: number; // 1.0 to 4.0
+  x: number; // 0.0 to 1.0 center X
+  y: number; // 0.0 to 1.0 center Y
+  zoom: number; // 1.0 to 6.0
+  width?: number; // optional normalized crop box width (0.04 to 1.0)
+  height?: number; // optional normalized crop box height (0.04 to 1.0)
+}
+
+export interface SplitFacecamKeyframe {
+  time: number; // absolute clip source timestamp in seconds
+  x: number; // 0.0 to 1.0 center X
+  y: number; // 0.0 to 1.0 center Y
+  zoom: number; // 1.0 to 6.0
+  width?: number;
+  height?: number;
+}
+
+export interface SplitFacecamCandidate {
+  id: string;
+  label: string;
+  x: number; // 0.0 to 1.0 center X
+  y: number; // 0.0 to 1.0 center Y
+  width: number; // 0.04 to 1.0 normalized width
+  height: number; // 0.04 to 1.0 normalized height
+  zoom: number;
+  confidence: 'high' | 'medium' | 'low';
+  reason?: string;
 }
 
 export interface AiRewriteOption {
@@ -489,10 +514,23 @@ export interface ClipCandidate {
   cropMode: CropMode;
   splitSource?: 'self' | 'project';
   splitSecondaryProjectId?: string;
-  splitRatio?: number; // 0.25 to 0.75 (default 0.42 top / 0.58 bottom)
+  splitDirection?: SplitDirection;
+  splitRatio?: number; // 0.25 to 0.75 (default 0.42 facecam / 0.58 gameplay)
+  splitSpacing?: number; // 0 to 40 px section spacing at 1080p reference
   splitDivider?: boolean;
   splitTopCrop?: SplitRegionConfig;
   splitBottomCrop?: SplitRegionConfig;
+  facecamSize?: number; // 0.4 to 1.0 scale inside facecam pane
+  facecamBorderWidth?: number; // 0 to 12 px
+  facecamBorderColor?: string; // hex color
+  facecamCornerRadius?: number; // 0 to 48 px
+  facecamManualOverride?: boolean;
+  facecamAutoDetected?: boolean;
+  facecamDetectionStatus?: 'idle' | 'detected' | 'uncertain' | 'failed' | 'manual';
+  facecamDetectionWarning?: string;
+  facecamDetectionConfidence?: 'high' | 'medium' | 'low';
+  facecamCandidates?: SplitFacecamCandidate[];
+  facecamKeyframes?: SplitFacecamKeyframe[];
   colorGrade?: ColorGrade;
   sharpness?: number; // 0 to 100
   sharpnessEdge?: number; // 0 to 100 (edge-adaptive sharpening)
@@ -564,6 +602,10 @@ export interface ClipCandidate {
   aiEditStyle?: AiEditStyle;
   aiEditDecisions?: AiEditDecision[];
   aiVideoUnderstanding?: AiVideoUnderstanding;
+  quickEditPresetId?: string;
+  targetPlatform?: CampaignPlatform;
+  campaignAiCheck?: CampaignAiCheckResult;
+  campaignManualRuleMarks?: Record<string, CampaignRuleStatus>;
   thumbnailUrl?: string;
   isCustom?: boolean;
 }
@@ -734,6 +776,7 @@ export interface VideoProject {
   analysisSettings?: AnalysisSettings;
   clips: ClipCandidate[];
   transcript: TranscriptLine[];
+  campaignProfileId?: string | null;
 }
 
 export interface ExportRecord {
@@ -762,10 +805,16 @@ export interface ClipPresetSettings {
   focusY?: number;
   videoZoom?: number;
   splitSource?: 'self' | 'project';
+  splitDirection?: SplitDirection;
   splitRatio?: number;
+  splitSpacing?: number;
   splitDivider?: boolean;
   splitTopCrop?: SplitRegionConfig;
   splitBottomCrop?: SplitRegionConfig;
+  facecamSize?: number;
+  facecamBorderWidth?: number;
+  facecamBorderColor?: string;
+  facecamCornerRadius?: number;
   colorGrade?: ColorGrade;
   sharpness?: number;
   sharpnessEdge?: number;
@@ -812,6 +861,16 @@ export interface ClipPresetSettings {
   backgroundMusicVolume?: number;
   backgroundMusicStartBoundSec?: number;
   backgroundMusicEndSec?: number;
+  clipVolume?: number;
+  noiseReduction?: number;
+  voiceEnhance?: boolean;
+  autoLevelAudio?: boolean;
+  voiceDucking?: number;
+  beatSyncEnabled?: boolean;
+  captionBgEnabled?: boolean;
+  captionBgOpacity?: number;
+  contentType?: StudioContentType;
+  aiEditStyle?: AiEditStyle;
 }
 
 export interface SavedClipPreset {
@@ -830,6 +889,7 @@ export interface AuthUser {
 
 export interface UserSavedData {
   presets: SavedClipPreset[];
+  campaigns?: CampaignProfile[];
   settings?: AnalysisSettings;
   autoAnalyze?: boolean;
   selectedUploadPresetId?: string;
@@ -1127,3 +1187,170 @@ export type StudioSelectedElement =
   | 'music'
   | 'sfx'
   | 'none';
+
+// ---------- Campaign Rules System ----------
+
+export type CampaignPlatform = 'tiktok' | 'instagram' | 'youtube';
+
+export type CampaignRuleStatus = 'passed' | 'warning' | 'failed' | 'not_checked' | 'unclear';
+
+export type CampaignRuleGroup =
+  | 'video'
+  | 'content'
+  | 'platform'
+  | 'hashtags'
+  | 'restrictions'
+  | 'submission'
+  | 'other';
+
+export type CampaignRuleConfidence = 'high' | 'medium' | 'low' | 'unclear';
+
+export type CampaignRuleAspectKey =
+  | 'aspect_ratio'
+  | 'clip_duration'
+  | 'resolution_quality'
+  | 'allowed_sources'
+  | 'required_captions'
+  | 'required_intro_outro'
+  | 'required_hashtags'
+  | 'required_mentions'
+  | 'prohibited_content'
+  | 'copyright_music'
+  | 'platform_requirements'
+  | 'audience_geography'
+  | 'submission_requirements'
+  | 'additional_instructions';
+
+export interface CampaignExtractedRule {
+  id: string;
+  group: CampaignRuleGroup;
+  aspectKey: CampaignRuleAspectKey;
+  name: string;
+  requirement: string;
+  required: boolean;
+  confidence: CampaignRuleConfidence;
+  sourceText?: string;
+  isUnclear?: boolean;
+  structuredValue?: Record<string, unknown>;
+}
+
+export type CampaignMusicRule =
+  | 'none'
+  | 'no-bgm'
+  | 'royalty-free-only'
+  | 'original-only'
+  | 'custom';
+
+export interface CampaignCustomRule {
+  id: string;
+  text: string;
+  required: boolean;
+}
+
+export interface CampaignProfile {
+  id: string;
+  name: string;
+  originalInstructionsRaw?: string;
+  extractedRules?: CampaignExtractedRule[];
+  allowedSources: string[];
+  sourceRuleRequired?: boolean;
+  allowedPlatforms: CampaignPlatform[];
+  platformRuleRequired?: boolean;
+  requiredAspectRatio: AspectRatio | 'any';
+  aspectRatioRequired?: boolean;
+  minDurationSec: number; // 0 = no min
+  maxDurationSec: number; // 0 = no max
+  durationRequired?: boolean;
+  requiredHashtags: string[];
+  hashtagsRequired?: boolean;
+  requiredOnScreenText: string[];
+  requiredTextRequired?: boolean;
+  requiredMentions: string[];
+  mentionsRequired?: boolean;
+  requiredIntroText?: string;
+  introRequired?: boolean;
+  requiredOutroText?: string;
+  requiredOutroAssetProjectId?: string;
+  outroRequired?: boolean;
+  prohibitedContent: string[];
+  prohibitedContentRequired?: boolean;
+  copyrightMusicRule: CampaignMusicRule;
+  copyrightMusicNotes?: string;
+  musicRuleRequired?: boolean;
+  minQuality: ExportQuality | 'any';
+  minQualityRequired?: boolean;
+  audienceRequirements?: string[];
+  submissionRequirements?: string[];
+  customInstructions: CampaignCustomRule[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampaignAiRuleVerdict {
+  status: 'passed' | 'warning' | 'failed';
+  explanation: string;
+}
+
+export interface CampaignAiCheckResult {
+  checkedAt: string;
+  campaignId: string;
+  inputHash: string;
+  modelLabel: string;
+  isOfflineHeuristic: boolean;
+  prohibitedVerdict?: CampaignAiRuleVerdict;
+  customRuleVerdicts: Record<string, CampaignAiRuleVerdict>;
+}
+
+export type CampaignSuggestedFixKind =
+  | 'set-aspect-ratio'
+  | 'trim-to-max'
+  | 'extend-to-min'
+  | 'set-min-quality'
+  | 'set-target-platform'
+  | 'add-hashtags'
+  | 'add-mentions'
+  | 'insert-required-text'
+  | 'insert-intro'
+  | 'insert-outro'
+  | 'mute-bgm-sfx'
+  | 'enable-captions'
+  | 'enable-profanity-censor';
+
+export interface CampaignSuggestedFix {
+  kind: CampaignSuggestedFixKind;
+  label: string;
+  confirmMessage: string;
+  significant: boolean;
+}
+
+export interface CampaignRuleCheckItem {
+  id: string;
+  group: CampaignRuleGroup;
+  name: string;
+  description: string;
+  required: boolean;
+  status: CampaignRuleStatus;
+  detail: string;
+  confidence?: CampaignRuleConfidence;
+  sourceText?: string;
+  aiAssisted?: boolean;
+  manualConfirmable?: boolean;
+  suggestedFix?: CampaignSuggestedFix;
+}
+
+export interface CampaignComplianceReport {
+  campaignId: string;
+  campaignName: string;
+  rules: CampaignRuleCheckItem[];
+  counts: {
+    total: number;
+    passed: number;
+    failed: number;
+    warnings: number;
+    notChecked: number;
+    unclear: number;
+    failedMandatory: number;
+  };
+  disclaimer: string;
+}
+

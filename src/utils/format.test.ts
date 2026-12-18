@@ -137,3 +137,34 @@ test('formatRelativeTimeLabel and snapTimeToStep format and quantize timestamps 
   assert.equal(snapTimeToStep(35, 0.25, 0, 30), 30);
 });
 
+import { computeAssCaptionBoxStyle, normalizeUnitMixRatio } from './format.ts';
+
+test('normalizeUnitMixRatio clamps 0..1 values and converts legacy 0..100 values cleanly', () => {
+  assert.equal(normalizeUnitMixRatio(undefined, 0.65), 0.65);
+  assert.equal(normalizeUnitMixRatio(0.45, 0), 0.45);
+  assert.equal(normalizeUnitMixRatio(65, 0.65), 0.65);
+  assert.equal(normalizeUnitMixRatio(140, 0), 1);
+  assert.equal(normalizeUnitMixRatio(-0.3, 0.5), 0);
+});
+
+test('computeAssCaptionBoxStyle builds opaque box ASS style only when enabled on eligible styles', () => {
+  assert.equal(
+    computeAssCaptionBoxStyle({ style: 'hormozi', captionBgEnabled: false, scaleFactor: 1 }),
+    null
+  );
+  assert.equal(
+    computeAssCaptionBoxStyle({ style: 'clean', captionBgEnabled: true, captionBgOpacity: 0.8, scaleFactor: 1 }),
+    null
+  );
+  const box = computeAssCaptionBoxStyle({
+    style: 'hormozi',
+    captionBgEnabled: true,
+    captionBgOpacity: 0.72,
+    scaleFactor: 1.5,
+  });
+  assert.ok(box);
+  assert.equal(box.borderStyle, 3);
+  assert.equal(box.outlineColor, '&H47110D09');
+  assert.equal(box.outline, 21);
+});
+

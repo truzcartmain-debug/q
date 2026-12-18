@@ -1,6 +1,44 @@
 import { CaptionBeat, ClipCandidate } from '../types';
 import { applyMaxWordsToCaptionBeats } from '../lib/captionPhrase';
 
+export function normalizeUnitMixRatio(raw: unknown, fallback = 0): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return Math.max(0, Math.min(1, fallback));
+  }
+  const scaled = raw > 1 ? raw / 100 : raw;
+  return Math.max(0, Math.min(1, scaled));
+}
+
+export function computeAssCaptionBoxStyle(opts: {
+  style: string;
+  captionBgEnabled?: boolean;
+  captionBgOpacity?: number;
+  scaleFactor: number;
+}): {
+  outlineColor: string;
+  backColor: string;
+  borderStyle: number;
+  outline: number;
+  shadow: number;
+} | null {
+  if (!opts.captionBgEnabled) return null;
+  if (opts.style === 'clean' || opts.style === 'serif' || opts.style === 'none') return null;
+  const opacity = Math.max(0.15, Math.min(1, normalizeUnitMixRatio(opts.captionBgOpacity, 0.72)));
+  const alphaHex = Math.round((1 - opacity) * 255)
+    .toString(16)
+    .padStart(2, '0')
+    .toUpperCase();
+  const scale = Number.isFinite(opts.scaleFactor) && opts.scaleFactor > 0 ? opts.scaleFactor : 1;
+  return {
+    // rgba(9, 13, 17, opacity) -> ASS &HAA110D09 (BGR)
+    outlineColor: `&H${alphaHex}110D09`,
+    backColor: '&H00000000',
+    borderStyle: 3,
+    outline: Math.max(8, Math.round(14 * scale)),
+    shadow: 0,
+  };
+}
+
 export function formatTimecode(seconds: number, showTenths = false): string {
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
   const mins = Math.floor(safe / 60);
