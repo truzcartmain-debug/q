@@ -1322,7 +1322,7 @@ export function StudioLeftSidebar({
                   );
                   const item: OnScreenTextItem = {
                     id: `os_${Date.now().toString(36)}`,
-                    text: 'Watch till the end',
+                    text: 'POV: trying to act normal',
                     start,
                     end,
                   };

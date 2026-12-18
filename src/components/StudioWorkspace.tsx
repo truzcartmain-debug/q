@@ -33,6 +33,7 @@ import {
   NeonOutlineFontWeight,
   OnScreenTextAiMode,
   OnScreenTextAnimation,
+  OnScreenTextItem,
   SavedClipPreset,
   SfxCue,
   SfxId,
@@ -142,8 +143,9 @@ interface StudioWorkspaceProps {
   onGenerateOnScreenText: (
     clip: ClipCandidate,
     mode: OnScreenTextAiMode,
-    customPrompt: string
-  ) => Promise<void>;
+    customPrompt: string,
+    opts?: { preserveExistingOverlayStyle?: boolean; projectId?: string }
+  ) => Promise<OnScreenTextItem[] | void | null>;
   onAutoSfx: (clip: ClipCandidate, intensity: SfxIntensity) => Promise<void>;
   onRegenerateAllAi: (
     clip: ClipCandidate,
@@ -881,11 +883,15 @@ export function StudioWorkspace({
     }
   };
 
-  const handleGenerateOnScreen = async () => {
+  const handleGenerateOnScreen = async (
+    modeOverride?: OnScreenTextAiMode,
+    opts?: { preserveExistingOverlayStyle?: boolean }
+  ) => {
     if (!activeClip || isGeneratingOnScreen) return;
+    const effectiveMode = modeOverride || onScreenAiMode;
     setIsGeneratingOnScreen(true);
     try {
-      await onGenerateOnScreenText(activeClip, onScreenAiMode, onScreenPrompt.trim());
+      await onGenerateOnScreenText(activeClip, effectiveMode, onScreenPrompt.trim(), opts);
     } finally {
       setIsGeneratingOnScreen(false);
     }

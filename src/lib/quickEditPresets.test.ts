@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_QUICK_CONTROLS_SCHEMA,
   QUICK_EDIT_PRESETS,
+  RELATABLE_ON_SCREEN_TEXT_PRESET_ID,
   SPLIT_SCREEN_STREAMER_REACTION_PRESET_ID,
   applyQuickEditPresetToClip,
   createBaselineOriginalClip,
@@ -10,6 +11,7 @@ import {
   hasManualEditsSincePreset,
   scaleClipEffectIntensity,
 } from './quickEditPresets.ts';
+import { isGenericClickbaitText } from './relatableOnScreenText.ts';
 import type { ClipCandidate } from '../types.ts';
 
 function makeClip(overrides: Partial<ClipCandidate> = {}): ClipCandidate {
@@ -36,7 +38,7 @@ function makeClip(overrides: Partial<ClipCandidate> = {}): ClipCandidate {
   };
 }
 
-test('removes all 10 old built-in presets and exposes Split Screen Streamer Reaction', () => {
+test('keeps old 10 generic presets removed and exposes Split Screen Streamer Reaction and Relatable On-Screen Text', () => {
   const removedNames = [
     'Clean Captions',
     'Dynamic Captions',
@@ -55,9 +57,33 @@ test('removes all 10 old built-in presets and exposes Split Screen Streamer Reac
     assert.equal(names.includes(oldName), false, `Expected old preset "${oldName}" to be removed`);
   }
 
-  assert.equal(QUICK_EDIT_PRESETS.length, 1);
+  assert.equal(QUICK_EDIT_PRESETS.length, 2);
   assert.equal(QUICK_EDIT_PRESETS[0].id, SPLIT_SCREEN_STREAMER_REACTION_PRESET_ID);
   assert.equal(QUICK_EDIT_PRESETS[0].name, 'Split Screen Streamer Reaction');
+  assert.equal(QUICK_EDIT_PRESETS[1].id, RELATABLE_ON_SCREEN_TEXT_PRESET_ID);
+  assert.equal(QUICK_EDIT_PRESETS[1].name, 'Relatable On-Screen Text');
+});
+
+test('Relatable On-Screen Text preset applies readable POV card styling and strips clickbait overlays', () => {
+  const preset = getQuickEditPresetById(RELATABLE_ON_SCREEN_TEXT_PRESET_ID)!;
+  assert.ok(preset);
+  assert.equal(preset.settings.onScreenTextEnabled, true);
+  assert.equal(preset.settings.onScreenTextStyle, 'white-box');
+  assert.equal(preset.settings.onScreenTextPosition, 'upper-middle');
+  assert.equal(preset.settings.captionPosition, 'bottom');
+
+  const clipWithClickbait = makeClip({
+    onScreenTextEnabled: true,
+    onScreenTexts: [{ id: 'cb1', text: 'WAIT FOR THE ENDING', start: 10, end: 14 }],
+  });
+  const applied = applyQuickEditPresetToClip(clipWithClickbait, preset);
+  assert.equal(applied.quickEditPresetId, RELATABLE_ON_SCREEN_TEXT_PRESET_ID);
+  assert.equal(applied.onScreenTextEnabled, true);
+  assert.ok((applied.onScreenTexts?.length || 0) >= 1);
+  for (const item of applied.onScreenTexts || []) {
+    assert.equal(isGenericClickbaitText(item.text), false, `Expected non-clickbait text, got "${item.text}"`);
+    assert.ok(item.start >= clipWithClickbait.startTime && item.end <= clipWithClickbait.endTime);
+  }
 });
 
 test('Split Screen Streamer Reaction applies 9:16 split-screen with non-distorted defaults and preserves manual facecam override', () => {

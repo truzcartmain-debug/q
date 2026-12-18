@@ -30,6 +30,7 @@ import {
   ExportRecord,
   HookAnalysis,
   OnScreenTextAiMode,
+  OnScreenTextItem,
   SavedClipPreset,
   SfxIntensity,
   SubtitleLanguage,
@@ -2135,13 +2136,18 @@ export default function App() {
   const handleGenerateOnScreenText = async (
     clip: ClipCandidate,
     mode: OnScreenTextAiMode,
-    customPrompt: string
-  ) => {
-    if (!activeProject) return;
+    customPrompt: string,
+    opts?: { preserveExistingOverlayStyle?: boolean; projectId?: string }
+  ): Promise<OnScreenTextItem[] | null> => {
+    const targetProject =
+      (opts?.projectId ? projectsRef.current.find((p) => p.id === opts.projectId) : null) ||
+      quickEditProject ||
+      activeProject;
+    if (!targetProject) return null;
     setErrorMessage(null);
     try {
       const res = await apiFetch(
-        `/api/videos/${activeProject.id}/clips/${clip.id}/onscreen-text`,
+        `/api/videos/${targetProject.id}/clips/${clip.id}/onscreen-text`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2150,6 +2156,8 @@ export default function App() {
             endTime: clip.endTime,
             title: clip.title,
             hook: clip.hook,
+            reason: clip.reason,
+            category: clip.category,
             mode,
             customPrompt,
             captions: clip.captions,
@@ -2161,17 +2169,28 @@ export default function App() {
         error?: string;
       }>(res);
       if (!res.ok) throw new Error(data.error || 'Failed to generate on-screen text.');
-      handleUpdateClip(clip.id, {
-        onScreenTextEnabled: true,
-        onScreenTextStyle: clip.onScreenTextStyle || 'white-box',
-        onScreenTextAnimation: clip.onScreenTextAnimation || 'none',
-        onScreenTextPosition: clip.onScreenTextPosition || 'top',
-        onScreenTexts: data.onScreenTexts || [],
-      });
+      const nextTexts = data.onScreenTexts || [];
+      if (opts?.preserveExistingOverlayStyle) {
+        handleUpdateClip(clip.id, {
+          onScreenTextEnabled: true,
+          onScreenTexts: nextTexts,
+        });
+      } else {
+        handleUpdateClip(clip.id, {
+          onScreenTextEnabled: true,
+          onScreenTextStyle: clip.onScreenTextStyle || 'white-box',
+          onScreenTextAnimation: clip.onScreenTextAnimation || (mode === 'relatable' ? 'fade-in' : 'none'),
+          onScreenTextPosition:
+            clip.onScreenTextPosition || (mode === 'relatable' ? 'upper-middle' : 'top'),
+          onScreenTexts: nextTexts,
+        });
+      }
+      return nextTexts;
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Failed to generate on-screen text.'
       );
+      return null;
     }
   };
 
@@ -2923,11 +2942,16 @@ export default function App() {
               }
             }}
             onUpdateClip={handleUpdateClip}
+            onGenerateOnScreenText={handleGenerateOnScreenText}
             canUndo={canUndoClip}
             onUndo={handleUndoClipEdit}
             currentTime={currentTime}
             onTimeUpdate={setCurrentTime}
             seekRequest={seekRequest}
+            onSeekTo={(t) => {
+              setCurrentTime(t);
+              setSeekRequest({ time: t, seq: Date.now() });
+            }}
             onExportClip={handleExportClip}
             exportsForProject={exportsList.filter((e) => e.projectId === quickEditProject.id)}
             onOpenAdvancedStudio={() => {

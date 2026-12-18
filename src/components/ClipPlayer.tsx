@@ -3982,7 +3982,12 @@ export function ClipPlayer({
                 style={{
                   left: `${osX}%`,
                   top: `${osY}%`,
-                  transform: 'translate(-50%, -50%)',
+                  transform:
+                    osY <= 14
+                      ? 'translate(-50%, -15%)'
+                      : osY >= 86
+                      ? 'translate(-50%, -85%)'
+                      : 'translate(-50%, -50%)',
                   width: osBoxW > 0 ? 'auto' : '90%',
                 }}
                 onPointerDown={handleOsPointerDown}

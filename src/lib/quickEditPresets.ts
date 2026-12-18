@@ -5,6 +5,10 @@ import type {
   StudioContentType,
 } from '../types.ts';
 import { applyPresetSettingsToClip } from './presets.ts';
+import {
+  buildContextAwareRelatableFallback,
+  isGenericClickbaitText,
+} from './relatableOnScreenText.ts';
 
 export type QuickEditPresetCategory = 'All' | 'Streamer' | 'Custom';
 
@@ -111,10 +115,12 @@ export const DEFAULT_QUICK_CONTROLS_SCHEMA: Record<QuickEditSectionKey, QuickEdi
 };
 
 export const SPLIT_SCREEN_STREAMER_REACTION_PRESET_ID = 'split-screen-streamer-reaction';
+export const RELATABLE_ON_SCREEN_TEXT_PRESET_ID = 'relatable-on-screen-text';
 
 /**
- * Only custom preset shipped in Quick Edit after removing all 10 built-in presets:
- * 9:16 vertical split screen combining gameplay + streamer facecam independently without stretching.
+ * Curated Quick Edit presets:
+ * 1) Split Screen Streamer Reaction (9:16 gameplay + facecam)
+ * 2) Relatable On-Screen Text (catchy, natural moment-timed POV overlays)
  */
 export const QUICK_EDIT_PRESETS: QuickEditPreset[] = [
   {
@@ -130,8 +136,8 @@ export const QUICK_EDIT_PRESETS: QuickEditPreset[] = [
     visualPreview: {
       bgGradient: 'linear-gradient(180deg, #1E1B4B 0%, #090D16 42%, #0F172A 100%)',
       accentHex: '#8B5CF6',
-      captionLine1: 'WAIT FOR',
-      captionLine2: 'THE REACTION',
+      captionLine1: 'SPLIT Cam',
+      captionLine2: 'GAMEPLAY',
       captionTextHex: '#FFFFFF',
       captionHighlightHex: '#FACC15',
       wordByWord: true,
@@ -185,6 +191,71 @@ export const QUICK_EDIT_PRESETS: QuickEditPreset[] = [
       autoLevelAudio: true,
     },
   },
+  {
+    id: RELATABLE_ON_SCREEN_TEXT_PRESET_ID,
+    name: 'Relatable On-Screen Text',
+    category: 'Custom',
+    description:
+      'Catchy, natural POV & emotional overlays synced to the exact funny or relatable moment—zero clickbait, easy to read at a glance.',
+    summaryTags: ['Relatable POV', 'Moment-Timed', 'Zero Clickbait'],
+    recommendedFor: ['talking-head', 'podcast', 'gaming', 'general'],
+    defaultIntensity: 35,
+    relevantControls: DEFAULT_QUICK_CONTROLS_SCHEMA,
+    visualPreview: {
+      bgGradient: 'linear-gradient(180deg, #171530 0%, #101426 55%, #090814 100%)',
+      accentHex: '#38BDF8',
+      showHookBar: true,
+      hookBarText: 'POV: my brain at 2am',
+      hookBarBg: '#FFFFFF',
+      hookBarTextHex: '#090812',
+      captionLine1: 'that is',
+      captionLine2: 'literally me',
+      captionTextHex: '#F8FAFC',
+      captionHighlightHex: '#38BDF8',
+      wordByWord: false,
+      minimalFrame: true,
+    },
+    settings: {
+      videoMode: 'standard',
+      contentType: 'talking-head',
+      aspectRatio: '9:16',
+      cropMode: 'fill',
+      focusX: 0.5,
+      focusY: 0.45,
+      videoZoom: 1,
+      colorGrade: 'studio-hd',
+      sharpness: 12,
+      sharpnessEdge: 14,
+      ccBrightness: 2,
+      ccContrast: 4,
+      ccSaturation: 4,
+      beatPulse: false,
+      impactShake: false,
+      impactFlash: false,
+      endingEffect: 'none',
+      captionStyle: 'clean',
+      captionAnimation: 'word-pop',
+      captionMode: 'phrase',
+      captionMaxWords: 4,
+      captionPosition: 'bottom',
+      captionX: 50,
+      captionY: 82,
+      captionSize: 'md',
+      captionBgEnabled: false,
+      onScreenTextEnabled: true,
+      onScreenTextStyle: 'white-box',
+      onScreenTextAnimation: 'fade-in',
+      onScreenTextPosition: 'upper-middle',
+      onScreenTextX: 50,
+      onScreenTextY: 20,
+      onScreenTextSize: 1.05,
+      sfxEnabled: false,
+      backgroundMusicEnabled: false,
+      clipVolume: 1,
+      voiceEnhance: true,
+      autoLevelAudio: true,
+    },
+  },
 ];
 
 export function getQuickEditPresetById(id?: string | null): QuickEditPreset | null {
@@ -192,8 +263,11 @@ export function getQuickEditPresetById(id?: string | null): QuickEditPreset | nu
   return QUICK_EDIT_PRESETS.find((p) => p.id === id) || null;
 }
 
-export function getRecommendedPresetIds(_contentType: StudioContentType): string[] {
-  return [SPLIT_SCREEN_STREAMER_REACTION_PRESET_ID];
+export function getRecommendedPresetIds(contentType: StudioContentType): string[] {
+  if (contentType === 'gaming') {
+    return [SPLIT_SCREEN_STREAMER_REACTION_PRESET_ID, RELATABLE_ON_SCREEN_TEXT_PRESET_ID];
+  }
+  return [RELATABLE_ON_SCREEN_TEXT_PRESET_ID, SPLIT_SCREEN_STREAMER_REACTION_PRESET_ID];
 }
 
 export interface OrderedQuickEditPreset {
@@ -245,7 +319,23 @@ export function applyQuickEditPresetToClip(
     clip.splitTopCrop;
 
   let nextOnScreenTexts: OnScreenTextItem[] | undefined = clip.onScreenTexts;
-  if (preset.settings.onScreenTextEnabled) {
+  if (preset.id === RELATABLE_ON_SCREEN_TEXT_PRESET_ID) {
+    const existingNonClickbait = (clip.onScreenTexts || []).filter(
+      (item) => item?.text?.trim() && !isGenericClickbaitText(item.text)
+    );
+    nextOnScreenTexts =
+      existingNonClickbait.length > 0
+        ? existingNonClickbait
+        : buildContextAwareRelatableFallback({
+            startTime: clip.startTime,
+            endTime: clip.endTime,
+            title: clip.title,
+            hook: clip.hook,
+            reason: clip.reason,
+            category: clip.category,
+            captions: clip.captions,
+          });
+  } else if (preset.settings.onScreenTextEnabled) {
     if (!Array.isArray(clip.onScreenTexts) || clip.onScreenTexts.length === 0) {
       nextOnScreenTexts = [
         {
@@ -281,24 +371,37 @@ export function resetClipToPresetDefaults(
   clip: ClipCandidate,
   preset: QuickEditPreset
 ): ClipCandidate {
+  const defaultRelatableTexts =
+    preset.id === RELATABLE_ON_SCREEN_TEXT_PRESET_ID
+      ? buildContextAwareRelatableFallback({
+          startTime: clip.startTime,
+          endTime: clip.endTime,
+          title: clip.title,
+          hook: clip.hook,
+          reason: clip.reason,
+          category: clip.category,
+          captions: clip.captions,
+        })
+      : preset.settings.onScreenTextEnabled
+      ? [
+          {
+            id: `ost_reset_${Date.now().toString(36)}`,
+            text: defaultHookTextForClip(clip),
+            start: clip.startTime,
+            end: Math.min(
+              clip.endTime,
+              clip.startTime + Math.min(4.5, Math.max(1.5, clip.endTime - clip.startTime))
+            ),
+          },
+        ]
+      : clip.onScreenTexts;
+
   return applyQuickEditPresetToClip(
     {
       ...clip,
       facecamManualOverride: false,
       facecamAutoDetected: false,
-      onScreenTexts: preset.settings.onScreenTextEnabled
-        ? [
-            {
-              id: `ost_reset_${Date.now().toString(36)}`,
-              text: defaultHookTextForClip(clip),
-              start: clip.startTime,
-              end: Math.min(
-                clip.endTime,
-                clip.startTime + Math.min(4.5, Math.max(1.5, clip.endTime - clip.startTime))
-              ),
-            },
-          ]
-        : clip.onScreenTexts,
+      onScreenTexts: defaultRelatableTexts,
       gamingHookBanner: preset.settings.gamingHookBanner?.enabled
         ? {
             ...preset.settings.gamingHookBanner,

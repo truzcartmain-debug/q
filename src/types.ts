@@ -59,7 +59,7 @@ export type OnScreenTextAnimation =
   | 'typewriter'
   | 'none';
 export type OnScreenTextPosition = 'top' | 'upper-middle' | 'lower-middle';
-export type OnScreenTextAiMode = 'hook' | 'callouts' | 'full';
+export type OnScreenTextAiMode = 'hook' | 'callouts' | 'full' | 'relatable';
 
 export type GamingHookBannerFont =
   | 'Barlow Condensed'

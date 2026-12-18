@@ -52,6 +52,10 @@ import {
   computeCinematicGlowHammerWindows,
 } from "./server/mediaPipeline.ts";
 import {
+  buildContextAwareRelatableFallback,
+  sanitizeRelatableOnScreenTexts,
+} from "./src/lib/relatableOnScreenText.ts";
+import {
   computeNeonOutlineMetrics,
   getCinematicNeonWordTimeline,
   getNeonOutlineTimeline,
@@ -8156,12 +8160,15 @@ async function generateClipCaptionsWithGemini(
 async function generateOnScreenTextForClip(
   project: ProjectInternal,
   params: {
+    clipId?: string;
     startTime: number;
     endTime: number;
-    mode: "hook" | "callouts" | "full";
+    mode: "hook" | "callouts" | "full" | "relatable";
     customPrompt?: string;
     title?: string;
     hook?: string;
+    reason?: string;
+    category?: string;
     captions?: CaptionBeat[];
   }
 ): Promise<OnScreenTextItem[]> {
@@ -8174,11 +8181,41 @@ async function generateOnScreenTextForClip(
   const dur = Math.max(1, endTime - startTime);
   const mode = params.mode || "hook";
   const customPrompt = String(params.customPrompt || "").trim();
-  const title = String(params.title || "").trim();
-  const hook = String(params.hook || "").trim();
-  const captions = Array.isArray(params.captions) ? params.captions : [];
+  const matchedClip = params.clipId
+    ? project.clips.find((c) => c.id === params.clipId)
+    : undefined;
+  const title = String(params.title || matchedClip?.title || "").trim();
+  const hook = String(params.hook || matchedClip?.hook || "").trim();
+  const reason = String(params.reason || matchedClip?.reason || "").trim();
+  const category = String(params.category || matchedClip?.category || "").trim();
+
+  let captions = Array.isArray(params.captions) ? params.captions : [];
+  if (captions.length === 0 && Array.isArray(project.transcript) && project.transcript.length > 0) {
+    captions = project.transcript
+      .filter((t) => t.end > startTime - 0.5 && t.start < endTime + 0.5 && t.text?.trim())
+      .map((t, i) => ({
+        id: `tr_${i}`,
+        start: clamp(t.start, startTime, endTime),
+        end: clamp(t.end, startTime + 0.4, endTime),
+        text: t.text.trim(),
+      }));
+  }
+
+  const relatableContext = {
+    startTime,
+    endTime,
+    title,
+    hook,
+    reason,
+    category,
+    customPrompt,
+    captions,
+  };
 
   const buildLocalOnScreenTextItems = (): OnScreenTextItem[] => {
+    if (mode === "relatable") {
+      return buildContextAwareRelatableFallback(relatableContext);
+    }
     const cleanedHook = hook.replace(/·.*$/, "").trim();
     const rawText = cleanedHook
       ? cleanedHook
@@ -8220,25 +8257,82 @@ async function generateOnScreenTextForClip(
   }
 
   const transcriptSnippet = captions
-    .map((c) => `[${Math.max(0, c.start - startTime).toFixed(1)}s] ${c.text}`)
-    .join(" ");
+    .map(
+      (c) =>
+        `[${Math.max(0, c.start - startTime).toFixed(1)}s–${Math.max(
+          0.5,
+          Math.min(dur, c.end - startTime)
+        ).toFixed(1)}s] ${c.text}`
+    )
+    .join(" | ");
 
   const ai = getAiClientOrNull();
-  const modeInstruction =
-    mode === "hook"
-      ? `Create 1 high-retention opening hook overlay (3 to 7 words max) shown during the first 4.5 seconds (start: 0.0, end: ${Math.min(
-          dur,
-          4.5
-        ).toFixed(1)}).`
-      : mode === "full"
-      ? `Create 1 punchy persistent headline (3 to 7 words max) displayed across the entire clip (start: 0.0, end: ${dur.toFixed(
-          1
-        )}).`
-      : `Create 2 to 3 timed on-screen callout overlays (3 to 6 words each) summarizing key shifts/takeaways across [0.0, ${dur.toFixed(
-          1
-        )}].`;
+  const idealRelatableCount = dur >= 18 ? "2 to 3" : dur >= 10 ? "1 to 2" : "1";
+  const visualUnderstandingNotes = matchedClip?.aiVideoUnderstanding
+    ? [
+        matchedClip.aiVideoUnderstanding.summary,
+        ...(matchedClip.aiVideoUnderstanding.reactions || [])
+          .filter((r) => r.time >= startTime - 0.5 && r.time <= endTime + 0.5)
+          .slice(0, 4)
+          .map(
+            (r) =>
+              `[${Math.max(0, r.time - startTime).toFixed(1)}s] reaction: ${r.emotion}`
+          ),
+        ...(matchedClip.aiVideoUnderstanding.scenes || [])
+          .filter((s) => s.end > startTime && s.start < endTime)
+          .slice(0, 3)
+          .map(
+            (s) =>
+              `[${Math.max(0, s.start - startTime).toFixed(1)}s] scene: ${s.description}`
+          ),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
 
-  const promptBody = `You are a short-form viral video editor writing bold on-screen text overlays (NOT spoken subtitles — visual hook headlines and callouts placed near the top of a short).
+  const promptBody =
+    mode === "relatable"
+      ? `You are a sharp short-form social media creator writing RELATABLE on-screen text overlays (POV / candid inner thoughts / self-aware humor) for TikTok, Reels, and Shorts.
+
+Video Summary: "${project.summary || ""}"
+Video Mode: ${project.videoMode || "standard"}
+Clip Title: "${title}"
+Category: "${category || "General"}"
+Why This Moment Hits (Context/Emotion/Humor): "${reason || hook || "Natural candid moment"}"
+${visualUnderstandingNotes ? `Visual/Scene Notes: "${visualUnderstandingNotes}"` : ""}
+Clip Duration: ${dur.toFixed(2)}s
+Timestamped Spoken Captions (0.0s to ${dur.toFixed(2)}s): ${
+          transcriptSnippet || "No spoken captions; base on clip context, title, and emotional beat."
+        }
+${customPrompt ? `Audience / Tone Direction: "${customPrompt}"` : ""}
+
+Task: Create ${idealRelatableCount} relatable, catchy, natural on-screen text overlay(s) timed directly to the exact moment(s) in [0.0, ${dur.toFixed(
+          2
+        )}].
+
+Strict Rules:
+- Make the viewer think "that's literally me" or smile at the shared human experience, emotion, awkwardness, struggle, or humor in this exact clip.
+- Keep each line short, natural, and effortless to read on mobile (3 to 9 words max; natural sentence/POV casing — NOT all-caps shouting).
+- Anchor [start, end] tightly to the relevant spoken beat, reaction, or punchline (each hold ~2.2s to 4.5s, never overlapping each other, within 0.0 to ${dur.toFixed(
+          2
+        )}).
+- STRICTLY FORBIDDEN: generic clickbait ("WAIT FOR IT", "WATCH TILL THE END", "SHOCKING", "YOU WON'T BELIEVE", "THIS IS CRAZY", "KEY MOMENT"), generic filler, or copying the spoken subtitles verbatim.`
+      : (() => {
+          const modeInstruction =
+            mode === "hook"
+              ? `Create 1 high-retention opening hook overlay (3 to 7 words max) shown during the first 4.5 seconds (start: 0.0, end: ${Math.min(
+                  dur,
+                  4.5
+                ).toFixed(1)}).`
+              : mode === "full"
+              ? `Create 1 punchy persistent headline (3 to 7 words max) displayed across the entire clip (start: 0.0, end: ${dur.toFixed(
+                  1
+                )}).`
+              : `Create 2 to 3 timed on-screen callout overlays (3 to 6 words each) summarizing key shifts/takeaways across [0.0, ${dur.toFixed(
+                  1
+                )}].`;
+
+          return `You are a short-form viral video editor writing bold on-screen text overlays (NOT spoken subtitles — visual hook headlines and callouts placed near the top of a short).
 Clip Title: "${title}"
 Clip Hook: "${hook}"
 Clip Duration: ${dur.toFixed(2)}s
@@ -8249,6 +8343,7 @@ Task: ${modeInstruction}
 Rules:
 - Keep every overlay crisp, scannable, and 3 to 7 words max.
 - Return start and end timestamps RELATIVE TO 0.0 seconds (within 0.0 to ${dur.toFixed(2)}).`;
+        })();
 
   const responseSchema = {
     type: Type.ARRAY,
@@ -8280,10 +8375,16 @@ Rules:
     }
     items = parsedItems;
   } catch (err) {
-    if (getActiveAiMode() === "resilient") {
+    if (getActiveAiMode() === "resilient" || mode === "relatable") {
       return buildLocalOnScreenTextItems();
     }
     throw err;
+  }
+
+  if (mode === "relatable") {
+    return sanitizeRelatableOnScreenTexts(items, relatableContext, {
+      timestampsAreRelativeToZero: true,
+    });
   }
 
   return items
@@ -12771,19 +12872,28 @@ CRITICAL ACCURACY RULES:
         startTime + 1,
         project.duration
       );
-      const mode = (req.body?.mode || "hook") as "hook" | "callouts" | "full";
+      const rawMode = String(req.body?.mode || "hook");
+      const mode: "hook" | "callouts" | "full" | "relatable" =
+        rawMode === "callouts" || rawMode === "full" || rawMode === "relatable"
+          ? rawMode
+          : "hook";
       const customPrompt = String(req.body?.customPrompt || "").trim();
       const title = String(req.body?.title || "").trim();
       const hook = String(req.body?.hook || "").trim();
+      const reason = String(req.body?.reason || "").trim();
+      const category = String(req.body?.category || "").trim();
       const captions = Array.isArray(req.body?.captions) ? (req.body.captions as CaptionBeat[]) : [];
 
       const onScreenTexts = await generateOnScreenTextForClip(project, {
+        clipId: req.params.clipId,
         startTime,
         endTime,
         mode,
         customPrompt,
         title,
         hook,
+        reason,
+        category,
         captions,
       });
 
@@ -12792,7 +12902,9 @@ CRITICAL ACCURACY RULES:
         existing.onScreenTextEnabled = true;
         existing.onScreenTexts = onScreenTexts;
         if (!existing.onScreenTextStyle) existing.onScreenTextStyle = "white-box";
-        if (!existing.onScreenTextPosition) existing.onScreenTextPosition = "top";
+        if (!existing.onScreenTextPosition) {
+          existing.onScreenTextPosition = mode === "relatable" ? "upper-middle" : "top";
+        }
         saveProjects();
       }
 
