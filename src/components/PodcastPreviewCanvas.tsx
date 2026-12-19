@@ -770,6 +770,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
             }}
             onError={() => {
               if (primaryBlobLoadingRef.current || primaryBlobUrl) return;
+              if ((project.sizeBytes ?? 0) > 45 * 1024 * 1024) return;
               primaryBlobLoadingRef.current = true;
               const fallbackPath = `/api/videos/${encodeURIComponent(project.id)}/preview`;
               void fetchBinaryInChunks(fallbackPath, 'video/mp4')
@@ -1282,6 +1283,14 @@ function drawPodcastWatermark(
       y = outH - 32;
       align = 'right';
       break;
+    case 'custom': {
+      const xPct = typeof wm.x === 'number' ? clampNum(wm.x, 0, 100) : 50;
+      const yPct = typeof wm.y === 'number' ? clampNum(wm.y, 0, 100) : 92;
+      x = outW * (xPct / 100);
+      y = outH * (yPct / 100);
+      align = 'center';
+      break;
+    }
   }
 
   const logoH = hasLogo ? 36 * sz * scaleFactor : 0;

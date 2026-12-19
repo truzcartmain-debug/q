@@ -20,6 +20,8 @@ import {
   Layers,
   Mic,
   MoreVertical,
+  Pin,
+  PinOff,
   Play,
   RefreshCw,
   Scissors,
@@ -65,8 +67,10 @@ import { AI_EDIT_STYLES } from '../lib/autoEditTimeline';
 import {
   type CachedLocalVideoMeta,
   dedupeUniqueSourceProjects,
-  isProjectCachedInVault,
+  findMatchingVaultEntry,
+  getClearableVaultEntries,
 } from '../lib/videoReuse';
+import type { LocalVaultStorageStatus } from '../lib/localVideoVault';
 import { CollapsibleToolGroup } from './StudioToolSystem';
 import type { WorkspaceTab } from './TopBar';
 
@@ -98,12 +102,19 @@ interface UploadWorkspaceProps {
   ) => void;
   onDeleteProject: (projectId: string) => void;
   localVaultEntries?: CachedLocalVideoMeta[];
+  localVaultStatus?: LocalVaultStorageStatus | null;
   restorableVaultEntries?: CachedLocalVideoMeta[];
   onRestoreVaultEntry?: (
     entry: CachedLocalVideoMeta,
     action: 'studio' | 'new-clips' | 'podcast'
   ) => void;
   onRemoveVaultEntry?: (cacheKey: string) => void;
+  onTogglePinVaultEntry?: (cacheKey: string, pinned: boolean) => void;
+  onProtectVaultStorage?: () => void;
+  onClearUnusedVaultEntries?: () => void;
+  vaultNotice?: { tone: 'success' | 'warning' | 'info'; text: string } | null;
+  onDismissVaultNotice?: () => void;
+  vaultSaveProgress?: { fileName: string; percent: number } | null;
   reuseNotice?: { text: string; projectId: string } | null;
   onDismissReuseNotice?: () => void;
   uploadProgress: {
@@ -154,9 +165,16 @@ export function UploadWorkspace({
   onReuseProject,
   onDeleteProject,
   localVaultEntries = [],
+  localVaultStatus = null,
   restorableVaultEntries = [],
   onRestoreVaultEntry,
   onRemoveVaultEntry,
+  onTogglePinVaultEntry,
+  onProtectVaultStorage,
+  onClearUnusedVaultEntries,
+  vaultNotice = null,
+  onDismissVaultNotice,
+  vaultSaveProgress = null,
   reuseNotice = null,
   onDismissReuseNotice,
   uploadProgress,
@@ -1186,7 +1204,13 @@ export function UploadWorkspace({
                       <div className="flex items-center justify-between text-xs">
                         <label className="font-medium text-slate-300">Minimum Clip Length</label>
                         <span className="font-mono text-violet-300 font-semibold tabular-nums">
-                          {settings.minDuration === 0 ? 'Auto' : `${settings.minDuration}s min`}
+                          {settings.minDuration === 0
+                            ? 'Auto'
+                            : `${settings.minDuration}s min${
+                                ![0, 5, 7, 10, 15, 20, 30].includes(settings.minDuration)
+                                  ? ' (Custom)'
+                                  : ''
+                              }`}
                         </span>
                       </div>
                       <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
@@ -1225,6 +1249,43 @@ export function UploadWorkspace({
                           );
                         })}
                       </div>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <label
+                          htmlFor="custom-min-duration-input"
+                          className="text-[11px] text-slate-400 shrink-0"
+                        >
+                          Custom min:
+                        </label>
+                        <div className="relative flex-1 max-w-[140px]">
+                          <input
+                            id="custom-min-duration-input"
+                            type="number"
+                            min={0}
+                            max={300}
+                            step={1}
+                            value={settings.minDuration === 0 ? '' : settings.minDuration}
+                            placeholder="0 (Auto)"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed =
+                                raw === '' ? 0 : Math.max(0, Math.min(300, Math.round(Number(raw) || 0)));
+                              const curMax = settings.maxDuration || 0;
+                              const nextMax =
+                                curMax > 0 && parsed > curMax ? parsed : curMax;
+                              onSettingsChange({
+                                ...settings,
+                                minDuration: parsed,
+                                maxDuration: nextMax,
+                              });
+                            }}
+                            className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] pl-2.5 pr-7 py-1 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 tabular-nums"
+                          />
+                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500">
+                            s
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-500">0–300 sec (0 = Auto)</span>
+                      </div>
                     </div>
 
                     <div className="space-y-2">
@@ -1233,7 +1294,11 @@ export function UploadWorkspace({
                         <span className="font-mono text-violet-300 font-semibold tabular-nums">
                           {(settings.maxDuration || 0) === 0
                             ? 'Auto'
-                            : `${settings.maxDuration}s max`}
+                            : `${settings.maxDuration}s max${
+                                ![0, 17, 25, 30, 45, 60, 90].includes(settings.maxDuration || 0)
+                                  ? ' (Custom)'
+                                  : ''
+                              }`}
                         </span>
                       </div>
                       <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
@@ -1272,6 +1337,44 @@ export function UploadWorkspace({
                             </button>
                           );
                         })}
+                      </div>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <label
+                          htmlFor="custom-max-duration-input"
+                          className="text-[11px] text-slate-400 shrink-0"
+                        >
+                          Custom max:
+                        </label>
+                        <div className="relative flex-1 max-w-[140px]">
+                          <input
+                            id="custom-max-duration-input"
+                            type="number"
+                            min={0}
+                            max={600}
+                            step={1}
+                            value={(settings.maxDuration || 0) === 0 ? '' : settings.maxDuration}
+                            placeholder="0 (Auto)"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed =
+                                raw === '' ? 0 : Math.max(0, Math.min(600, Math.round(Number(raw) || 0)));
+                              const nextMin =
+                                parsed > 0 && settings.minDuration > parsed
+                                  ? parsed
+                                  : settings.minDuration;
+                              onSettingsChange({
+                                ...settings,
+                                minDuration: nextMin,
+                                maxDuration: parsed,
+                              });
+                            }}
+                            className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] pl-2.5 pr-7 py-1 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 tabular-nums"
+                          />
+                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500">
+                            s
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-500">0–600 sec (0 = Auto)</span>
                       </div>
                     </div>
 
@@ -1942,6 +2045,142 @@ export function UploadWorkspace({
               </div>
             </div>
 
+            {/* On-Device Local Video Vault Storage Bar */}
+            {localVaultStatus && (() => {
+              const clearableEntries = getClearableVaultEntries(localVaultEntries);
+              const clearableBytes = clearableEntries.reduce(
+                (sum, e) => sum + Math.max(0, e.sizeBytes || 0),
+                0
+              );
+              const budgetBytes = Math.max(1, localVaultStatus.softBudgetBytes);
+              const usedPct = Math.min(
+                100,
+                Math.round((localVaultStatus.vaultBytesUsed / budgetBytes) * 100)
+              );
+              const browserFreeBytes =
+                localVaultStatus.browserQuotaBytes > 0
+                  ? Math.max(
+                      0,
+                      localVaultStatus.browserQuotaBytes - localVaultStatus.browserUsageBytes
+                    )
+                  : 0;
+              return (
+                <div className="rounded-xl border border-[#242042] bg-[#121022] px-4 py-3 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-violet-600/20 border border-violet-500/35 flex items-center justify-center shrink-0">
+                        <HardDrive className="w-4 h-4 text-violet-300" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-xs font-semibold text-slate-100">
+                            On-Device Video Vault
+                          </h3>
+                          <span className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#2F2A54] text-[10px] font-medium text-violet-200">
+                            {localVaultStatus.opfsAvailable ? 'OPFS Streaming' : 'Browser DB'}
+                          </span>
+                          {localVaultStatus.persisted ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+                              <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+                              <span>Protected</span>
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/35 text-[10px] font-medium text-amber-200">
+                              Standard Mode
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5">
+                          {formatBytes(localVaultStatus.vaultBytesUsed)} /{' '}
+                          {formatBytes(localVaultStatus.softBudgetBytes)} target
+                          {` · ${localVaultStatus.entryCount} saved`}
+                          {localVaultStatus.pinnedCount > 0
+                            ? ` (${localVaultStatus.pinnedCount} pinned)`
+                            : ''}
+                          {browserFreeBytes > 0
+                            ? ` · ${formatBytes(browserFreeBytes)} disk free`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {!localVaultStatus.persisted && onProtectVaultStorage && (
+                        <button
+                          type="button"
+                          onClick={onProtectVaultStorage}
+                          className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-emerald-200 hover:text-white cursor-pointer"
+                          title="Ask browser to keep saved videos permanently without auto-cleanup"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
+                          <span>Protect Storage</span>
+                        </button>
+                      )}
+                      {clearableEntries.length > 0 && onClearUnusedVaultEntries && (
+                        <button
+                          type="button"
+                          onClick={onClearUnusedVaultEntries}
+                          className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-slate-300 hover:text-red-300 cursor-pointer"
+                          title={`Delete ${clearableEntries.length} unpinned cached video(s) to free ${formatBytes(clearableBytes)}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            Clear Unpinned ({formatBytes(clearableBytes)})
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="w-full h-1.5 rounded-full bg-[#090814] overflow-hidden border border-[#221E3D]">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        usedPct >= 90
+                          ? 'bg-amber-500'
+                          : 'bg-gradient-to-r from-violet-500 to-sky-400'
+                      }`}
+                      style={{ width: `${Math.max(localVaultStatus.vaultBytesUsed > 0 ? 2 : 0, usedPct)}%` }}
+                    />
+                  </div>
+
+                  {vaultSaveProgress && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-violet-200">
+                      <span className="truncate">
+                        Saving "{vaultSaveProgress.fileName}" locally...
+                      </span>
+                      <span className="font-mono font-semibold tabular-nums shrink-0">
+                        {vaultSaveProgress.percent}%
+                      </span>
+                    </div>
+                  )}
+
+                  {vaultNotice && (
+                    <div
+                      className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-[11px] ${
+                        vaultNotice.tone === 'success'
+                          ? 'border-emerald-500/35 bg-emerald-950/40 text-emerald-200'
+                          : vaultNotice.tone === 'warning'
+                          ? 'border-amber-500/40 bg-amber-950/40 text-amber-200'
+                          : 'border-[#2E2A52] bg-[#181530] text-slate-200'
+                      }`}
+                    >
+                      <span>{vaultNotice.text}</span>
+                      {onDismissVaultNotice && (
+                        <button
+                          type="button"
+                          onClick={onDismissVaultNotice}
+                          aria-label="Dismiss storage notice"
+                          className="opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {projects.length === 0 && restorableVaultEntries.length === 0 ? (
               <div className="rounded-2xl border border-[#242042] bg-[#121022] px-6 py-10 text-center space-y-2.5">
                 <Film className="w-8 h-8 text-violet-400/70 mx-auto" aria-hidden="true" />
@@ -1962,7 +2201,8 @@ export function UploadWorkspace({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {visibleVideoCards.map((proj) => {
                     const isSelected = proj.id === activeProjectId;
-                    const cachedLocally = isProjectCachedInVault(proj, localVaultEntries);
+                    const vaultMatch = findMatchingVaultEntry(proj, localVaultEntries);
+                    const cachedLocally = Boolean(vaultMatch);
                     const menuOpen = openMenuProjectId === proj.id;
                     const modeText =
                       proj.videoMode === 'streamer'
@@ -2001,9 +2241,16 @@ export function UploadWorkspace({
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 opacity-80" />
 
-                          {cachedLocally && (
-                            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-emerald-950/85 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
-                              Cached
+                          {cachedLocally && vaultMatch && (
+                            <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/85 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+                              {vaultMatch.pinned && <Pin className="w-2.5 h-2.5" aria-hidden="true" />}
+                              <span>
+                                {vaultMatch.pinned
+                                  ? 'Pinned'
+                                  : vaultMatch.storageBackend === 'opfs'
+                                  ? 'OPFS Saved'
+                                  : 'Cached'}
+                              </span>
                             </span>
                           )}
 
@@ -2110,6 +2357,31 @@ export function UploadWorkspace({
                                         <span>Podcast Studio</span>
                                       </button>
                                     </>
+                                  )}
+                                  {vaultMatch && onTogglePinVaultEntry && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuProjectId(null);
+                                        onTogglePinVaultEntry(
+                                          vaultMatch.cacheKey,
+                                          !vaultMatch.pinned
+                                        );
+                                      }}
+                                      className="w-full px-3 py-1.5 text-left text-emerald-200 hover:bg-emerald-500/15 flex items-center gap-2 cursor-pointer"
+                                    >
+                                      {vaultMatch.pinned ? (
+                                        <>
+                                          <PinOff className="w-3.5 h-3.5 text-emerald-300" />
+                                          <span>Unpin Local Copy</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Pin className="w-3.5 h-3.5 text-emerald-300" />
+                                          <span>Pin Local Copy</span>
+                                        </>
+                                      )}
+                                    </button>
                                   )}
                                   <button
                                     type="button"
@@ -2328,10 +2600,26 @@ export function UploadWorkspace({
                       key={entry.cacheKey}
                       className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5"
                     >
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="text-sm font-semibold text-slate-100 truncate">
-                          {entry.originalName}
-                        </p>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-slate-100 truncate">
+                            {entry.originalName}
+                          </p>
+                          <span className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#2E2A52] text-[10px] font-medium text-violet-200">
+                            {entry.storageBackend === 'opfs' ? 'OPFS' : 'Local'}
+                          </span>
+                          {entry.pinned && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+                              <Pin className="w-2.5 h-2.5" aria-hidden="true" />
+                              <span>Pinned</span>
+                            </span>
+                          )}
+                          {typeof entry.savedClipCount === 'number' && entry.savedClipCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-950/70 border border-sky-500/35 text-[10px] font-medium text-sky-200">
+                              {entry.savedClipCount} clip{entry.savedClipCount === 1 ? '' : 's'} saved
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs font-mono text-slate-400 tabular-nums">
                           {entry.duration ? `${formatDurationLabel(entry.duration)} · ` : ''}
                           {entry.width && entry.height ? `${entry.width}×${entry.height} · ` : ''}
@@ -2347,7 +2635,7 @@ export function UploadWorkspace({
                               onClick={() => onRestoreVaultEntry(entry, 'studio')}
                               className="ui-btn-primary px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                             >
-                              Restore &amp; Open
+                              {entry.savedClipCount ? 'Restore Video & Clips' : 'Restore & Open'}
                             </button>
                             <button
                               type="button"
@@ -2358,6 +2646,33 @@ export function UploadWorkspace({
                               Restore &amp; New Clips
                             </button>
                           </>
+                        )}
+                        {onTogglePinVaultEntry && (
+                          <button
+                            type="button"
+                            title={
+                              entry.pinned
+                                ? `Unpin ${entry.originalName}`
+                                : `Pin ${entry.originalName} locally`
+                            }
+                            aria-label={
+                              entry.pinned
+                                ? `Unpin ${entry.originalName}`
+                                : `Pin ${entry.originalName}`
+                            }
+                            onClick={() => onTogglePinVaultEntry(entry.cacheKey, !entry.pinned)}
+                            className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                              entry.pinned
+                                ? 'text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25'
+                                : 'text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/10'
+                            }`}
+                          >
+                            {entry.pinned ? (
+                              <PinOff className="w-4 h-4" aria-hidden="true" />
+                            ) : (
+                              <Pin className="w-4 h-4" aria-hidden="true" />
+                            )}
+                          </button>
                         )}
                         {onRemoveVaultEntry && (
                           <button

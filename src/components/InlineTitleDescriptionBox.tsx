@@ -1,0 +1,324 @@
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, FileText, Loader2, Sparkles } from 'lucide-react';
+import type {
+  AiRewriteOption,
+  AiRewritePlatform,
+  AiRewriteTone,
+  ClipCandidate,
+  SubtitleLanguage,
+} from '../types';
+import { formatSocialCaptionWithHashtags } from '../lib/captionPhrase';
+
+async function copyTextSafely(value: string): Promise<boolean> {
+  if (!value) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // Fall back to execCommand below when iframe blocks clipboard API
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = value;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    el.style.pointerEvents = 'none';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface InlineTitleDescriptionBoxProps {
+  clip: ClipCandidate;
+  projectId?: string;
+  language: SubtitleLanguage;
+  tone?: AiRewriteTone;
+  customFocus?: string;
+  idPrefix: string;
+  isExternalGenerating?: boolean;
+  externalOptions?: AiRewriteOption[];
+  externalError?: string | null;
+  onUpdateClip: (clipId: string, patch: Partial<ClipCandidate>) => void;
+  onGenerateTitleAndDescription: (
+    clip: ClipCandidate,
+    tone: AiRewriteTone,
+    options?: {
+      platform?: AiRewritePlatform;
+      language?: SubtitleLanguage;
+      includeHashtags?: boolean;
+      customFocus?: string;
+      projectId?: string;
+    }
+  ) => Promise<AiRewriteOption[]>;
+  buttonLabel?: string;
+  compact?: boolean;
+}
+
+export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps> = ({
+  clip,
+  projectId,
+  language,
+  tone = 'relatable',
+  customFocus = '',
+  idPrefix,
+  isExternalGenerating = false,
+  externalOptions,
+  externalError,
+  onUpdateClip,
+  onGenerateTitleAndDescription,
+  buttonLabel = 'Generate Title & Description',
+  compact = false,
+}) => {
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [optionsByClip, setOptionsByClip] = useState<Record<string, AiRewriteOption[]>>({});
+  const [selectedIdxByClip, setSelectedIdxByClip] = useState<Record<string, number>>({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    setErrorMsg(null);
+    setStatusNote(null);
+  }, [clip.id]);
+
+  useEffect(() => {
+    if (externalOptions && externalOptions.length > 0) {
+      setOptionsByClip((prev) => ({ ...prev, [clip.id]: externalOptions }));
+      setSelectedIdxByClip((prev) => ({ ...prev, [clip.id]: 0 }));
+      setStatusNote('Generated title & description.');
+    }
+  }, [clip.id, externalOptions]);
+
+  const busy = isGenerating || isExternalGenerating;
+  const options = optionsByClip[clip.id] || [];
+  const selectedIdx = selectedIdxByClip[clip.id] ?? 0;
+  const activeDescription = clip.socialCaption || '';
+  const visibleError = errorMsg || externalError || null;
+
+  const markCopied = async (key: string, text: string) => {
+    const ok = await copyTextSafely(text);
+    if (ok) {
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1600);
+    }
+  };
+
+  const applyOption = (opt: AiRewriteOption, idx: number) => {
+    const formattedDesc = formatSocialCaptionWithHashtags(
+      opt.caption || opt.hook || '',
+      opt.hashtags,
+      true
+    );
+    setSelectedIdxByClip((prev) => ({ ...prev, [clip.id]: idx }));
+    onUpdateClip(clip.id, {
+      title: opt.title || clip.title,
+      hook: opt.hook || clip.hook,
+      socialCaption: formattedDesc,
+    });
+    setStatusNote(`Applied Option ${idx + 1}.`);
+  };
+
+  const handleGenerate = async () => {
+    if (busy) return;
+    setIsGenerating(true);
+    setErrorMsg(null);
+    setStatusNote(null);
+    try {
+      const generated = await onGenerateTitleAndDescription(clip, tone, {
+        platform: 'all',
+        language,
+        includeHashtags: true,
+        customFocus: customFocus.trim(),
+        projectId,
+      });
+      if (!generated || generated.length === 0) {
+        setErrorMsg('Could not generate title & description right now. Try again.');
+        return;
+      }
+      setOptionsByClip((prev) => ({ ...prev, [clip.id]: generated }));
+      applyOption(generated[0], 0);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to generate title & description.'
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleCopyAll = () => {
+    const combined = [clip.title.trim(), activeDescription.trim()].filter(Boolean).join('\n\n');
+    void markCopied('all', combined);
+  };
+
+  return (
+    <div className="rounded-lg border border-[#2A264A] bg-[#0B0A16] p-2.5 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <FileText className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
+          <span className="text-[11px] font-semibold text-slate-100 truncate">
+            Video Title &amp; Description
+          </span>
+        </div>
+        {(clip.title.trim() || activeDescription.trim()) && (
+          <button
+            type="button"
+            onClick={handleCopyAll}
+            className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-300 hover:text-white cursor-pointer shrink-0"
+            title="Copy title and description together"
+          >
+            {copiedKey === 'all' ? (
+              <>
+                <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
+                <span className="text-emerald-300">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>Copy All</span>
+              </>
+            )}
+          </button>
+        )}
+      </div>
+
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void handleGenerate()}
+        className="w-full py-1.5 px-2.5 rounded-lg border border-sky-500/45 bg-sky-500/12 hover:bg-sky-500/22 text-[11px] font-semibold text-sky-100 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+      >
+        {busy ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" aria-hidden="true" />
+        ) : (
+          <Sparkles className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+        )}
+        <span>{busy ? 'Generating Title & Description...' : buttonLabel}</span>
+      </button>
+
+      {visibleError && (
+        <p className="text-[10px] text-amber-300 leading-snug">{visibleError}</p>
+      )}
+
+      {options.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1">
+          {options.map((opt, idx) => (
+            <button
+              key={`${idx}-${opt.title.slice(0, 12)}`}
+              type="button"
+              onClick={() => applyOption(opt, idx)}
+              className={`px-2 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
+                selectedIdx === idx
+                  ? 'bg-sky-600 border-sky-400 text-white font-semibold'
+                  : 'bg-[#17142C] border-[#2C284D] text-slate-300 hover:border-sky-400/50'
+              }`}
+              title={opt.angle || `Option ${idx + 1}`}
+            >
+              Option {idx + 1}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {statusNote && !visibleError && (
+        <p className="text-[10px] text-emerald-300 font-medium">{statusNote}</p>
+      )}
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2 text-[10px]">
+          <label
+            htmlFor={`${idPrefix}-video-title`}
+            className="font-semibold text-slate-300"
+          >
+            Title
+          </label>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-slate-500 tabular-nums">
+              {clip.title.length} chars
+            </span>
+            {clip.title.trim() && (
+              <button
+                type="button"
+                onClick={() => void markCopied('title', clip.title)}
+                className="inline-flex items-center gap-0.5 font-semibold text-slate-400 hover:text-white cursor-pointer"
+              >
+                {copiedKey === 'title' ? (
+                  <>
+                    <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
+                    <span className="text-emerald-300">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+        <input
+          id={`${idPrefix}-video-title`}
+          type="text"
+          value={clip.title}
+          onChange={(e) => onUpdateClip(clip.id, { title: e.target.value })}
+          placeholder="Video title..."
+          className="w-full rounded-md border border-[#312C56] bg-[#141226] px-2 py-1.5 text-xs font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+        />
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2 text-[10px]">
+          <label
+            htmlFor={`${idPrefix}-video-desc`}
+            className="font-semibold text-slate-300"
+          >
+            Description &amp; Hashtags
+          </label>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-slate-500 tabular-nums">
+              {activeDescription.length} chars
+            </span>
+            {activeDescription.trim() && (
+              <button
+                type="button"
+                onClick={() => void markCopied('desc', activeDescription)}
+                className="inline-flex items-center gap-0.5 font-semibold text-slate-400 hover:text-white cursor-pointer"
+              >
+                {copiedKey === 'desc' ? (
+                  <>
+                    <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
+                    <span className="text-emerald-300">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+        <textarea
+          id={`${idPrefix}-video-desc`}
+          rows={compact ? 2 : 3}
+          value={activeDescription}
+          onChange={(e) => onUpdateClip(clip.id, { socialCaption: e.target.value })}
+          placeholder="Generated video description & hashtags..."
+          className="w-full rounded-md border border-[#312C56] bg-[#141226] px-2 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-400 resize-y"
+        />
+      </div>
+    </div>
+  );
+};

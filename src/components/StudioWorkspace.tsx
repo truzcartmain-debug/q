@@ -90,6 +90,10 @@ import {
   normalizeCustomSkullFile,
   resolveSkullConfig,
 } from '../lib/skullEnding';
+import {
+  BUILT_IN_ENDING_EMOJIS,
+  resolveEndingSticker,
+} from '../lib/endingEmojis';
 import type { StudioToolItem } from '../lib/toolCatalog';
 import { StudioTopToolbar, type StudioLayoutMode } from './studio/StudioTopToolbar';
 import { StudioLeftSidebar } from './studio/StudioLeftSidebar';
@@ -144,7 +148,11 @@ interface StudioWorkspaceProps {
     clip: ClipCandidate,
     mode: OnScreenTextAiMode,
     customPrompt: string,
-    opts?: { preserveExistingOverlayStyle?: boolean; projectId?: string }
+    opts?: {
+      preserveExistingOverlayStyle?: boolean;
+      projectId?: string;
+      language?: SubtitleLanguage;
+    }
   ) => Promise<OnScreenTextItem[] | void | null>;
   onAutoSfx: (clip: ClipCandidate, intensity: SfxIntensity) => Promise<void>;
   onRegenerateAllAi: (
@@ -159,8 +167,10 @@ interface StudioWorkspaceProps {
     tone: AiRewriteTone,
     options?: {
       platform?: AiRewritePlatform;
+      language?: SubtitleLanguage;
       includeHashtags?: boolean;
       customFocus?: string;
+      projectId?: string;
     }
   ) => Promise<AiRewriteOption[]>;
   onAiEditClip: (
@@ -186,6 +196,7 @@ interface StudioWorkspaceProps {
     quality: ExportQuality,
     onStage?: (stage: string) => void
   ) => Promise<ExportRecord | null>;
+  onCancelExport?: () => Promise<void> | void;
   onReanalyzeProject: () => void;
   onSwitchVideoMode?: (mode: VideoMode) => void;
   exportsForProject: ExportRecord[];
@@ -289,6 +300,7 @@ export function StudioWorkspace({
   onDetectProjectHooks,
   onDetectClipHook,
   onExportClip,
+  onCancelExport,
   onReanalyzeProject,
   onSwitchVideoMode,
   exportsForProject,
@@ -404,10 +416,13 @@ export function StudioWorkspace({
   const [cropModalTarget, setCropModalTarget] = useState<'top' | 'bottom' | null>(null);
   const [exportQuality, setExportQuality] = useState<ExportQuality>('720p');
   const [isExporting, setIsExporting] = useState(false);
+  const [isStoppingExport, setIsStoppingExport] = useState(false);
   const [isDownloadingExport, setIsDownloadingExport] = useState(false);
   const [exportStage, setExportStage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [isSyncingCaptions, setIsSyncingCaptions] = useState(false);
+  const [captionSyncError, setCaptionSyncError] = useState<string | null>(null);
+  const [captionSyncNotice, setCaptionSyncNotice] = useState<string | null>(null);
   const [isAutoSubtitlingAll, setIsAutoSubtitlingAll] = useState(false);
   const [subtitleLang, setSubtitleLang] = useState<SubtitleLanguage>('auto');
   const [isGeneratingOnScreen, setIsGeneratingOnScreen] = useState(false);
@@ -741,11 +756,23 @@ export function StudioWorkspace({
     }
   };
 
+  const handleCancelExportClick = async () => {
+    if (!onCancelExport || !isExporting || isStoppingExport) return;
+    setIsStoppingExport(true);
+    setExportStage('Stopping export...');
+    try {
+      await onCancelExport();
+    } catch {
+      // ignore
+    }
+  };
+
   const handleExport = async () => {
     if (!activeClip || isExporting) return;
     const exportedClipSnapshot = activeClip;
     const exportedSig = activeClipExportSignature;
     setIsExporting(true);
+    setIsStoppingExport(false);
     setExportError(null);
     setExportStage('Preparing MP4 render...');
     try {
@@ -764,23 +791,57 @@ export function StudioWorkspace({
       setExportError(err instanceof Error ? err.message : 'Failed to export edited clip.');
     } finally {
       setIsExporting(false);
+      setIsStoppingExport(false);
       setExportStage(null);
     }
   };
 
   const activeSubtitleLang: SubtitleLanguage = activeClip?.subtitleLanguage || subtitleLang;
 
-  const handleSyncCaptions = async (langOverride?: SubtitleLanguage) => {
-    if (!activeClip || isSyncingCaptions) return;
-    const chosenLang = langOverride || activeSubtitleLang;
+  useEffect(() => {
+    setCaptionSyncError(null);
+    setCaptionSyncNotice(null);
+  }, [activeClip?.id]);
+
+  useEffect(() => {
+    if (activeClip?.subtitleLanguage) {
+      setSubtitleLang(activeClip.subtitleLanguage);
+    }
+  }, [activeClip?.id, activeClip?.subtitleLanguage]);
+
+  const handleSyncCaptionsForClip = async (
+    targetClip: ClipCandidate,
+    langOverride?: SubtitleLanguage
+  ) => {
+    if (!targetClip || isSyncingCaptions) return;
+    const chosenLang = langOverride || targetClip.subtitleLanguage || activeSubtitleLang || 'auto';
     setIsSyncingCaptions(true);
+    setCaptionSyncError(null);
+    setCaptionSyncNotice(null);
     setSubtitleUploadError(null);
     setSubtitleUploadStatus(null);
     try {
-      await onSyncCaptions(activeClip, chosenLang);
+      await onSyncCaptions(targetClip, chosenLang);
+      const labelMap: Record<SubtitleLanguage, string> = {
+        auto: 'Auto',
+        en: 'English',
+        hinglish: 'Hinglish',
+        hi: 'Hindi',
+        es: 'Spanish',
+        fr: 'French',
+        de: 'German',
+      };
+      setCaptionSyncNotice(`Subtitles regenerated (${labelMap[chosenLang] || chosenLang}).`);
+    } catch (err) {
+      setCaptionSyncError(err instanceof Error ? err.message : 'Subtitle regeneration failed.');
     } finally {
       setIsSyncingCaptions(false);
     }
+  };
+
+  const handleSyncCaptions = async (langOverride?: SubtitleLanguage) => {
+    if (!activeClip) return;
+    await handleSyncCaptionsForClip(activeClip, langOverride || activeSubtitleLang);
   };
 
   const reapplyUploadedSubtitles = (
@@ -885,13 +946,16 @@ export function StudioWorkspace({
 
   const handleGenerateOnScreen = async (
     modeOverride?: OnScreenTextAiMode,
-    opts?: { preserveExistingOverlayStyle?: boolean }
+    opts?: { preserveExistingOverlayStyle?: boolean; language?: SubtitleLanguage }
   ) => {
     if (!activeClip || isGeneratingOnScreen) return;
     const effectiveMode = modeOverride || onScreenAiMode;
     setIsGeneratingOnScreen(true);
     try {
-      await onGenerateOnScreenText(activeClip, effectiveMode, onScreenPrompt.trim(), opts);
+      await onGenerateOnScreenText(activeClip, effectiveMode, onScreenPrompt.trim(), {
+        ...opts,
+        language: opts?.language || activeSubtitleLang,
+      });
     } finally {
       setIsGeneratingOnScreen(false);
     }
@@ -930,7 +994,9 @@ export function StudioWorkspace({
     if (!activeClip || isAiRewriting) return;
     setIsAiRewriting(true);
     try {
-      const opts = await onAiRewriteClip(activeClip, aiRewriteTone);
+      const opts = await onAiRewriteClip(activeClip, aiRewriteTone, {
+        language: activeSubtitleLang,
+      });
       setAiRewriteOptions(opts);
     } finally {
       setIsAiRewriting(false);
@@ -1204,7 +1270,7 @@ export function StudioWorkspace({
     };
     onUpdateClip(activeClip.id, patch);
     if (activeClip.captions.length === 0) {
-      onSyncCaptions({ ...activeClip, ...patch }, activeSubtitleLang);
+      void handleSyncCaptionsForClip({ ...activeClip, ...patch }, activeSubtitleLang);
     }
     setAiEditNote(
       'Applied Speed Viral GTA Edit: Top/Bottom split, multi-color Blur Slam captions, Speed HDR + 65% Sharpness, Rage Flash, Shake & Busted ending.'
@@ -1314,7 +1380,21 @@ export function StudioWorkspace({
 
   const renderSkullPackControls = (_compact = false) => {
     const hasCustomImg = Boolean(resolvedSkullCfg.customImageDataUrl);
-    const previewImgSrc = resolvedSkullCfg.customImageDataUrl || '/assets/ending-skull.png';
+    const activeSticker = resolveEndingSticker(activeClip.skullConfig, {
+      id: activeClip.id,
+      title: activeClip.title,
+      hook: activeClip.hook,
+      reason: activeClip.reason,
+      category: activeClip.category,
+      endingEffect: activeClip.endingEffect,
+      onScreenTexts: activeClip.onScreenTexts,
+      captions: activeClip.captions,
+      reactions: activeClip.aiVideoUnderstanding?.reactions,
+      startTime: activeClip.startTime,
+      endTime: activeClip.endTime,
+    });
+    const previewImgSrc = activeSticker.src;
+    const isAutoMode = activeSticker.mode === 'auto';
     const glowSwatches = [
       { id: 'auto', label: 'Auto', color: '' },
       { id: '#FFFFFF', label: 'White', color: '#FFFFFF' },
@@ -1367,10 +1447,85 @@ export function StudioWorkspace({
           </div>
         </div>
 
+        {/* Built-in Auto Emoji Picker (14 deduplicated reaction stickers) */}
+        <div className="rounded-lg border border-[#262344] bg-[#141226] p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="block text-[11px] font-semibold text-slate-100">
+                Ending Reaction Emoji
+              </span>
+              <span className="block text-[10px] text-slate-400 truncate">
+                {activeSticker.mode === 'auto'
+                  ? `Auto: ${activeSticker.name}${activeSticker.reason ? ` · ${activeSticker.reason}` : ''}`
+                  : activeSticker.mode === 'manual'
+                  ? `Pinned: ${activeSticker.name}`
+                  : activeSticker.mode === 'custom'
+                  ? `Custom: ${activeSticker.name}`
+                  : 'Default Skull'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nextCfg = { ...(activeClip.skullConfig || {}) };
+                delete nextCfg.customImageId;
+                delete nextCfg.customImageName;
+                delete nextCfg.customImageDataUrl;
+                delete nextCfg.builtInAssetId;
+                nextCfg.autoEmoji = true;
+                onUpdateClip(activeClip.id, { skullConfig: nextCfg });
+              }}
+              className={`px-2 py-1 rounded-md text-[10px] font-semibold border cursor-pointer shrink-0 transition-all ${
+                isAutoMode
+                  ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
+                  : 'bg-[#1B1833] text-slate-200 border-[#312C56] hover:border-violet-400/60'
+              }`}
+            >
+              {isAutoMode ? 'Auto ON' : 'Use Auto'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1">
+            {BUILT_IN_ENDING_EMOJIS.map((em) => {
+              const isSelected = !hasCustomImg && activeSticker.assetId === em.id;
+              return (
+                <button
+                  key={em.id}
+                  type="button"
+                  title={`${em.name} (${em.mood})`}
+                  aria-label={`Choose ${em.name} ending emoji`}
+                  onClick={() => {
+                    const nextCfg = { ...(activeClip.skullConfig || {}) };
+                    delete nextCfg.customImageId;
+                    delete nextCfg.customImageName;
+                    delete nextCfg.customImageDataUrl;
+                    nextCfg.autoEmoji = false;
+                    nextCfg.builtInAssetId = em.id;
+                    onUpdateClip(activeClip.id, { skullConfig: nextCfg });
+                  }}
+                  className={`aspect-square rounded-md border p-0.5 flex items-center justify-center cursor-pointer transition-all bg-[#1B1833] ${
+                    isSelected
+                      ? isAutoMode
+                        ? 'border-emerald-400 ring-1 ring-emerald-400'
+                        : 'border-violet-500 ring-1 ring-violet-500'
+                      : 'border-[#2B264F] hover:border-violet-400/60'
+                  }`}
+                >
+                  <img
+                    src={em.src}
+                    alt={em.name}
+                    className="w-full h-full object-contain pointer-events-none"
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Dedicated Custom Skull Upload Section */}
         <div className="rounded-lg border border-[#262344] bg-[#141226] p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-100">Custom Skull Upload</span>
+            <span className="text-[11px] font-semibold text-slate-100">Custom Upload (Optional)</span>
             <span className="text-[10px] text-slate-400">Transparent PNG / WebP</span>
           </div>
 
@@ -1395,7 +1550,7 @@ export function StudioWorkspace({
             >
               <img
                 src={previewImgSrc}
-                alt={resolvedSkullCfg.customImageName || 'Ending skull preview'}
+                alt={activeSticker.name || 'Ending emoji preview'}
                 className="w-full h-full object-contain"
               />
             </div>
@@ -1403,9 +1558,7 @@ export function StudioWorkspace({
             <div className="flex-1 min-w-0 space-y-1.5">
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] font-medium text-slate-200 truncate">
-                  {hasCustomImg
-                    ? resolvedSkullCfg.customImageName || 'Custom Skull Image'
-                    : 'Default Skull Asset'}
+                  {activeSticker.name}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -2400,8 +2553,10 @@ export function StudioWorkspace({
                 onNavigateTab={onNavigateTab}
                 onOpenSettings={() => setSettingsOpen(true)}
                 isExporting={isExporting}
+                isStoppingExport={isStoppingExport}
                 exportStage={exportStage}
                 onOpenExportModal={() => setExportModalOpen(true)}
+                onCancelExport={onCancelExport ? () => void handleCancelExportClick() : undefined}
               />
             )}
 
@@ -2453,7 +2608,7 @@ export function StudioWorkspace({
                   topCrop={topCrop}
                   bottomCrop={bottomCrop}
                   activeSubtitleLang={activeSubtitleLang}
-                  onSyncCaptions={onSyncCaptions}
+                  onSyncCaptions={handleSyncCaptionsForClip}
                   selectedAutoEditStyle={selectedAutoEditStyle}
                   onSelectAutoEditStyle={setSelectedAutoEditStyle}
                   isRunningAutoEdit={isRunningAutoEdit}
@@ -2531,7 +2686,9 @@ export function StudioWorkspace({
                   activeSubtitleLang={activeSubtitleLang}
                   onSubtitleLangChange={setSubtitleLang}
                   isSyncingCaptions={isSyncingCaptions}
-                  onSyncCaptions={onSyncCaptions}
+                  captionSyncError={captionSyncError}
+                  captionSyncNotice={captionSyncNotice}
+                  onSyncCaptions={handleSyncCaptionsForClip}
                   isAutoSubtitlingAll={isAutoSubtitlingAll}
                   onAutoSubtitleAll={onAutoSubtitleAll}
                   onAutoSubtitleAllClips={handleAutoSubtitleAllClips}
@@ -2650,9 +2807,11 @@ export function StudioWorkspace({
         onExportQualityChange={setExportQuality}
         onUpdateClip={handleUpdateClipSaved}
         isExporting={isExporting}
+        isStoppingExport={isStoppingExport}
         exportStage={exportStage}
         exportError={exportError}
         onStartExport={handleExport}
+        onCancelExport={onCancelExport ? () => void handleCancelExportClick() : undefined}
         onDownloadSrt={() => downloadSrtFile(activeClip)}
         latestExportForActive={
           latestExportForActive

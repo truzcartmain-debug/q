@@ -1,4 +1,4 @@
-import type { CaptionBeat, OnScreenTextItem } from '../types.ts';
+import type { CaptionBeat, OnScreenTextItem, SubtitleLanguage } from '../types.ts';
 
 export interface RelatableTextContext {
   startTime: number;
@@ -8,6 +8,7 @@ export interface RelatableTextContext {
   reason?: string;
   category?: string;
   customPrompt?: string;
+  language?: SubtitleLanguage;
   captions?: CaptionBeat[];
 }
 
@@ -84,7 +85,7 @@ function clampNum(val: number, min: number, max: number): number {
 function normalizeComparable(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -235,7 +236,7 @@ export function pickBestMomentWindows(params: {
   const clipEnd = Math.max(clipStart + 1, Number.isFinite(params.endTime) ? params.endTime : clipStart + 10);
   const clipDur = Math.max(1, clipEnd - clipStart);
   const targetCount = clampNum(
-    params.preferredCount ?? (clipDur >= 14 ? 2 : 1),
+    params.preferredCount ?? 1,
     1,
     3
   );
@@ -401,9 +402,117 @@ function buildRelatableLineForTone(
     : 'That split second of pure disbelief';
 }
 
+function buildLocalizedRelatableLine(
+  language: SubtitleLanguage | undefined,
+  tone: RelatableMomentWindow['tone'],
+  slotIdx: number
+): string | null {
+  if (!language || language === 'auto' || language === 'en') return null;
+  if (language === 'fr') {
+    if (tone === 'struggle') {
+      return slotIdx === 0
+        ? 'Moi qui essaie de garder mon calme'
+        : 'Mon cerveau qui bug au pire moment';
+    }
+    if (tone === 'realization') {
+      return slotIdx === 0
+        ? 'Le moment exact où tu comprends tout'
+        : 'Quand la réalité frappe cinq secondes plus tard';
+    }
+    if (tone === 'humor') {
+      return slotIdx === 0
+        ? 'Essayer de ne pas rire ici'
+        : 'Pourquoi c’est tellement réel';
+    }
+    return slotIdx === 0
+      ? 'POV : agir normalement devant tout le monde'
+      : 'Personne n’ose le dire mais c’est vécu';
+  }
+  if (language === 'de') {
+    if (tone === 'struggle') {
+      return slotIdx === 0
+        ? 'Ich, wie ich ruhig bleiben will'
+        : 'Mein Kopf lädt genau jetzt nicht';
+    }
+    if (tone === 'realization') {
+      return slotIdx === 0
+        ? 'Der Moment, in dem alles Sinn ergibt'
+        : 'Wenn die Realität plötzlich reinkickt';
+    }
+    if (tone === 'humor') {
+      return slotIdx === 0
+        ? 'Versuchen, hier nicht zu lachen'
+        : 'Warum ist das so unangenehm real';
+    }
+    return slotIdx === 0
+      ? 'POV: einfach ganz normal tun'
+      : 'Jeder kennt genau diesen Blick';
+  }
+  if (language === 'es') {
+    if (tone === 'struggle') {
+      return slotIdx === 0
+        ? 'Yo fingiendo que todo está bajo control'
+        : 'Mi cerebro trabándose en el peor segundo';
+    }
+    if (tone === 'realization') {
+      return slotIdx === 0
+        ? 'El segundo exacto en que todo encaja'
+        : 'Cuando la realidad te golpea de golpe';
+    }
+    if (tone === 'humor') {
+      return slotIdx === 0
+        ? 'Intentando no reírme en este momento'
+        : 'Por qué esto es demasiado real';
+    }
+    return slotIdx === 0
+      ? 'POV: intentando actuar normal'
+      : 'Nadie lo admite pero nos pasa a todos';
+  }
+  if (language === 'hinglish') {
+    if (tone === 'struggle') {
+      return slotIdx === 0
+        ? 'Main pretend kar raha hoon sab control mein hai'
+        : 'Galat time pe dimaag hang ho gaya';
+    }
+    if (tone === 'realization') {
+      return slotIdx === 0
+        ? 'Wo exact second jab sab samajh aa gaya'
+        : 'Reality hit kar gayi bhai';
+    }
+    if (tone === 'humor') {
+      return slotIdx === 0
+        ? 'Hasi rokne ki poori koshish'
+        : 'Ye itna real kyun lag raha hai';
+    }
+    return slotIdx === 0
+      ? 'POV: bilkul normal act karne ki koshish'
+      : 'Sabke sath hota hai par koi bolta nahi';
+  }
+  if (language === 'hi') {
+    if (tone === 'struggle') {
+      return slotIdx === 0
+        ? 'जब सब कंट्रोल में होने का नाटक करो'
+        : 'गलत वक्त पर दिमाग ने काम छोड़ दिया';
+    }
+    if (tone === 'realization') {
+      return slotIdx === 0
+        ? 'वो पल जब अचानक सब समझ आ जाए'
+        : 'जब सच्चाई एक सेकंड में सामने आ जाए';
+    }
+    if (tone === 'humor') {
+      return slotIdx === 0
+        ? 'यहाँ हँसी रोकने की पूरी कोशिश'
+        : 'ये इतना असली क्यों लग रहा है';
+    }
+    return slotIdx === 0
+      ? 'POV: बिल्कुल नॉर्मल दिखने की कोशिश'
+      : 'होता सबके साथ है पर बोलता कोई नहीं';
+  }
+  return null;
+}
+
 export function buildContextAwareRelatableFallback(context: RelatableTextContext): OnScreenTextItem[] {
-  const clipDur = Math.max(1, (context.endTime || 0) - (context.startTime || 0));
-  const preferredCount = clipDur >= 14 ? 2 : 1;
+  const preferredCount = 1;
   const windows = pickBestMomentWindows({
     startTime: context.startTime,
     endTime: context.endTime,
@@ -418,14 +527,18 @@ export function buildContextAwareRelatableFallback(context: RelatableTextContext
 
   const usedLines = new Set<string>();
   return windows.map((win, idx) => {
-    let line = buildRelatableLineForTone(win.tone, combinedContext, win.cueText, category, idx);
+    const localized = buildLocalizedRelatableLine(context.language, win.tone, idx);
+    let line =
+      localized ||
+      buildRelatableLineForTone(win.tone, combinedContext, win.cueText, category, idx);
     line = normalizeRelatableOverlayText(line);
     const key = normalizeComparable(line);
     if (!line || usedLines.has(key) || isGenericClickbaitText(line)) {
       line =
-        idx === 0
+        buildLocalizedRelatableLine(context.language, idx === 0 ? 'reaction' : 'humor', idx) ||
+        (idx === 0
           ? 'Me trying to act normal right here'
-          : 'Why is this actually so accurate';
+          : 'Why is this actually so accurate');
     }
     usedLines.add(normalizeComparable(line));
     return {
@@ -510,7 +623,7 @@ export function sanitizeRelatableOnScreenTexts(
       end: Number(absEnd.toFixed(2)),
     });
 
-    if (normalized.length >= 3) break;
+    if (normalized.length >= 1) break;
   }
 
   if (normalized.length === 0) {

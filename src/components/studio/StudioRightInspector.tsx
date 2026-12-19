@@ -8,6 +8,7 @@ import {
   Film,
   Gamepad2,
   Gauge,
+  Globe,
   Loader2,
   Mic,
   Music,
@@ -77,10 +78,12 @@ import {
   formatHookLinesFromText,
   resolveGamingHookBannerConfig,
 } from '../../lib/gamingHookBanner';
+import { pickAutoEndingEmoji } from '../../lib/endingEmojis';
 import { AI_EDIT_STYLES } from '../../lib/autoEditTimeline';
 import { computeBackgroundMusicPlan, formatMusicClock } from '../../lib/backgroundMusic';
 import { splitBeatIntoTwoLines } from '../../lib/neonOutline';
-import { clampCaptionMaxWords, pickFullOnScreenText } from '../../lib/captionPhrase';
+import { clampCaptionMaxWords, formatSocialCaptionWithHashtags, pickFullOnScreenText } from '../../lib/captionPhrase';
+import { InlineTitleDescriptionBox } from '../InlineTitleDescriptionBox';
 import { getSkullEndingTiming, resolveSkullConfig } from '../../lib/skullEnding';
 import {
   getEffectiveHookScore,
@@ -162,6 +165,8 @@ export interface StudioRightInspectorProps {
   activeSubtitleLang: SubtitleLanguage;
   onSubtitleLangChange: (lang: SubtitleLanguage) => void;
   isSyncingCaptions: boolean;
+  captionSyncError?: string | null;
+  captionSyncNotice?: string | null;
   onSyncCaptions: (clip: ClipCandidate, language?: SubtitleLanguage) => Promise<void>;
   isAutoSubtitlingAll: boolean;
   onAutoSubtitleAll?: (language?: SubtitleLanguage, forceAll?: boolean) => Promise<void>;
@@ -198,7 +203,7 @@ export interface StudioRightInspectorProps {
   isGeneratingOnScreen: boolean;
   onGenerateOnScreen: (
     modeOverride?: OnScreenTextAiMode,
-    opts?: { preserveExistingOverlayStyle?: boolean }
+    opts?: { preserveExistingOverlayStyle?: boolean; language?: SubtitleLanguage }
   ) => Promise<void>;
   onScreenAnimationChoices: Array<{ id: OnScreenTextAnimation; label: string }>;
   // AI Tools & Hook Detector & Rewrite
@@ -235,8 +240,10 @@ export interface StudioRightInspectorProps {
     tone: AiRewriteTone,
     options?: {
       platform?: AiRewritePlatform;
+      language?: SubtitleLanguage;
       includeHashtags?: boolean;
       customFocus?: string;
+      projectId?: string;
     }
   ) => Promise<AiRewriteOption[]>;
   onDetectClipHook?: (clip: ClipCandidate) => Promise<import('../../types').HookAnalysis | null>;
@@ -290,6 +297,8 @@ export function StudioRightInspector({
   activeSubtitleLang,
   onSubtitleLangChange,
   isSyncingCaptions,
+  captionSyncError,
+  captionSyncNotice,
   onSyncCaptions,
   isAutoSubtitlingAll,
   onAutoSubtitleAll,
@@ -361,6 +370,51 @@ export function StudioRightInspector({
   const [studioFacecamModalOpen, setStudioFacecamModalOpen] = React.useState(false);
   const [detectingStudioFacecam, setDetectingStudioFacecam] = React.useState(false);
   const [studioFacecamError, setStudioFacecamError] = React.useState<string | null>(null);
+  const [alsoGenTitleDesc, setAlsoGenTitleDesc] = React.useState(false);
+  const [isGeneratingInlineMeta, setIsGeneratingInlineMeta] = React.useState(false);
+  const [inlineMetaOptionsByClip, setInlineMetaOptionsByClip] = React.useState<
+    Record<string, AiRewriteOption[]>
+  >({});
+  const [inlineMetaError, setInlineMetaError] = React.useState<string | null>(null);
+
+  const runInlineTitleDescGeneration = async (
+    targetClip: ClipCandidate,
+    tone: AiRewriteTone,
+    focus: string
+  ) => {
+    setIsGeneratingInlineMeta(true);
+    setInlineMetaError(null);
+    try {
+      const opts = await onAiRewriteClip(targetClip, tone, {
+        platform: 'all',
+        language: activeSubtitleLang,
+        includeHashtags: true,
+        customFocus: focus.trim(),
+        projectId: project.id,
+      });
+      if (!opts || opts.length === 0) {
+        setInlineMetaError('Could not generate title & description right now.');
+        return;
+      }
+      setInlineMetaOptionsByClip((prev) => ({ ...prev, [targetClip.id]: opts }));
+      const first = opts[0];
+      onUpdateClip(targetClip.id, {
+        title: first.title || targetClip.title,
+        hook: first.hook || targetClip.hook,
+        socialCaption: formatSocialCaptionWithHashtags(
+          first.caption || first.hook || '',
+          first.hashtags,
+          true
+        ),
+      });
+    } catch (err) {
+      setInlineMetaError(
+        err instanceof Error ? err.message : 'Failed to generate title & description.'
+      );
+    } finally {
+      setIsGeneratingInlineMeta(false);
+    }
+  };
 
   const handleRunStudioAutoDetectFacecam = async () => {
     if (detectingStudioFacecam) return;
@@ -1950,6 +2004,8 @@ export function StudioRightInspector({
                 { id: 'hinglish', label: 'Hinglish' },
                 { id: 'hi', label: 'Hindi' },
                 { id: 'es', label: 'Spanish' },
+                { id: 'fr', label: 'French' },
+                { id: 'de', label: 'German' },
               ] as Array<{ id: SubtitleLanguage; label: string }>
             ).map((lang) => (
               <button
@@ -2013,6 +2069,23 @@ export function StudioRightInspector({
               <span>Add</span>
             </button>
           </div>
+
+          {captionSyncError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] text-red-200"
+            >
+              {captionSyncError}
+            </div>
+          )}
+          {captionSyncNotice && !captionSyncError && !isSyncingCaptions && (
+            <div
+              role="status"
+              className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-200"
+            >
+              {captionSyncNotice}
+            </div>
+          )}
 
           {onAutoSubtitleAll && project.clips.length > 1 && (
             <button
@@ -2576,8 +2649,8 @@ export function StudioRightInspector({
     );
   };
 
-  // TAB 4: EFFECTS (Color grading, Sharpening, Motion FX, On-Screen Text Overlay, Animated Gaming Hook Banner, Skull Ending Graphics)
-  const renderEffectsTab = () => {
+  // Shared On-Screen Text Overlay card used identically in Effects and AI tabs
+  const renderOnScreenTextOverlayGroup = (context: 'effects' | 'ai') => {
     const curSize = Math.max(0.5, Math.min(2.5, Number(activeClip.onScreenTextSize ?? 1) || 1));
     const curBoxW =
       typeof activeClip.onScreenTextBoxWidth === 'number' &&
@@ -2595,6 +2668,516 @@ export function StudioRightInspector({
     const defaultY = activePos === 'upper-middle' ? 25 : activePos === 'lower-middle' ? 72 : 12;
     const curX = typeof activeClip.onScreenTextX === 'number' ? activeClip.onScreenTextX : 50;
     const curY = typeof activeClip.onScreenTextY === 'number' ? activeClip.onScreenTextY : defaultY;
+    const openOnScreenFocus =
+      effectsSubFocus === 'onscreen' || highlightedToolAnchor === 'tool-normal-onscreen';
+    const anchorId = context === 'ai' ? 'tool-ai-relatable-text' : 'tool-normal-onscreen';
+    const isCardHighlighted =
+      highlightedToolAnchor === anchorId ||
+      (context === 'effects' && openOnScreenFocus);
+    const idPrefix = context === 'ai' ? 'studio-ai-ost' : 'studio-fx-ost';
+    const langSelectId = `${idPrefix}-language-select`;
+
+    return (
+      <CollapsibleToolGroup
+        title="On-Screen Text Overlay"
+        summary={`${activeClip.onScreenTexts?.length || 0} blocks`}
+        icon={Type}
+        defaultOpen={context === 'ai' || openOnScreenFocus || Boolean(activeClip.onScreenTextEnabled)}
+        forceOpen={isCardHighlighted}
+        toolAnchorId={anchorId}
+        isHighlighted={highlightedToolAnchor === anchorId}
+        headerRight={
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(activeClip.onScreenTextEnabled)}
+            onClick={() =>
+              onUpdateClip(activeClip.id, { onScreenTextEnabled: !activeClip.onScreenTextEnabled })
+            }
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
+              activeClip.onScreenTextEnabled
+                ? 'bg-violet-600 border-violet-500'
+                : 'bg-slate-700 border-slate-600'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full transition-transform mt-[1px] bg-white ${
+                activeClip.onScreenTextEnabled ? 'translate-x-4' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+        }
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {(
+            [
+              { id: 'hook', label: 'Hook' },
+              { id: 'callouts', label: 'Callouts' },
+              { id: 'relatable', label: 'Relatable' },
+              { id: 'full', label: 'Full Title' },
+            ] as Array<{ id: OnScreenTextAiMode; label: string }>
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onOnScreenAiModeChange(m.id)}
+              className={`py-1.5 px-2 rounded-md text-xs font-medium border cursor-pointer ${
+                onScreenAiMode === m.id
+                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                  : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <input
+          type="text"
+          value={onScreenPrompt}
+          onChange={(e) => onOnScreenPromptChange(e.target.value)}
+          placeholder={
+            onScreenAiMode === 'relatable'
+              ? 'Target audience or vibe (e.g. programmers, college life, candid humor)'
+              : 'Topic / angle (e.g. Highlight the #1 mistake)'
+          }
+          className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+        />
+
+        <div className="flex items-center gap-2 rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5">
+          <Globe className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+          <label
+            htmlFor={langSelectId}
+            className="text-[11px] font-medium text-slate-300 shrink-0"
+          >
+            Language
+          </label>
+          <select
+            id={langSelectId}
+            value={activeSubtitleLang}
+            onChange={(e) => {
+              const nextLang = e.target.value as SubtitleLanguage;
+              onSubtitleLangChange(nextLang);
+              onUpdateClip(activeClip.id, { subtitleLanguage: nextLang });
+            }}
+            className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
+          >
+            <option value="auto" className="bg-[#141226]">Auto (Match Video)</option>
+            <option value="en" className="bg-[#141226]">English</option>
+            <option value="hinglish" className="bg-[#141226]">Hinglish (Roman Hindi)</option>
+            <option value="hi" className="bg-[#141226]">Hindi (हिन्दी)</option>
+            <option value="es" className="bg-[#141226]">Spanish (Español)</option>
+            <option value="fr" className="bg-[#141226]">French (Français)</option>
+            <option value="de" className="bg-[#141226]">German (Deutsch)</option>
+          </select>
+        </div>
+
+        <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={alsoGenTitleDesc}
+            onChange={(e) => setAlsoGenTitleDesc(e.target.checked)}
+            className="w-3.5 h-3.5 rounded border-[#312C56] bg-[#0F0E1E] accent-sky-500 cursor-pointer"
+          />
+          <span>Also generate video title &amp; description</span>
+        </label>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={isGeneratingOnScreen}
+            onClick={() => {
+              void onGenerateOnScreen(undefined, {
+                preserveExistingOverlayStyle: true,
+                language: activeSubtitleLang,
+              });
+              if (alsoGenTitleDesc) {
+                void runInlineTitleDescGeneration(
+                  activeClip,
+                  onScreenAiMode === 'relatable' ? 'relatable' : 'viral',
+                  onScreenPrompt
+                );
+              }
+            }}
+            className="ui-btn-primary flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
+          >
+            {isGeneratingOnScreen ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {isGeneratingOnScreen
+                ? 'Generating...'
+                : (activeClip.onScreenTexts?.length || 0) > 0
+                ? 'Regenerate Text'
+                : 'Generate AI Text'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const start = Number(
+                Math.min(
+                  Math.max(activeClip.startTime, currentTime),
+                  Math.max(activeClip.startTime, activeClip.endTime - 1)
+                ).toFixed(2)
+              );
+              const end = Number(Math.min(activeClip.endTime, start + Math.min(4, clipDur)).toFixed(2));
+              const newItem: OnScreenTextItem = {
+                id: `os_${Date.now().toString(36)}`,
+                text: 'POV: trying to act normal',
+                start,
+                end,
+              };
+              onUpdateClip(activeClip.id, {
+                onScreenTextEnabled: true,
+                onScreenTexts: [...(activeClip.onScreenTexts || []), newItem],
+              });
+            }}
+            className="ui-btn-secondary border px-2.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+          >
+            + Add
+          </button>
+        </div>
+
+        <InlineTitleDescriptionBox
+          clip={activeClip}
+          projectId={project.id}
+          language={activeSubtitleLang}
+          tone={onScreenAiMode === 'relatable' ? 'relatable' : 'viral'}
+          customFocus={onScreenPrompt}
+          idPrefix={idPrefix}
+          isExternalGenerating={isGeneratingInlineMeta}
+          externalOptions={inlineMetaOptionsByClip[activeClip.id]}
+          externalError={inlineMetaError}
+          onUpdateClip={onUpdateClip}
+          onGenerateTitleAndDescription={onAiRewriteClip}
+          compact
+        />
+
+        {context !== 'ai' && (
+          <>
+            <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+              <label className="block text-xs font-semibold text-slate-200">Overlay Style</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: 'ae-crimson-halo', label: 'AE Crimson Halo' },
+                    { id: 'ae-white-halo', label: 'AE Soft White' },
+                    { id: 'ae-ember-red', label: 'AE Crimson Neon' },
+                    { id: 'white-box', label: 'White Label' },
+                    { id: 'banner', label: 'Dark Banner' },
+                    { id: 'bold-white', label: 'Bold White' },
+                    { id: 'lime-box', label: 'Lime Box' },
+                    { id: 'minimal', label: 'Minimal' },
+                  ] as Array<{ id: OnScreenTextStyle; label: string }>
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => onUpdateClip(activeClip.id, { onScreenTextStyle: st.id })}
+                    className={`py-1.5 px-2 rounded-lg text-xs font-medium text-left border cursor-pointer ${
+                      (activeClip.onScreenTextStyle || 'white-box') === st.id
+                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                        : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+              <label className="block text-xs font-semibold text-slate-200">Overlay Motion</label>
+              <div className="grid grid-cols-2 gap-1">
+                {onScreenAnimationChoices.map((anim) => (
+                  <button
+                    key={anim.id}
+                    type="button"
+                    onClick={() => onUpdateClip(activeClip.id, { onScreenTextAnimation: anim.id })}
+                    className={`py-1 px-2 rounded text-[10px] font-medium border cursor-pointer whitespace-nowrap ${
+                      (activeClip.onScreenTextAnimation || 'none') === anim.id
+                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                        : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                    }`}
+                  >
+                    {anim.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="space-y-2 pt-2 border-t border-[#262344]">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-300">Size</span>
+              <CompactNumberInput
+                ariaLabel="On-screen text size percentage"
+                value={curSize}
+                min={0.5}
+                max={2.5}
+                step={0.05}
+                displayScale={100}
+                decimals={0}
+                suffix="%"
+                onChange={(v) => onUpdateClip(activeClip.id, { onScreenTextSize: v })}
+              />
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={2.5}
+              step={0.05}
+              value={curSize}
+              onChange={(e) =>
+                onUpdateClip(activeClip.id, { onScreenTextSize: Number(e.target.value) })
+              }
+              className="w-full accent-violet-500 cursor-pointer"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-300">Box Width</span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {curBoxW > 0 ? `${curBoxW}%` : 'Auto'}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={250}
+                step={1}
+                value={curBoxW > 0 ? Math.min(250, curBoxW) : 64}
+                onChange={(e) =>
+                  onUpdateClip(activeClip.id, { onScreenTextBoxWidth: Number(e.target.value) })
+                }
+                className="w-full accent-violet-500 cursor-pointer"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-300">Box Height</span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {curBoxH > 0 ? `${curBoxH}%` : 'Auto'}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={150}
+                step={1}
+                value={curBoxH > 0 ? Math.min(150, curBoxH) : 10}
+                onChange={(e) =>
+                  onUpdateClip(activeClip.id, { onScreenTextBoxHeight: Number(e.target.value) })
+                }
+                className="w-full accent-violet-500 cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: 'top', label: 'Top', y: 12 },
+                { id: 'upper-middle', label: 'Upper Mid', y: 25 },
+                { id: 'lower-middle', label: 'Lower Mid', y: 72 },
+              ] as Array<{ id: OnScreenTextPosition; label: string; y: number }>
+            ).map((pos) => (
+              <button
+                key={pos.id}
+                type="button"
+                onClick={() =>
+                  onUpdateClip(activeClip.id, {
+                    onScreenTextPosition: pos.id,
+                    onScreenTextX: 50,
+                    onScreenTextY: pos.y,
+                  })
+                }
+                className={`py-1 px-1.5 rounded text-[11px] font-medium border cursor-pointer ${
+                  activePos === pos.id
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                    : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                }`}
+              >
+                {pos.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="text-slate-400">Pos X</span>
+                <span className="font-mono text-slate-200">{curX}%</span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={90}
+                value={curX}
+                onChange={(e) =>
+                  onUpdateClip(activeClip.id, { onScreenTextX: Number(e.target.value) })
+                }
+                className="w-full accent-violet-500 cursor-pointer"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="text-slate-400">Pos Y</span>
+                <span className="font-mono text-slate-200">{curY}%</span>
+              </div>
+              <input
+                type="range"
+                min={5}
+                max={90}
+                value={curY}
+                onChange={(e) =>
+                  onUpdateClip(activeClip.id, { onScreenTextY: Number(e.target.value) })
+                }
+                className="w-full accent-violet-500 cursor-pointer"
+              />
+            </div>
+          </div>
+        </div>
+
+        {(activeClip.onScreenTexts?.length || 0) > 0 && (
+          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const first = (activeClip.onScreenTexts || []).find((t) => t.text.trim());
+                  if (!first) return;
+                  onUpdateClip(activeClip.id, {
+                    onScreenTextEnabled: true,
+                    onScreenTexts: (activeClip.onScreenTexts || []).map((t) =>
+                      t.id === first.id ? { ...t, text: first.text.trim() } : t
+                    ),
+                  });
+                  onSeekTo(first.start);
+                }}
+                className="ui-btn-secondary border w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-emerald-200 hover:text-white cursor-pointer"
+                title="Show the first overlay text on screen"
+              >
+                <Type className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span className="truncate">Push to On-Screen</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const firstText = (activeClip.onScreenTexts || [])[0]?.text?.trim();
+                  if (!firstText) return;
+                  const baseBanner = resolveGamingHookBannerConfig(activeClip.gamingHookBanner);
+                  onUpdateClip(activeClip.id, {
+                    gamingHookBanner: {
+                      ...baseBanner,
+                      enabled: true,
+                      text: formatHookLinesFromText(firstText),
+                    },
+                  });
+                }}
+                className="ui-btn-secondary border w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-violet-200 hover:text-white cursor-pointer"
+                title="Send the first overlay text into the Top Hook Banner"
+              >
+                <Gamepad2 className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                <span className="truncate">Push to Hook Banner</span>
+              </button>
+            </div>
+            {(activeClip.onScreenTexts || []).map((item, idx) => (
+              <div key={item.id} className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                  <button
+                    type="button"
+                    onClick={() => onSeekTo(item.start)}
+                    className="hover:text-violet-300 cursor-pointer tabular-nums"
+                  >
+                    #{idx + 1} · {formatTimecode(item.start, true)} → {formatTimecode(item.end, true)}
+                  </button>
+                  <div className="flex items-center gap-2 font-sans">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt = item.text.trim();
+                        if (!txt) return;
+                        onUpdateClip(activeClip.id, {
+                          onScreenTextEnabled: true,
+                          onScreenTexts: (activeClip.onScreenTexts || []).map((t) =>
+                            t.id === item.id ? { ...t, text: txt } : t
+                          ),
+                        });
+                        onSeekTo(item.start);
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+                      title="Show this text in On-Screen Text overlay"
+                    >
+                      <Type className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>On-Screen</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt = item.text.trim();
+                        if (!txt) return;
+                        const baseBanner = resolveGamingHookBannerConfig(
+                          activeClip.gamingHookBanner
+                        );
+                        onUpdateClip(activeClip.id, {
+                          gamingHookBanner: {
+                            ...baseBanner,
+                            enabled: true,
+                            text: formatHookLinesFromText(txt),
+                          },
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-300 hover:text-white cursor-pointer"
+                      title="Push this overlay text to Hook Banner"
+                    >
+                      <Gamepad2 className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>Hook Banner</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete overlay ${idx + 1}`}
+                      onClick={() =>
+                        onUpdateClip(activeClip.id, {
+                          onScreenTexts: (activeClip.onScreenTexts || []).filter((t) => t.id !== item.id),
+                        })
+                      }
+                      className="text-slate-500 hover:text-red-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={item.text}
+                  aria-label={`On-screen text ${idx + 1}`}
+                  onChange={(e) =>
+                    onUpdateClip(activeClip.id, {
+                      onScreenTexts: (activeClip.onScreenTexts || []).map((t) =>
+                        t.id === item.id ? { ...t, text: e.target.value } : t
+                      ),
+                    })
+                  }
+                  className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </CollapsibleToolGroup>
+    );
+  };
+
+  // TAB 4: EFFECTS (Color grading, Sharpening, Motion FX, On-Screen Text Overlay, Animated Gaming Hook Banner, Skull Ending Graphics)
+  const renderEffectsTab = () => {
     const resolvedBanner = resolveGamingHookBannerConfig(activeClip.gamingHookBanner);
 
     const openHookFocus =
@@ -2882,369 +3465,8 @@ export function StudioRightInspector({
           </div>
         </CollapsibleToolGroup>
 
-        {/* On-Screen Text Overlay */}
-        <CollapsibleToolGroup
-          title="On-Screen Text Overlay"
-          summary={`${activeClip.onScreenTexts?.length || 0} blocks`}
-          icon={Type}
-          defaultOpen={openOnScreenFocus || Boolean(activeClip.onScreenTextEnabled)}
-          forceOpen={highlightedToolAnchor === 'tool-normal-onscreen' || openOnScreenFocus}
-          toolAnchorId="tool-normal-onscreen"
-          isHighlighted={highlightedToolAnchor === 'tool-normal-onscreen'}
-          headerRight={
-            <button
-              type="button"
-              role="switch"
-              aria-checked={Boolean(activeClip.onScreenTextEnabled)}
-              onClick={() =>
-                onUpdateClip(activeClip.id, { onScreenTextEnabled: !activeClip.onScreenTextEnabled })
-              }
-              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
-                activeClip.onScreenTextEnabled
-                  ? 'bg-violet-600 border-violet-500'
-                  : 'bg-slate-700 border-slate-600'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full transition-transform mt-[1px] bg-white ${
-                  activeClip.onScreenTextEnabled ? 'translate-x-4' : 'translate-x-0.5'
-                }`}
-              />
-            </button>
-          }
-        >
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            {(
-              [
-                { id: 'hook', label: 'Hook' },
-                { id: 'callouts', label: 'Callouts' },
-                { id: 'relatable', label: 'Relatable' },
-                { id: 'full', label: 'Full Title' },
-              ] as Array<{ id: OnScreenTextAiMode; label: string }>
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onOnScreenAiModeChange(m.id)}
-                className={`py-1.5 px-2 rounded-md text-xs font-medium border cursor-pointer ${
-                  onScreenAiMode === m.id
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] text-slate-300 border-[#262344]'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-
-          <input
-            type="text"
-            value={onScreenPrompt}
-            onChange={(e) => onOnScreenPromptChange(e.target.value)}
-            placeholder={
-              onScreenAiMode === 'relatable'
-                ? 'Target audience or vibe (e.g. programmers, college life, candid humor)'
-                : 'Topic / angle (e.g. Highlight the #1 mistake)'
-            }
-            className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-          />
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={isGeneratingOnScreen}
-              onClick={() => void onGenerateOnScreen()}
-              className="ui-btn-primary flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
-            >
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                {isGeneratingOnScreen
-                  ? 'Generating...'
-                  : (activeClip.onScreenTexts?.length || 0) > 0
-                  ? 'Regenerate Text'
-                  : 'Generate AI Text'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const start = Number(
-                  Math.min(
-                    Math.max(activeClip.startTime, currentTime),
-                    Math.max(activeClip.startTime, activeClip.endTime - 1)
-                  ).toFixed(2)
-                );
-                const end = Number(Math.min(activeClip.endTime, start + Math.min(4, clipDur)).toFixed(2));
-                const newItem: OnScreenTextItem = {
-                  id: `os_${Date.now().toString(36)}`,
-                  text: 'POV: trying to act normal',
-                  start,
-                  end,
-                };
-                onUpdateClip(activeClip.id, {
-                  onScreenTextEnabled: true,
-                  onScreenTexts: [...(activeClip.onScreenTexts || []), newItem],
-                });
-              }}
-              className="ui-btn-secondary border px-2.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
-            >
-              + Add
-            </button>
-          </div>
-
-          <button
-            type="button"
-            disabled={isGeneratingOnScreen}
-            onClick={() => {
-              onOnScreenAiModeChange('relatable');
-              onUpdateClip(activeClip.id, {
-                onScreenTextEnabled: true,
-                onScreenTextStyle: 'white-box',
-                onScreenTextAnimation: 'fade-in',
-                onScreenTextPosition: 'upper-middle',
-                onScreenTextX: 50,
-                onScreenTextY: 20,
-                onScreenTextSize: 1.05,
-                captionPosition: 'bottom',
-                captionY: 82,
-              });
-              void onGenerateOnScreen('relatable', { preserveExistingOverlayStyle: true });
-            }}
-            className="w-full py-1.5 px-2.5 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-[11px] font-semibold text-sky-200 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            <Sparkles className="w-3 h-3 text-sky-300" aria-hidden="true" />
-            <span>Apply Relatable On-Screen Text Preset</span>
-          </button>
-
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
-            <label className="block text-xs font-semibold text-slate-200">Overlay Style</label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(
-                [
-                  { id: 'ae-crimson-halo', label: 'AE Crimson Halo' },
-                  { id: 'ae-white-halo', label: 'AE Soft White' },
-                  { id: 'ae-ember-red', label: 'AE Crimson Neon' },
-                  { id: 'white-box', label: 'White Label' },
-                  { id: 'banner', label: 'Dark Banner' },
-                  { id: 'bold-white', label: 'Bold White' },
-                  { id: 'lime-box', label: 'Lime Box' },
-                  { id: 'minimal', label: 'Minimal' },
-                ] as Array<{ id: OnScreenTextStyle; label: string }>
-              ).map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => onUpdateClip(activeClip.id, { onScreenTextStyle: st.id })}
-                  className={`py-1.5 px-2 rounded-lg text-xs font-medium text-left border cursor-pointer ${
-                    (activeClip.onScreenTextStyle || 'white-box') === st.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
-            <label className="block text-xs font-semibold text-slate-200">Overlay Motion</label>
-            <div className="grid grid-cols-2 gap-1">
-              {onScreenAnimationChoices.map((anim) => (
-                <button
-                  key={anim.id}
-                  type="button"
-                  onClick={() => onUpdateClip(activeClip.id, { onScreenTextAnimation: anim.id })}
-                  className={`py-1 px-2 rounded text-[10px] font-medium border cursor-pointer whitespace-nowrap ${
-                    (activeClip.onScreenTextAnimation || 'none') === anim.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
-                  }`}
-                >
-                  {anim.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-[#262344]">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-300">Size</span>
-                <CompactNumberInput
-                  ariaLabel="On-screen text size percentage"
-                  value={curSize}
-                  min={0.5}
-                  max={2.5}
-                  step={0.05}
-                  displayScale={100}
-                  decimals={0}
-                  suffix="%"
-                  onChange={(v) => onUpdateClip(activeClip.id, { onScreenTextSize: v })}
-                />
-              </div>
-              <input
-                type="range"
-                min={0.5}
-                max={2.5}
-                step={0.05}
-                value={curSize}
-                onChange={(e) =>
-                  onUpdateClip(activeClip.id, { onScreenTextSize: Number(e.target.value) })
-                }
-                className="w-full accent-violet-500 cursor-pointer"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-300">Box Width</span>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {curBoxW > 0 ? `${curBoxW}%` : 'Auto'}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={250}
-                  step={1}
-                  value={curBoxW > 0 ? Math.min(250, curBoxW) : 64}
-                  onChange={(e) =>
-                    onUpdateClip(activeClip.id, { onScreenTextBoxWidth: Number(e.target.value) })
-                  }
-                  className="w-full accent-violet-500 cursor-pointer"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-300">Box Height</span>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {curBoxH > 0 ? `${curBoxH}%` : 'Auto'}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={150}
-                  step={1}
-                  value={curBoxH > 0 ? Math.min(150, curBoxH) : 10}
-                  onChange={(e) =>
-                    onUpdateClip(activeClip.id, { onScreenTextBoxHeight: Number(e.target.value) })
-                  }
-                  className="w-full accent-violet-500 cursor-pointer"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'top', label: 'Top', y: 12 },
-                  { id: 'upper-middle', label: 'Upper Mid', y: 25 },
-                  { id: 'lower-middle', label: 'Lower Mid', y: 72 },
-                ] as Array<{ id: OnScreenTextPosition; label: string; y: number }>
-              ).map((pos) => (
-                <button
-                  key={pos.id}
-                  type="button"
-                  onClick={() =>
-                    onUpdateClip(activeClip.id, {
-                      onScreenTextPosition: pos.id,
-                      onScreenTextX: 50,
-                      onScreenTextY: pos.y,
-                    })
-                  }
-                  className={`py-1 px-1.5 rounded text-[11px] font-medium border cursor-pointer ${
-                    activePos === pos.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
-                  }`}
-                >
-                  {pos.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">Pos X</span>
-                  <span className="font-mono text-slate-200">{curX}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={90}
-                  value={curX}
-                  onChange={(e) =>
-                    onUpdateClip(activeClip.id, { onScreenTextX: Number(e.target.value) })
-                  }
-                  className="w-full accent-violet-500 cursor-pointer"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">Pos Y</span>
-                  <span className="font-mono text-slate-200">{curY}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={5}
-                  max={90}
-                  value={curY}
-                  onChange={(e) =>
-                    onUpdateClip(activeClip.id, { onScreenTextY: Number(e.target.value) })
-                  }
-                  className="w-full accent-violet-500 cursor-pointer"
-                />
-              </div>
-            </div>
-          </div>
-
-          {(activeClip.onScreenTexts?.length || 0) > 0 && (
-            <div className="space-y-1.5 pt-2 border-t border-[#262344]">
-              {(activeClip.onScreenTexts || []).map((item, idx) => (
-                <div key={item.id} className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1">
-                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                    <button
-                      type="button"
-                      onClick={() => onSeekTo(item.start)}
-                      className="hover:text-violet-300 cursor-pointer"
-                    >
-                      {formatTimecode(item.start, true)} → {formatTimecode(item.end, true)}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete overlay ${idx + 1}`}
-                      onClick={() =>
-                        onUpdateClip(activeClip.id, {
-                          onScreenTexts: (activeClip.onScreenTexts || []).filter((t) => t.id !== item.id),
-                        })
-                      }
-                      className="text-slate-500 hover:text-red-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={item.text}
-                    aria-label={`On-screen text ${idx + 1}`}
-                    onChange={(e) =>
-                      onUpdateClip(activeClip.id, {
-                        onScreenTexts: (activeClip.onScreenTexts || []).map((t) =>
-                          t.id === item.id ? { ...t, text: e.target.value } : t
-                        ),
-                      })
-                    }
-                    className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </CollapsibleToolGroup>
+        {/* On-Screen Text Overlay (shared identically with AI tab) */}
+        {renderOnScreenTextOverlayGroup('effects')}
 
         {/* Animated Gaming Hook Banner */}
         <CollapsibleToolGroup
@@ -3391,7 +3613,30 @@ export function StudioRightInspector({
                 {activeClip.endingEffect !== 'skull' ? (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-400">Stamp Emoji</span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 flex-wrap justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const picked = pickAutoEndingEmoji({
+                            id: activeClip.id,
+                            title: activeClip.title,
+                            hook: activeClip.hook,
+                            reason: activeClip.reason,
+                            category: activeClip.category,
+                            endingEffect: activeClip.endingEffect,
+                            onScreenTexts: activeClip.onScreenTexts,
+                            captions: activeClip.captions,
+                            reactions: activeClip.aiVideoUnderstanding?.reactions,
+                            startTime: activeClip.startTime,
+                            endTime: activeClip.endTime,
+                          });
+                          onUpdateClip(activeClip.id, { endingEmoji: picked.emoji.unicode });
+                        }}
+                        title="Auto-pick emoji matching clip mood"
+                        className="px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border bg-violet-600/25 border-violet-500/60 text-violet-100 hover:bg-violet-600 hover:text-white"
+                      >
+                        Auto
+                      </button>
                       {['', '😂', '💀', '🔥', '🤯'].map((em) => (
                         <button
                           key={em || 'none'}
@@ -3808,6 +4053,9 @@ export function StudioRightInspector({
           </div>
         </CollapsibleToolGroup>
 
+        {/* On-Screen Text Overlay (exact same shared card as Effects tab) */}
+        {renderOnScreenTextOverlayGroup('ai')}
+
         {/* Smart Trim, Auto-Style & Custom Prompt / Hook Rewriter */}
         <CollapsibleToolGroup title="Smart Trim, AI Prompt & Rewriter" icon={Scissors} defaultOpen={false}>
           <div className="space-y-2">
@@ -3856,13 +4104,14 @@ export function StudioRightInspector({
             </div>
 
             <div className="pt-2 border-t border-[#262344] space-y-2">
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
                 {(
                   [
                     { id: 'viral', label: 'Viral' },
                     { id: 'curiosity', label: 'Curiosity' },
                     { id: 'bold', label: 'Bold' },
                     { id: 'educational', label: 'How-To' },
+                    { id: 'relatable', label: 'Relatable' },
                   ] as Array<{ id: AiRewriteTone; label: string }>
                 ).map((t) => (
                   <button
@@ -3879,6 +4128,33 @@ export function StudioRightInspector({
                   </button>
                 ))}
               </div>
+              <div className="flex items-center gap-2 rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5">
+                <Globe className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                <label
+                  htmlFor="ai-rewriter-language-select"
+                  className="text-[10px] font-medium text-slate-300 shrink-0"
+                >
+                  Language
+                </label>
+                <select
+                  id="ai-rewriter-language-select"
+                  value={activeSubtitleLang}
+                  onChange={(e) => {
+                    const nextLang = e.target.value as SubtitleLanguage;
+                    onSubtitleLangChange(nextLang);
+                    onUpdateClip(activeClip.id, { subtitleLanguage: nextLang });
+                  }}
+                  className="flex-1 min-w-0 bg-transparent text-[11px] font-medium text-slate-100 focus:outline-none cursor-pointer"
+                >
+                  <option value="auto" className="bg-[#141226]">Auto (Match Video)</option>
+                  <option value="en" className="bg-[#141226]">English</option>
+                  <option value="hinglish" className="bg-[#141226]">Hinglish</option>
+                  <option value="hi" className="bg-[#141226]">Hindi (हिन्दी)</option>
+                  <option value="es" className="bg-[#141226]">Spanish (Español)</option>
+                  <option value="fr" className="bg-[#141226]">French (Français)</option>
+                  <option value="de" className="bg-[#141226]">German (Deutsch)</option>
+                </select>
+              </div>
               <button
                 type="button"
                 disabled={isAiRewriting}
@@ -3893,11 +4169,11 @@ export function StudioRightInspector({
                   <div key={idx} className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1.5">
                     <p className="text-xs font-semibold text-white">{opt.title}</p>
                     <p className="text-[11px] text-slate-300">{effectiveOnScreen}</p>
-                    <div className="grid grid-cols-2 gap-1">
+                    <div className="grid grid-cols-3 gap-1">
                       <button
                         type="button"
                         onClick={() => onUpdateClip(activeClip.id, { title: opt.title, hook: opt.hook })}
-                        className="ui-btn-secondary border py-1 px-2 rounded text-[10px] font-medium cursor-pointer"
+                        className="ui-btn-secondary border py-1 px-1.5 rounded text-[10px] font-medium cursor-pointer"
                       >
                         Use Title
                       </button>
@@ -3918,9 +4194,27 @@ export function StudioRightInspector({
                             ],
                           })
                         }
-                        className="ui-btn-primary py-1 px-2 rounded text-[10px] font-semibold cursor-pointer"
+                        className="ui-btn-primary py-1 px-1.5 rounded text-[10px] font-semibold cursor-pointer"
                       >
-                        + Overlay Text
+                        + On-Screen
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const baseBanner = resolveGamingHookBannerConfig(activeClip.gamingHookBanner);
+                          onUpdateClip(activeClip.id, {
+                            title: opt.title,
+                            hook: opt.hook,
+                            gamingHookBanner: {
+                              ...baseBanner,
+                              enabled: true,
+                              text: formatHookLinesFromText(effectiveOnScreen),
+                            },
+                          });
+                        }}
+                        className="ui-btn-secondary border py-1 px-1.5 rounded text-[10px] font-semibold text-violet-200 hover:text-white cursor-pointer"
+                      >
+                        + Hook Bar
                       </button>
                     </div>
                   </div>

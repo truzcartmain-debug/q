@@ -22,6 +22,8 @@ export interface ResolvedSkullConfig {
   animationDurationSec: number;
   freezeDurationSec: number;
   dropBoost: boolean;
+  autoEmoji: boolean;
+  builtInAssetId?: string;
   customImageId?: string;
   customImageName?: string;
   customImageDataUrl?: string;
@@ -201,6 +203,8 @@ export function resolveSkullConfig(
     animationDurationSec,
     freezeDurationSec,
     dropBoost: cfg?.dropBoost !== false,
+    autoEmoji: cfg?.autoEmoji !== false,
+    builtInAssetId: typeof cfg?.builtInAssetId === 'string' ? cfg.builtInAssetId : undefined,
     customImageId: typeof cfg?.customImageId === 'string' ? cfg.customImageId : undefined,
     customImageName: typeof cfg?.customImageName === 'string' ? cfg.customImageName : undefined,
     customImageDataUrl,

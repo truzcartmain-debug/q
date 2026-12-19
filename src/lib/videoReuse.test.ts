@@ -4,12 +4,17 @@ import crypto from 'node:crypto';
 import {
   buildVaultCacheKey,
   dedupeUniqueSourceProjects,
+  evaluateVaultQuota,
+  findMatchingVaultEntry,
   findReusableUploadedProject,
   formatContentSignature,
+  getClearableVaultEntries,
   getRestorableVaultEntries,
   getSignatureSliceRanges,
   isProjectCachedInVault,
   normalizeMediaFilename,
+  sanitizeOpfsFilename,
+  VAULT_SOFT_BUDGET_BYTES,
   type CachedLocalVideoMeta,
   type ReusableProjectLike,
 } from './videoReuse.ts';
@@ -177,4 +182,110 @@ test('dedupeUniqueSourceProjects keeps one quick-reuse entry per unique uploaded
     unique.map((p) => p.id),
     ['p3', 'p1']
   );
+});
+
+test('sanitizeOpfsFilename produces safe lowercase .bin filenames', () => {
+  const name = sanitizeOpfsFilename('sig_v1_123456_AB/CD:EF??');
+  assert.match(name, /^[a-z0-9_-]+\.bin$/);
+  assert.equal(name, 'sig_v1_123456_ab_cd_ef_.bin');
+});
+
+test('evaluateVaultQuota allows multi-GB OPFS saves within 10 GB budget and rejects overflow', () => {
+  const GB = 1024 * 1024 * 1024;
+  // 2.5 GB file into 3 GB used vault with OPFS and plenty of disk space
+  const okRes = evaluateVaultQuota({
+    fileSizeBytes: 2.5 * GB,
+    currentVaultBytes: 3 * GB,
+    softBudgetBytes: VAULT_SOFT_BUDGET_BYTES,
+    browserQuotaBytes: 40 * GB,
+    browserUsageBytes: 4 * GB,
+    opfsAvailable: true,
+  });
+  assert.equal(okRes.allowed, true);
+
+  // Reject > 600 MB when OPFS is unavailable
+  const noOpfsRes = evaluateVaultQuota({
+    fileSizeBytes: 1.5 * GB,
+    currentVaultBytes: 0,
+    opfsAvailable: false,
+  });
+  assert.equal(noOpfsRes.allowed, false);
+  assert.equal(noOpfsRes.reason, 'too_large_for_idb');
+
+  // Reject when soft 10 GB budget would be exceeded
+  const budgetRes = evaluateVaultQuota({
+    fileSizeBytes: 3 * GB,
+    currentVaultBytes: 8 * GB,
+    softBudgetBytes: VAULT_SOFT_BUDGET_BYTES,
+    browserQuotaBytes: 50 * GB,
+    browserUsageBytes: 8 * GB,
+    opfsAvailable: true,
+  });
+  assert.equal(budgetRes.allowed, false);
+  assert.equal(budgetRes.reason, 'soft_budget_exceeded');
+
+  // Reject when browser disk free space is lower than safety headroom
+  const diskLowRes = evaluateVaultQuota({
+    fileSizeBytes: 2 * GB,
+    currentVaultBytes: 0,
+    softBudgetBytes: VAULT_SOFT_BUDGET_BYTES,
+    browserQuotaBytes: 2 * GB,
+    browserUsageBytes: 100 * 1024 * 1024,
+    opfsAvailable: true,
+  });
+  assert.equal(diskLowRes.allowed, false);
+  assert.equal(diskLowRes.reason, 'browser_quota_low');
+
+  // Replacing an already cached 2 GB file doesn't double-count its bytes
+  const replaceRes = evaluateVaultQuota({
+    fileSizeBytes: 2 * GB,
+    currentVaultBytes: 9 * GB,
+    softBudgetBytes: VAULT_SOFT_BUDGET_BYTES,
+    browserQuotaBytes: 20 * GB,
+    browserUsageBytes: 9 * GB,
+    opfsAvailable: true,
+    alreadyCachedBytes: 2 * GB,
+  });
+  assert.equal(replaceRes.allowed, true);
+});
+
+test('getClearableVaultEntries protects pinned items and findMatchingVaultEntry prioritizes signature', () => {
+  const entries: CachedLocalVideoMeta[] = [
+    {
+      cacheKey: 'k1',
+      contentSignature: 'sig_v1_100_aaa',
+      originalName: 'keep.mp4',
+      mimeType: 'video/mp4',
+      sizeBytes: 100,
+      savedAt: '2026-12-10T00:00:00.000Z',
+      pinned: true,
+      storageBackend: 'opfs',
+    },
+    {
+      cacheKey: 'k2',
+      contentSignature: 'sig_v1_200_bbb',
+      originalName: 'temp.mp4',
+      mimeType: 'video/mp4',
+      sizeBytes: 200,
+      savedAt: '2026-12-11T00:00:00.000Z',
+      pinned: false,
+      storageBackend: 'opfs',
+    },
+  ];
+  const clearable = getClearableVaultEntries(entries);
+  assert.deepEqual(
+    clearable.map((e) => e.cacheKey),
+    ['k2']
+  );
+
+  const matched = findMatchingVaultEntry(
+    {
+      id: 'different_id',
+      originalName: 'renamed.mp4',
+      sizeBytes: 999,
+      contentSignature: 'sig_v1_100_aaa',
+    },
+    entries
+  );
+  assert.equal(matched?.cacheKey, 'k1');
 });

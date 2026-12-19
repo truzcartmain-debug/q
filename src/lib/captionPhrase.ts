@@ -4,6 +4,7 @@ import type {
   CaptionBeat,
   CaptionMode,
   CaptionWord,
+  SubtitleLanguage,
 } from '../types.ts';
 
 export const MIN_CAPTION_MAX_WORDS = 1;
@@ -358,6 +359,7 @@ export function buildLocalTitleAndCaptionOptions(params: {
   speech: string;
   tone: AiRewriteTone;
   platform?: AiRewritePlatform;
+  language?: SubtitleLanguage;
   includeHashtags?: boolean;
   customFocus?: string;
   anglePrefix: string;
@@ -368,6 +370,7 @@ export function buildLocalTitleAndCaptionOptions(params: {
     speech,
     tone,
     platform = 'all',
+    language = 'auto',
     includeHashtags = true,
     customFocus = '',
     anglePrefix,
@@ -381,8 +384,358 @@ export function buildLocalTitleAndCaptionOptions(params: {
   const tags = includeHashtags ? buildHashtagListFromTopic(title, speech, platform, customFocus) : [];
   const speechSnippet = speech ? speech.split(/\s+/).slice(0, 12).join(' ') : '';
 
+  const langTags = (extra: string[]) =>
+    includeHashtags ? Array.from(new Set([...tags.slice(0, 3), ...extra])).slice(0, 6) : [];
+
+  if (language === 'fr') {
+    const frTemplates =
+      tone === 'relatable'
+        ? [
+            {
+              title: `POV : quand ${shortBase} arrive vraiment`,
+              caption: `Avoue que ça t'est déjà arrivé au moins une fois. Identifie la personne concernée en commentaire.`,
+              hook: hook || `On est d'accord que ${shortBase} nous représente tous ?`,
+              angle: `${anglePrefix} · Relatable`,
+              onScreenBanner: `Quand tu essaies de rester calme mais ${shortBase}`,
+            },
+            {
+              title: `Tout le monde vit exactement ça : ${shortBase}`,
+              caption: `Pourquoi c'est tellement réel ? Dis-moi que je ne suis pas seul dans les commentaires.`,
+              hook: `Le moment exact où ${shortBase} devient beaucoup trop réel.`,
+              angle: 'POV Réel',
+              onScreenBanner: `Personne n'en parle mais ${shortBase} est trop réel`,
+            },
+            {
+              title: `Ma réaction honnête face à ${shortBase}`,
+              caption: `Enregistre ce clip pour la prochaine fois que ça t'arrive. Tu aurais réagi comment ?`,
+              hook: `On ne peut même pas inventer une réaction pareille.`,
+              angle: 'Humour Vécu',
+              onScreenBanner: `Mon cerveau à 2h du matin devant ${shortBase}`,
+            },
+          ]
+        : tone === 'curiosity'
+        ? [
+            {
+              title: `Personne ne s'attendait à ça : ${shortBase}`,
+              caption: `Attends la suite juste après ce moment. Tu l'avais vu venir ?`,
+              hook: hook || `Regarde bien comment ${shortBase} a vraiment tourné.`,
+              angle: `${anglePrefix} · Curiosité`,
+              onScreenBanner: `Le détail que presque tout le monde a raté dans ${shortBase}`,
+            },
+            {
+              title: `Le détail caché dans ${shortBase}`,
+              caption: `Revois les 3 premières secondes attentivement. Commente si tu l'as repéré.`,
+              hook: `Revois la première seconde : tout se joue ici.`,
+              angle: 'Détail Caché',
+              onScreenBanner: `Ce que personne n'avait remarqué dans ${shortBase}`,
+            },
+            {
+              title: `Pourquoi tout le monde rejoue ${shortBase}`,
+              caption: `Cette réaction à la fin dit tout. Donne ton avis en commentaire.`,
+              hook: `Regarde l'instant précis où tout bascule.`,
+              angle: 'Boucle Ouverte',
+              onScreenBanner: `Attends la fin avant de juger ${shortBase}`,
+            },
+          ]
+        : [
+            {
+              title: `${shortBase} (attends la fin)`,
+              caption: `Regarde jusqu'à la dernière seconde — ce moment devait absolument être clippé. Note sur 10 en commentaire !`,
+              hook: hook || `Regarde ce qui se passe pendant ${shortBase}.`,
+              angle: `${anglePrefix} · ${tone === 'bold' ? 'Audacieux' : tone === 'educational' ? 'Astuce' : 'Viral'}`,
+              onScreenBanner: `Le moment le plus fou de ${shortBase} à ne pas rater`,
+            },
+            {
+              title: `Le meilleur moment de ${shortBase}`,
+              caption: `Clairement l'extrait le plus marquant de la session. Enregistre et partage à un ami.`,
+              hook: `Donne 5 secondes à ce clip — la chute vaut le détour.`,
+              angle: 'Temps Fort',
+              onScreenBanner: `Pourquoi tout le monde parle de ${shortBase}`,
+            },
+            {
+              title: `À retenir de ${shortBase}`,
+              caption: `Un extrait court mais efficace. Quel passage t'a le plus marqué ?`,
+              hook: `Voici ce qu'il faut absolument voir dans ${shortBase}.`,
+              angle: 'Impact Rapide',
+              onScreenBanner: `Le moment exact qui change tout dans ${shortBase}`,
+            },
+          ];
+    return frTemplates.map((t) => ({
+      ...t,
+      hashtags: langTags(['#shorts', '#viral']),
+    }));
+  }
+
+  if (language === 'de') {
+    const deTemplates =
+      tone === 'relatable'
+        ? [
+            {
+              title: `POV: wenn ${shortBase} einfach zu real ist`,
+              caption: `Sei ehrlich, das ist dir auch schon passiert. Markiere jemanden, der genau so reagiert.`,
+              hook: hook || `Warum fühlt sich ${shortBase} für uns alle gleich an?`,
+              angle: `${anglePrefix} · Relatable`,
+              onScreenBanner: `Wenn man normal bleiben will aber ${shortBase} passiert`,
+            },
+            {
+              title: `Jeder kennt diesen Moment: ${shortBase}`,
+              caption: `Sag mir bitte, dass ich nicht der Einzige bin. Schreib es in die Kommentare.`,
+              hook: `Genau dieser Augenblick, in dem ${shortBase} viel zu real wird.`,
+              angle: 'Alltag POV',
+              onScreenBanner: `Niemand gibt es zu aber ${shortBase} kennt jeder`,
+            },
+            {
+              title: `Meine ehrliche Reaktion auf ${shortBase}`,
+              caption: `Speicher dir den Clip für genau so eine Situation. Wie hättest du reagiert?`,
+              hook: `So eine Reaktion kann man nicht mal planen.`,
+              angle: 'Echte Reaktion',
+              onScreenBanner: `Mein Kopf um 2 Uhr nachts bei ${shortBase}`,
+            },
+          ]
+        : tone === 'curiosity'
+        ? [
+            {
+              title: `Damit hat niemand gerechnet: ${shortBase}`,
+              caption: `Warte auf die Wendung direkt danach. Hättest du das kommen sehen?`,
+              hook: hook || `Warte ab, wie ${shortBase} tatsächlich ausgegangen ist.`,
+              angle: `${anglePrefix} · Neugier`,
+              onScreenBanner: `Das Detail, das fast jeder bei ${shortBase} übersehen hat`,
+            },
+            {
+              title: `Das versteckte Detail in ${shortBase}`,
+              caption: `Schau dir die ersten 3 Sekunden noch einmal genau an. Hast du es entdeckt?`,
+              hook: `Achte auf die erste Sekunde — hier passiert alles.`,
+              angle: 'Verstecktes Detail',
+              onScreenBanner: `Warum alle diesen Moment aus ${shortBase} zurückspulen`,
+            },
+            {
+              title: `Warum alle ${shortBase} immer wieder schauen`,
+              caption: `Die Reaktion am Ende sagt alles. Schreib deine Meinung in die Kommentare.`,
+              hook: `Beobachte den exakten Moment, in dem sich alles dreht.`,
+              angle: 'Open Loop',
+              onScreenBanner: `Erst bis zum Ende schauen bevor du ${shortBase} bewertest`,
+            },
+          ]
+        : [
+            {
+              title: `${shortBase} (warte bis zum Ende)`,
+              caption: `Schau bis zur letzten Sekunde — dieser Moment musste einfach geclippt werden. Wie findest du ihn von 1 bis 10?`,
+              hook: hook || `Schau dir an, was bei ${shortBase} passiert ist.`,
+              angle: `${anglePrefix} · ${tone === 'bold' ? 'Klartext' : tone === 'educational' ? 'Tipp' : 'Viral'}`,
+              onScreenBanner: `Dieser Moment in ${shortBase} hat einfach alles verändert`,
+            },
+            {
+              title: `Das beste Highlight aus ${shortBase}`,
+              caption: `Ohne Frage der stärkste Clip der ganzen Session. Speicher ihn für später.`,
+              hook: `Gib dem Clip 5 Sekunden — das Ende überrascht jeden.`,
+              angle: 'Top Highlight',
+              onScreenBanner: `Warum gerade alle über ${shortBase} sprechen`,
+            },
+            {
+              title: `Das solltest du aus ${shortBase} mitnehmen`,
+              caption: `Kurz, direkt und auf den Punkt. Welcher Teil hat dich am meisten gecatcht?`,
+              hook: `Hier siehst du das Wichtigste aus ${shortBase} auf einen Blick.`,
+              angle: 'Schneller Wert',
+              onScreenBanner: `Der entscheidende Augenblick in ${shortBase}`,
+            },
+          ];
+    return deTemplates.map((t) => ({
+      ...t,
+      hashtags: langTags(['#shorts', '#viral']),
+    }));
+  }
+
+  if (language === 'es') {
+    const esTemplates =
+      tone === 'relatable'
+        ? [
+            {
+              title: `POV: cuando ${shortBase} pasa de verdad`,
+              caption: `Admítelo, a ti también te ha pasado. Etiqueta a quien reaccionaría igual.`,
+              hook: hook || `Todos hemos vivido exactamente ${shortBase} al menos una vez.`,
+              angle: `${anglePrefix} · Relatable`,
+              onScreenBanner: `Cuando intentas disimular pero ${shortBase} te delata`,
+            },
+            {
+              title: `Nadie lo dice pero ${shortBase} es muy real`,
+              caption: `Dime en los comentarios que no soy el único al que le pasa esto.`,
+              hook: `El instante exacto en que ${shortBase} se vuelve demasiado real.`,
+              angle: 'POV Real',
+              onScreenBanner: `Mi cerebro a las 2am pensando en ${shortBase}`,
+            },
+            {
+              title: `Mi reacción real frente a ${shortBase}`,
+              caption: `Guarda este clip para la próxima vez que te ocurra. ¿Cómo habrías reaccionado?`,
+              hook: `No hay forma de fingir una reacción así.`,
+              angle: 'Humor Real',
+              onScreenBanner: `Literalmente yo cada vez que pasa ${shortBase}`,
+            },
+          ]
+        : [
+            {
+              title: `${shortBase} (mira hasta el final)`,
+              caption: `Quédate hasta el último segundo — este momento valía totalmente el clip. ¿Qué nota le das del 1 al 10?`,
+              hook: hook || `Mira lo que pasó justo durante ${shortBase}.`,
+              angle: `${anglePrefix} · Viral`,
+              onScreenBanner: `Nadie vio venir este giro en ${shortBase}`,
+            },
+            {
+              title: `El detalle que todos pasaron por alto: ${shortBase}`,
+              caption: `Vuelve a ver los primeros 3 segundos con atención. Comenta si lo viste.`,
+              hook: `Todo cambia en el primer segundo de este clip.`,
+              angle: 'Curiosidad',
+              onScreenBanner: `El mejor momento de ${shortBase} que verás hoy`,
+            },
+            {
+              title: `Lo mejor de ${shortBase} en segundos`,
+              caption: `Sin relleno, directo al punto. Compártelo con alguien que deba verlo.`,
+              hook: `Dale 5 segundos a este clip y verás por qué se volvió viral.`,
+              angle: 'Impacto',
+              onScreenBanner: `Por qué todos están hablando de ${shortBase}`,
+            },
+          ];
+    return esTemplates.map((t) => ({
+      ...t,
+      hashtags: langTags(['#shorts', '#viral']),
+    }));
+  }
+
+  if (language === 'hinglish') {
+    const hiEnTemplates =
+      tone === 'relatable'
+        ? [
+            {
+              title: `POV: jab ${shortBase} sach mein ho jata hai`,
+              caption: `Sach batao, tumhare sath bhi aisa hua hai na? Us dost ko tag karo jo bilkul aise react karta hai.`,
+              hook: hook || `Har kisi ne ${shortBase} wala ye moment kabhi na kabhi feel kiya hai.`,
+              angle: `${anglePrefix} · Relatable`,
+              onScreenBanner: `Jab normal act karna ho par ${shortBase} ho jaye`,
+            },
+            {
+              title: `Literally me every time: ${shortBase}`,
+              caption: `Comments mein batao sirf mere sath hota hai ya sabke sath? Save karke rakh lo.`,
+              hook: `Ye moment itna zyada relatable kyun lag raha hai bhai.`,
+              angle: 'POV Moment',
+              onScreenBanner: `Mera dimaag raat 2 baje jab ${shortBase} yaad aaye`,
+            },
+            {
+              title: `Sabke sath hota hai par koi bolta nahi: ${shortBase}`,
+              caption: `End tak dekho reaction bilkul asli hai. Tum kya karte is situation mein?`,
+              hook: `Aisi situation mein koi bhi control nahi rakh sakta.`,
+              angle: 'Desi Relatable',
+              onScreenBanner: `Real life mein ${shortBase} ka sabse honest reaction`,
+            },
+          ]
+        : [
+            {
+              title: `${shortBase} (end tak zaroor dekhna)`,
+              caption: `Last second tak rukna bhai — ye moment miss karne layak nahi tha. 10 mein se kya score doge?`,
+              hook: hook || `Dekho ${shortBase} ke dauran achanak kya ho gaya.`,
+              angle: `${anglePrefix} · Viral`,
+              onScreenBanner: `Kisi ne nahi socha tha ${shortBase} mein aisa twist aayega`,
+            },
+            {
+              title: `Ye chhoti si cheez sabne miss kar di: ${shortBase}`,
+              caption: `Shuru ke 3 second dubara dekho, comment karo agar tumne notice kiya.`,
+              hook: `Asli khel pehle 2 second mein hi shuru ho jata hai.`,
+              angle: 'Curiosity',
+              onScreenBanner: `Log bar bar ${shortBase} ka ye moment kyun dekh rahe hain`,
+            },
+            {
+              title: `Best highlight from ${shortBase}`,
+              caption: `Seedha point par, full energy clip. Share karo us dost ko jise ye dekhna chahiye.`,
+              hook: `Bas 5 second do, ending sabko shock kar degi.`,
+              angle: 'Highlight',
+              onScreenBanner: `${shortBase} ka sabse yaadgar aur viral moment`,
+            },
+          ];
+    return hiEnTemplates.map((t) => ({
+      ...t,
+      hashtags: langTags(['#shorts', '#hinglish']),
+    }));
+  }
+
+  if (language === 'hi') {
+    const hiTemplates =
+      tone === 'relatable'
+        ? [
+            {
+              title: `POV: जब ${shortBase} सच में हो जाता है`,
+              caption: `सच बताओ, आपके साथ भी ऐसा हुआ है न? उस दोस्त को टैग करो जो बिल्कुल ऐसा रिएक्ट करता है।`,
+              hook: hook || `हर किसी ने ${shortBase} वाला यह पल कभी न कभी महसूस किया है।`,
+              angle: `${anglePrefix} · रिलेटेबल`,
+              onScreenBanner: `जब शांत रहना चाहो लेकिन ${shortBase} हो जाए`,
+            },
+            {
+              title: `यह बिल्कुल मेरी कहानी है: ${shortBase}`,
+              caption: `कमेंट में बताओ कि क्या सिर्फ मेरे साथ ऐसा होता है? इसे सेव करके रख लो।`,
+              hook: `यह पल हर किसी को अपना जैसा क्यों लग रहा है?`,
+              angle: 'असली रिएक्शन',
+              onScreenBanner: `सबके साथ होता है लेकिन कोई मानता नहीं: ${shortBase}`,
+            },
+            {
+              title: `${shortBase} पर सबसे ईमानदार रिएक्शन`,
+              caption: `अंत तक देखो और बताओ कि इस स्थिति में आप क्या करते।`,
+              hook: `ऐसा रिएक्शन कोई पहले से सोच भी नहीं सकता।`,
+              angle: 'POV पल',
+              onScreenBanner: `मेरा दिमाग रात 2 बजे जब ${shortBase} याद आए`,
+            },
+          ]
+        : [
+            {
+              title: `${shortBase} (अंत तक जरूर देखें)`,
+              caption: `आखिरी सेकंड तक देखें — यह पल वाकई कमाल का था। 10 में से कितने नंबर देंगे?`,
+              hook: hook || `देखिए ${shortBase} के दौरान अचानक क्या हुआ।`,
+              angle: `${anglePrefix} · वायरल`,
+              onScreenBanner: `किसी ने नहीं सोचा था कि ${shortBase} का अंत ऐसा होगा`,
+            },
+            {
+              title: `यह खास बात ज्यादातर लोग मिस कर गए: ${shortBase}`,
+              caption: `शुरुआत के 3 सेकंड दोबारा देखिए। कमेंट करें अगर आपने पकड़ लिया।`,
+              hook: `असली मोड़ पहली ही सेकंड में छिपा है।`,
+              angle: 'जिज्ञासा',
+              onScreenBanner: `लोग बार-बार ${shortBase} का यह हिस्सा क्यों देख रहे हैं`,
+            },
+            {
+              title: `${shortBase} का सबसे बेहतरीन हिस्सा`,
+              caption: `बिना किसी फालतू बात के सीधा सबसे बढ़िया पल। इसे शेयर करें।`,
+              hook: `बस 5 सेकंड दीजिए, अंत आपको हैरान कर देगा।`,
+              angle: 'हाइलाइट',
+              onScreenBanner: `${shortBase} का सबसे चर्चित और यादगार पल`,
+            },
+          ];
+    return hiTemplates.map((t) => ({
+      ...t,
+      hashtags: langTags(['#shorts', '#hindi']),
+    }));
+  }
+
   const templates =
-    tone === 'curiosity'
+    tone === 'relatable'
+      ? [
+          {
+            title: `POV: when ${shortBase} actually happens to you`,
+            caption: `Be honest — this hits a little too close to home. Tag the person who reacts like this every single time.`,
+            hook: hook || `Why does ${shortBase} feel way too relatable right now?`,
+            angle: `${anglePrefix} · Relatable`,
+            onScreenBanner: `Trying to act completely normal while ${shortBase} happens`,
+          },
+          {
+            title: `Nobody talks about how real ${shortBase} is`,
+            caption: `Please tell me I am not the only one who does this. Drop a comment if this is literally you.`,
+            hook: `That exact second when ${shortBase} becomes way too real.`,
+            angle: 'POV Moment',
+            onScreenBanner: `My brain every single time ${shortBase} catches me off guard`,
+          },
+          {
+            title: `Everyone has been through ${shortBase} at least once`,
+            caption: `Save this for the next time it happens to you. How would you have handled it?`,
+            hook: `You cannot even fake a reaction like this.`,
+            angle: 'Shared Moment',
+            onScreenBanner: `Not me trying to pretend ${shortBase} did not just happen`,
+          },
+        ]
+      : tone === 'curiosity'
       ? [
           {
             title: `Nobody Expected What Happened Next: ${shortBase}`,

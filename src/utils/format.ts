@@ -1,5 +1,5 @@
-import { CaptionBeat, ClipCandidate } from '../types';
-import { applyMaxWordsToCaptionBeats } from '../lib/captionPhrase';
+import type { CaptionBeat, ClipCandidate } from '../types.ts';
+import { applyMaxWordsToCaptionBeats } from '../lib/captionPhrase.ts';
 
 export function normalizeUnitMixRatio(raw: unknown, fallback = 0): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) {

@@ -16,6 +16,12 @@ export interface ReusableProjectLike {
   hasVideo?: boolean;
 }
 
+export const VAULT_SOFT_BUDGET_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB target soft budget
+export const VAULT_INDEXEDDB_MAX_FILE_BYTES = 600 * 1024 * 1024; // 600 MB fallback cap without OPFS
+export const VAULT_SAFETY_HEADROOM_BYTES = 256 * 1024 * 1024; // Keep 256 MB buffer on device disk
+
+export type LocalVaultStorageBackend = 'opfs' | 'indexeddb';
+
 export interface CachedLocalVideoMeta {
   cacheKey: string;
   contentSignature: string;
@@ -27,6 +33,101 @@ export interface CachedLocalVideoMeta {
   height?: number;
   lastProjectId?: string;
   savedAt: string;
+  storageBackend?: LocalVaultStorageBackend;
+  opfsFileName?: string;
+  pinned?: boolean;
+  savedClipCount?: number;
+  videoMode?: VideoProject['videoMode'];
+}
+
+export interface VaultQuotaCheckResult {
+  allowed: boolean;
+  reason?: 'too_large_for_idb' | 'soft_budget_exceeded' | 'browser_quota_low';
+  availableBytes: number;
+  requiredBytes: number;
+}
+
+export function sanitizeOpfsFilename(cacheKey: string): string {
+  const safe = String(cacheKey || 'video')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 96);
+  return `${safe || 'video'}.bin`;
+}
+
+export function evaluateVaultQuota(params: {
+  fileSizeBytes: number;
+  currentVaultBytes: number;
+  softBudgetBytes?: number;
+  browserQuotaBytes?: number;
+  browserUsageBytes?: number;
+  opfsAvailable: boolean;
+  alreadyCachedBytes?: number;
+}): VaultQuotaCheckResult {
+  const requiredBytes = Math.max(0, Math.floor(Number(params.fileSizeBytes) || 0));
+  const softBudget =
+    params.softBudgetBytes && params.softBudgetBytes > 0
+      ? Math.floor(params.softBudgetBytes)
+      : VAULT_SOFT_BUDGET_BYTES;
+  const replacingBytes = Math.max(0, Math.floor(Number(params.alreadyCachedBytes) || 0));
+  const effectiveCurrent = Math.max(0, Math.floor(Number(params.currentVaultBytes) || 0) - replacingBytes);
+  const softAvailable = Math.max(0, softBudget - effectiveCurrent);
+
+  let browserAvailable = Infinity;
+  if (
+    typeof params.browserQuotaBytes === 'number' &&
+    Number.isFinite(params.browserQuotaBytes) &&
+    params.browserQuotaBytes > 0
+  ) {
+    const usage = Math.max(0, Number(params.browserUsageBytes) || 0);
+    browserAvailable = Math.max(
+      0,
+      params.browserQuotaBytes - Math.max(0, usage - replacingBytes) - VAULT_SAFETY_HEADROOM_BYTES
+    );
+  }
+
+  const availableBytes = Math.floor(Math.min(softAvailable, browserAvailable));
+
+  if (!params.opfsAvailable && requiredBytes > VAULT_INDEXEDDB_MAX_FILE_BYTES) {
+    return {
+      allowed: false,
+      reason: 'too_large_for_idb',
+      availableBytes,
+      requiredBytes,
+    };
+  }
+
+  if (requiredBytes > softAvailable) {
+    return {
+      allowed: false,
+      reason: 'soft_budget_exceeded',
+      availableBytes,
+      requiredBytes,
+    };
+  }
+
+  if (requiredBytes > browserAvailable) {
+    return {
+      allowed: false,
+      reason: 'browser_quota_low',
+      availableBytes,
+      requiredBytes,
+    };
+  }
+
+  return {
+    allowed: true,
+    availableBytes,
+    requiredBytes,
+  };
+}
+
+export function getClearableVaultEntries(
+  entries: CachedLocalVideoMeta[]
+): CachedLocalVideoMeta[] {
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+  return entries.filter((entry) => entry && !entry.pinned);
 }
 
 export function normalizeMediaFilename(filename: string): string {
@@ -144,23 +245,38 @@ export function dedupeUniqueSourceProjects<T extends ReusableProjectLike>(projec
   return out;
 }
 
+export function findMatchingVaultEntry(
+  project: Pick<VideoProject, 'id' | 'originalName' | 'sizeBytes' | 'contentSignature'>,
+  vaultEntries: CachedLocalVideoMeta[]
+): CachedLocalVideoMeta | null {
+  if (!Array.isArray(vaultEntries) || vaultEntries.length === 0) return null;
+  const sig = String(project.contentSignature || '').trim();
+  const normName = normalizeMediaFilename(project.originalName);
+  const size = Math.floor(Number(project.sizeBytes) || 0);
+  if (sig) {
+    const bySig = vaultEntries.find(
+      (entry) => entry.contentSignature && entry.contentSignature === sig
+    );
+    if (bySig) return bySig;
+  }
+  const byId = vaultEntries.find((entry) => entry.lastProjectId && entry.lastProjectId === project.id);
+  if (byId) return byId;
+  if (normName) {
+    const byName = vaultEntries.find(
+      (entry) =>
+        normalizeMediaFilename(entry.originalName) === normName &&
+        Math.floor(Number(entry.sizeBytes) || 0) === size
+    );
+    if (byName) return byName;
+  }
+  return null;
+}
+
 export function isProjectCachedInVault(
   project: Pick<VideoProject, 'id' | 'originalName' | 'sizeBytes' | 'contentSignature'>,
   vaultEntries: CachedLocalVideoMeta[]
 ): boolean {
-  if (!Array.isArray(vaultEntries) || vaultEntries.length === 0) return false;
-  const sig = String(project.contentSignature || '').trim();
-  const normName = normalizeMediaFilename(project.originalName);
-  const size = Math.floor(Number(project.sizeBytes) || 0);
-  return vaultEntries.some((entry) => {
-    if (sig && entry.contentSignature && entry.contentSignature === sig) return true;
-    if (entry.lastProjectId && entry.lastProjectId === project.id) return true;
-    return (
-      Boolean(normName) &&
-      normalizeMediaFilename(entry.originalName) === normName &&
-      Math.floor(Number(entry.sizeBytes) || 0) === size
-    );
-  });
+  return Boolean(findMatchingVaultEntry(project, vaultEntries));
 }
 
 export function getRestorableVaultEntries(

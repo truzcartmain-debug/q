@@ -1,102 +1,103 @@
 import React, { useRef, useState } from 'react';
 import {
   Camera,
+  Captions,
   Check,
-  Download,
-  ImagePlus,
-  Layers,
+  Film,
+  Image as ImageIcon,
   Loader2,
-  Music,
+  Mic,
   Palette,
-  Play,
   Plus,
-  RefreshCw,
-  Scissors,
   Search,
-  Sliders,
   Sparkles,
-  Subtitles,
   Tag,
   Trash2,
   Upload,
-  UserCheck,
+  Users,
   Volume2,
   Wand2,
 } from 'lucide-react';
-import { CompactNumberInput } from './CompactNumberInput';
 import type {
   AiExecutionMode,
   ColorGrade,
-  PodcastAudioSfxCue,
   PodcastBrandingPreset,
   PodcastBrollItem,
   PodcastCameraShotType,
-  PodcastDialogueTurn,
+  PodcastHighlightAnimation,
   PodcastShortProject,
-  PodcastShotSegment,
   PodcastSpeaker,
-  PodcastSpeakerCutoutConfig,
-  PodcastWatermarkConfig,
+  PodcastSubtitleFontFamily,
+  PodcastTransitionType,
+  PodcastWatermarkPlacement,
 } from '../types';
-import {
-  PODCAST_HIGHLIGHT_PRESETS,
-  PODCAST_SPEAKER_COLORS,
-  PODCAST_SUBTITLE_FONTS,
-  buildAutoCameraShots,
-  createDefaultPodcastFx,
-  createDefaultSpeakerCutout,
-  resolveTurnWordTimings,
-} from '../lib/podcastStudio';
-import { COLOR_GRADE_PRESETS } from '../lib/colorCorrection';
-import { SFX_BY_ID, SFX_CATALOG } from '../data/sfxLibrary';
+import type { PodcastInspectorTabId, StudioToolItem } from '../lib/toolCatalog';
+import { apiFetch, safeParseJson } from '../lib/api';
+import { SFX_CATALOG } from '../data/sfxLibrary';
 import { nextCinematicGlowColorSeed } from '../lib/cinematicGlow';
-import {
-  buildBrandingPresetExportBundle,
-  downloadPresetJsonFile,
-  makePresetExportFilename,
-} from '../lib/presets';
-import { apiFetch, mediaUrl } from '../lib/api';
-import {
-  CollapsibleToolGroup,
-  StudioToolSearchAndBrowser,
-} from './StudioToolSystem';
-import type { StudioToolItem } from '../lib/toolCatalog';
+import { StudioToolSearchAndBrowser } from './StudioToolSystem';
 
-export type PodcastInspectorTab =
-  | 'speakers'
-  | 'camera'
-  | 'audio'
-  | 'broll'
-  | 'subtitles'
-  | 'branding';
+export type PodcastInspectorTab = PodcastInspectorTabId;
 
 interface PodcastInspectorPanelsProps {
   projectId: string;
   hasVideo: boolean;
   aiMode: AiExecutionMode;
   activeTab: PodcastInspectorTab;
-  onTabChange: (t: PodcastInspectorTab) => void;
-  highlightedToolAnchor?: string | null;
-  onSelectCatalogTool?: (tool: StudioToolItem) => void;
+  onTabChange: (tab: PodcastInspectorTab) => void;
+  highlightedToolAnchor: string | null;
+  onSelectCatalogTool: (tool: StudioToolItem) => void;
   speakers: PodcastSpeaker[];
   selectedSpeakerId: string;
   onSelectSpeaker: (id: string) => void;
-  onUpdateSpeakers: (next: PodcastSpeaker[]) => void;
+  onUpdateSpeakers: (speakers: PodcastSpeaker[]) => void;
   onDetectFaces: () => void;
   detectingFaces: boolean;
   short: PodcastShortProject;
-  currentTime?: number;
+  currentTime: number;
   onUpdateShort: (patch: Partial<PodcastShortProject>) => void;
   selectedShotId: string | null;
-  onSelectShot: (id: string) => void;
+  onSelectShot: (id: string | null) => void;
   selectedBrollId: string | null;
-  onSelectBroll: (id: string) => void;
+  onSelectBroll: (id: string | null) => void;
   selectedTurnId: string | null;
-  onSelectTurn: (id: string) => void;
+  onSelectTurn: (id: string | null) => void;
   brandingPresets: PodcastBrandingPreset[];
   onRefreshBrandingPresets: () => void;
-  onNotifyError: (msg: string) => void;
+  onNotifyError: (msg: string | null) => void;
 }
+
+interface StockSearchResultItem {
+  id: string;
+  title: string;
+  provider: string;
+  mediaKind: 'video' | 'image';
+  previewThumbUrl: string;
+  downloadUrl: string;
+  attribution?: string;
+}
+
+const TABS: Array<{
+  id: PodcastInspectorTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'speakers', label: 'Speakers', icon: Users },
+  { id: 'camera', label: 'Camera', icon: Camera },
+  { id: 'audio', label: 'Audio & FX', icon: Volume2 },
+  { id: 'broll', label: 'B-Roll', icon: Film },
+  { id: 'subtitles', label: 'Subtitles', icon: Captions },
+  { id: 'branding', label: 'Brand & Copy', icon: Tag },
+];
+
+const COLOR_GRADES: Array<{ id: ColorGrade; label: string }> = [
+  { id: 'none', label: 'Natural' },
+  { id: 'studio-hd', label: 'Studio HD' },
+  { id: 'ultra-4k', label: '4K Ultra' },
+  { id: 'cinematic', label: 'Cinema' },
+  { id: 'viral-hdr', label: 'HDR Pop' },
+  { id: 'crisp-punch', label: 'Crisp' },
+];
 
 export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
   projectId,
@@ -126,28 +127,21 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
   onNotifyError,
 }) => {
   const [stockQuery, setStockQuery] = useState('');
-  const [stockSearching, setStockSearching] = useState(false);
-  const [stockNotice, setStockNotice] = useState<string | null>(null);
-  const [stockResults, setStockResults] = useState<
-    Array<{
-      id: string;
-      title: string;
-      mediaKind: 'video' | 'image';
-      thumbUrl: string;
-      downloadUrl: string;
-      provider: string;
-      attribution: string;
-    }>
-  >([]);
+  const [stockResults, setStockResults] = useState<StockSearchResultItem[]>([]);
+  const [searchingStock, setSearchingStock] = useState(false);
+  const [fetchingStockId, setFetchingStockId] = useState<string | null>(null);
   const [aiImagePrompt, setAiImagePrompt] = useState('');
-  const [generatingAiBroll, setGeneratingAiBroll] = useState(false);
+  const [generatingImage, setGeneratingImage] = useState(false);
   const [uploadingBroll, setUploadingBroll] = useState(false);
-  const [generatingCopy, setGeneratingCopy] = useState(false);
-  const [brandPresetName, setBrandPresetName] = useState('');
-  const [editingWordsTurnId, setEditingWordsTurnId] = useState<string | null>(null);
+  const [generatingMeta, setGeneratingMeta] = useState(false);
+  const [newPresetName, setNewPresetName] = useState('');
+  const [savingPreset, setSavingPreset] = useState(false);
+
+  const brollUploadRef = useRef<HTMLInputElement | null>(null);
+  const logoUploadRef = useRef<HTMLInputElement | null>(null);
 
   const selectedSpeaker =
-    speakers.find((s) => s.id === selectedSpeakerId) || speakers[0];
+    speakers.find((s) => s.id === selectedSpeakerId) || speakers[0] || null;
   const selectedShot =
     short.shots.find((s) => s.id === selectedShotId) || short.shots[0] || null;
   const selectedBroll =
@@ -155,114 +149,42 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
   const selectedTurn =
     short.dialogue.find((d) => d.id === selectedTurnId) || short.dialogue[0] || null;
 
-  const updateSelectedSpeaker = (patch: Partial<PodcastSpeaker>) => {
-    if (!selectedSpeaker) return;
-    onUpdateSpeakers(
-      speakers.map((s) => (s.id === selectedSpeaker.id ? { ...s, ...patch } : s))
-    );
+  const updateSpeaker = (id: string, patch: Partial<PodcastSpeaker>) => {
+    onUpdateSpeakers(speakers.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   };
 
-  const updateCutout = (patch: Partial<PodcastSpeakerCutoutConfig>) => {
-    if (!selectedSpeaker) return;
-    updateSelectedSpeaker({ cutout: { ...selectedSpeaker.cutout, ...patch } });
-  };
-
-  const updateSub = (patch: Partial<PodcastShortProject['subtitles']>) => {
-    onUpdateShort({ subtitles: { ...short.subtitles, ...patch } });
-  };
-
-  const updateFx = (patch: Partial<PodcastShortProject['fx']>) => {
-    onUpdateShort({ fx: createDefaultPodcastFx({ ...short.fx, ...patch }) });
-  };
-
-  const updateWm = (patch: Partial<PodcastWatermarkConfig>) => {
-    onUpdateShort({ watermark: { ...short.watermark, ...patch } });
-  };
-
-  const handleGenerateHookAndCopy = async () => {
-    if (generatingCopy) return;
-    const transcriptText = short.dialogue
-      .map((d) => d.text.trim())
-      .filter(Boolean)
-      .join(' ');
-    if (!transcriptText) {
-      onNotifyError('Add or analyze spoken dialogue before generating an AI hook & title.');
-      return;
-    }
-    setGeneratingCopy(true);
-    try {
-      const res = await apiFetch(`/api/podcast/projects/${projectId}/generate-metadata`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          aiMode,
-          title: short.title,
-          transcript: transcriptText,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to generate AI hook and metadata.');
-      onUpdateShort({
-        title: data.title || short.title,
-        hook: data.hook || short.hook,
-        socialCaption: data.socialCaption || short.socialCaption,
-        hashtags: Array.isArray(data.hashtags) ? data.hashtags : short.hashtags,
-      });
-    } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : 'Failed to generate hook & description.');
-    } finally {
-      setGeneratingCopy(false);
-    }
-  };
-
-  const handlePreviewSfx = (sfxId: string) => {
-    const item = SFX_BY_ID[sfxId as keyof typeof SFX_BY_ID];
-    if (!item?.url) return;
-    try {
-      const a = new Audio(mediaUrl(item.url));
-      a.volume = Math.min(1, Math.max(0.1, short.fx.sfxVolume ?? 0.85));
-      a.play().catch(() => undefined);
-    } catch {
-      // ignore
-    }
-  };
-
-  const updateSelectedShot = (patch: Partial<PodcastShotSegment>) => {
-    if (!selectedShot) return;
+  const updateShot = (id: string, patch: Partial<PodcastShortProject['shots'][number]>) => {
     onUpdateShort({
-      shots: short.shots.map((s) => (s.id === selectedShot.id ? { ...s, ...patch } : s)),
+      shots: short.shots.map((s) => (s.id === id ? { ...s, ...patch } : s)),
     });
   };
 
-  const updateSelectedBroll = (patch: Partial<PodcastBrollItem>) => {
-    if (!selectedBroll) return;
+  const updateBrollItem = (id: string, patch: Partial<PodcastBrollItem>) => {
     onUpdateShort({
-      broll: short.broll.map((b) => (b.id === selectedBroll.id ? { ...b, ...patch } : b)),
+      broll: short.broll.map((b) => (b.id === id ? { ...b, ...patch } : b)),
     });
   };
 
-  const handleStockSearch = async (queryOverride?: string) => {
-    const q = (queryOverride ?? (stockQuery || selectedBroll?.query || 'podcast studio')).trim();
+  const handleStockSearch = async () => {
+    const q = stockQuery.trim();
     if (!q) return;
-    setStockQuery(q);
-    setStockSearching(true);
-    setStockNotice(null);
+    setSearchingStock(true);
+    onNotifyError(null);
     try {
       const res = await apiFetch(`/api/podcast/broll/search?q=${encodeURIComponent(q)}`);
-      const data = await res.json();
+      const data = await safeParseJson<{ items?: StockSearchResultItem[]; results?: StockSearchResultItem[]; error?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'Stock search failed.');
-      setStockResults(data.results || []);
-      if (data.notice) setStockNotice(data.notice);
+      setStockResults(data.items || data.results || []);
     } catch (err) {
       onNotifyError(err instanceof Error ? err.message : 'Stock search failed.');
     } finally {
-      setStockSearching(false);
+      setSearchingStock(false);
     }
   };
 
-  const handleAttachStockItem = async (item: (typeof stockResults)[number]) => {
-    if (!selectedBroll) return;
-    setUploadingBroll(true);
+  const handleAttachStockItem = async (item: StockSearchResultItem) => {
+    setFetchingStockId(item.id);
+    onNotifyError(null);
     try {
       const res = await apiFetch(`/api/podcast/projects/${projectId}/broll/fetch-stock`, {
         method: 'POST',
@@ -272,2360 +194,1265 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
           mediaKind: item.mediaKind,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to attach stock media.');
-      updateSelectedBroll({
+      const data = await safeParseJson<{ mediaUrl?: string; mediaKind?: 'video' | 'image'; error?: string }>(res);
+      if (!res.ok || !data.mediaUrl) {
+        throw new Error(data.error || 'Failed to download stock asset.');
+      }
+      const start = Number(Math.max(short.startTime, currentTime).toFixed(2));
+      const end = Number(Math.min(short.endTime, start + 4).toFixed(2));
+      const created: PodcastBrollItem = {
+        id: `broll_${Date.now()}`,
+        start,
+        end: Math.max(start + 1.5, end),
+        topic: item.title || stockQuery || 'B-Roll Cutaway',
+        query: stockQuery || item.title,
+        reason: `Added from ${item.provider}`,
         sourceType: 'stock',
         mediaUrl: data.mediaUrl,
-        mediaKind: data.mediaKind,
-        previewThumbUrl: item.thumbUrl,
+        mediaKind: data.mediaKind || item.mediaKind,
+        previewThumbUrl: item.previewThumbUrl,
         stockProvider: item.provider,
         attribution: item.attribution,
+        transitionDuration: 0.25,
         enabled: true,
-      });
+      };
+      onUpdateShort({ broll: [...short.broll, created] });
+      onSelectBroll(created.id);
     } catch (err) {
       onNotifyError(err instanceof Error ? err.message : 'Failed to attach stock media.');
     } finally {
-      setUploadingBroll(false);
-    }
-  };
-
-  const handleUploadBrollFile = async (file: File) => {
-    if (!selectedBroll) return;
-    setUploadingBroll(true);
-    try {
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await apiFetch(`/api/podcast/projects/${projectId}/broll/upload`, {
-        method: 'POST',
-        body: fd,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to upload B-roll file.');
-      updateSelectedBroll({
-        sourceType: 'uploaded',
-        mediaUrl: data.mediaUrl,
-        mediaKind: data.mediaKind,
-        topic: file.name.replace(/\.[^.]+$/, '').slice(0, 32),
-        enabled: true,
-      });
-    } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : 'Failed to upload B-roll.');
-    } finally {
-      setUploadingBroll(false);
+      setFetchingStockId(null);
     }
   };
 
   const handleGenerateAiBroll = async () => {
-    if (!selectedBroll) return;
-    const prompt = (aiImagePrompt || selectedBroll.query || selectedBroll.topic).trim();
+    const prompt = aiImagePrompt.trim();
     if (!prompt) return;
-    setGeneratingAiBroll(true);
+    setGeneratingImage(true);
+    onNotifyError(null);
     try {
       const res = await apiFetch(`/api/podcast/projects/${projectId}/broll/generate-image`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, aiMode }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'AI visual generation failed.');
-      updateSelectedBroll({
+      const data = await safeParseJson<{ mediaUrl?: string; error?: string }>(res);
+      if (!res.ok || !data.mediaUrl) {
+        throw new Error(data.error || 'AI B-Roll generation failed.');
+      }
+      const start = Number(Math.max(short.startTime, currentTime).toFixed(2));
+      const created: PodcastBrollItem = {
+        id: `broll_ai_${Date.now()}`,
+        start,
+        end: Number(Math.min(short.endTime, start + 4).toFixed(2)),
+        topic: prompt.slice(0, 48),
+        query: prompt,
+        reason: 'AI generated 9:16 visual cutaway',
         sourceType: 'ai-image',
         mediaUrl: data.mediaUrl,
         mediaKind: 'image',
-        previewThumbUrl: data.mediaUrl,
-        attribution: 'Generated AI B-Roll',
+        transitionDuration: 0.3,
         enabled: true,
-      });
+      };
+      onUpdateShort({ broll: [...short.broll, created] });
+      onSelectBroll(created.id);
+      setAiImagePrompt('');
     } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : 'AI visual generation failed.');
+      onNotifyError(err instanceof Error ? err.message : 'AI B-Roll generation failed.');
     } finally {
-      setGeneratingAiBroll(false);
+      setGeneratingImage(false);
     }
   };
 
-  const brandPresetFileInputRef = useRef<HTMLInputElement | null>(null);
-  const [brandPresetNotice, setBrandPresetNotice] = useState<string | null>(null);
+  const handleUploadBrollFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingBroll(true);
+    onNotifyError(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await apiFetch(`/api/podcast/projects/${projectId}/broll/upload`, {
+        method: 'POST',
+        body: form,
+      });
+      const data = await safeParseJson<{ mediaUrl?: string; mediaKind?: 'video' | 'image'; error?: string }>(res);
+      if (!res.ok || !data.mediaUrl) {
+        throw new Error(data.error || 'B-roll upload failed.');
+      }
+      const start = Number(Math.max(short.startTime, currentTime).toFixed(2));
+      const created: PodcastBrollItem = {
+        id: `broll_up_${Date.now()}`,
+        start,
+        end: Number(Math.min(short.endTime, start + 4).toFixed(2)),
+        topic: file.name.replace(/\.[^.]+$/, ''),
+        query: file.name,
+        reason: 'Uploaded custom B-roll',
+        sourceType: 'uploaded',
+        mediaUrl: data.mediaUrl,
+        mediaKind: data.mediaKind || 'video',
+        transitionDuration: 0.25,
+        enabled: true,
+      };
+      onUpdateShort({ broll: [...short.broll, created] });
+      onSelectBroll(created.id);
+    } catch (err) {
+      onNotifyError(err instanceof Error ? err.message : 'B-roll upload failed.');
+    } finally {
+      setUploadingBroll(false);
+    }
+  };
+
+  const handleGenerateCopy = async () => {
+    setGeneratingMeta(true);
+    onNotifyError(null);
+    try {
+      const res = await apiFetch(`/api/podcast/projects/${projectId}/generate-metadata`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ short, aiMode }),
+      });
+      const data = await safeParseJson<{
+        title?: string;
+        hook?: string;
+        socialCaption?: string;
+        hashtags?: string[];
+        error?: string;
+      }>(res);
+      if (!res.ok) throw new Error(data.error || 'Metadata generation failed.');
+      onUpdateShort({
+        ...(data.title ? { title: data.title } : {}),
+        ...(data.hook ? { hook: data.hook } : {}),
+        ...(data.socialCaption ? { socialCaption: data.socialCaption } : {}),
+        ...(data.hashtags ? { hashtags: data.hashtags } : {}),
+      });
+    } catch (err) {
+      onNotifyError(err instanceof Error ? err.message : 'Could not generate metadata.');
+    } finally {
+      setGeneratingMeta(false);
+    }
+  };
 
   const handleSaveBrandingPreset = async () => {
-    const name = brandPresetName.trim();
+    const name = newPresetName.trim();
     if (!name) return;
+    setSavingPreset(true);
+    onNotifyError(null);
     try {
       const res = await apiFetch('/api/podcast/branding-presets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, watermark: short.watermark }),
       });
-      if (res.ok) {
-        setBrandPresetName('');
-        onRefreshBrandingPresets();
-      }
-    } catch {
-      onNotifyError('Failed to save branding preset.');
-    }
-  };
-
-  const handleUploadBrandingPresetFile = async (file: File) => {
-    try {
-      const text = await file.text();
-      const res = await apiFetch('/api/podcast/branding-presets/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payload: text, fallbackName: file.name }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not import branding preset.');
-      }
+      const data = await safeParseJson<{ error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || 'Could not save branding preset.');
+      setNewPresetName('');
       onRefreshBrandingPresets();
-      if (Array.isArray(data.importedPresets) && data.importedPresets[0]?.watermark) {
-        onUpdateShort({ watermark: { ...data.importedPresets[0].watermark } });
-      }
-      setBrandPresetNotice(
-        `Imported ${data.importedCount || 1} branding preset${(data.importedCount || 1) === 1 ? '' : 's'}!`
-      );
-      window.setTimeout(() => setBrandPresetNotice(null), 3500);
     } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : 'Failed to import branding preset.');
+      onNotifyError(err instanceof Error ? err.message : 'Failed to save branding preset.');
+    } finally {
+      setSavingPreset(false);
     }
   };
 
-  const tabs: Array<{
-    id: PodcastInspectorTab;
-    label: string;
-    tooltip: string;
-    icon: typeof UserCheck;
-  }> = [
-    {
-      id: 'speakers',
-      label: 'Speakers',
-      tooltip: 'Detect speakers, tune close-up anchors & stage framing',
-      icon: UserCheck,
-    },
-    {
-      id: 'camera',
-      label: 'Camera',
-      tooltip: 'Auto camera switching, two-speaker split & dynamic push zoom',
-      icon: Camera,
-    },
-    {
-      id: 'audio',
-      label: 'Audio & FX',
-      tooltip: 'Voice polish, silence removal, ducked BGM, SFX & color grading',
-      icon: Sliders,
-    },
-    {
-      id: 'broll',
-      label: 'B-Roll',
-      tooltip: 'Search Pexels/Pixabay/Wikimedia stock media or upload B-roll',
-      icon: Layers,
-    },
-    {
-      id: 'subtitles',
-      label: 'Subtitles',
-      tooltip: 'Karaoke word highlights, neon glow & turn-by-turn sync',
-      icon: Subtitles,
-    },
-    {
-      id: 'branding',
-      label: 'Branding',
-      tooltip: 'AI title/hook copywriter, show watermark, logo & presets',
-      icon: Tag,
-    },
-  ];
+  const handleDeleteBrandingPreset = async (presetId: string) => {
+    try {
+      await apiFetch(`/api/podcast/branding-presets/${presetId}`, { method: 'DELETE' });
+      onRefreshBrandingPresets();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onUpdateShort({
+          watermark: { ...short.watermark, enabled: true, logoDataUrl: reader.result },
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const ringClass = (anchorId: string) =>
+    highlightedToolAnchor === anchorId
+      ? 'border-violet-400 ring-2 ring-violet-500/45 bg-[#191536]'
+      : 'border-[#252142] bg-[#131126]';
 
   return (
-    <div className="rounded-xl border border-[#262344] bg-[#141226] flex flex-col overflow-hidden h-full">
-      {/* Tool Search & Quick Access */}
-      <div className="p-2.5 sm:p-3 border-b border-[#262344] bg-[#0F0E1E]">
-        <StudioToolSearchAndBrowser
-          studio="podcast"
-          activeTabId={activeTab}
-          onSelectTool={(tool) => onSelectCatalogTool?.(tool)}
-        />
+    <div className="rounded-2xl border border-[#252142] bg-[#100E20] p-4 space-y-4">
+      {/* Top Row: Tool Search + Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#211D3B] pb-3">
+        <div className="flex flex-wrap gap-1">
+          {TABS.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onTabChange(id)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                  active
+                    ? 'bg-violet-600 text-white shadow-sm'
+                    : 'bg-[#17142C] text-slate-300 hover:text-white border border-[#282348]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="w-full sm:w-56">
+          <StudioToolSearchAndBrowser
+            studio="podcast"
+            compact
+            activeTabId={activeTab}
+            onSelectTool={onSelectCatalogTool}
+          />
+        </div>
       </div>
 
-      {/* Inspector Tab Bar */}
-      <div className="grid grid-cols-3 sm:grid-cols-6 border-b border-[#262344] bg-[#0F0E1E]">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              title={t.tooltip}
-              onClick={() => onTabChange(t.id)}
-              className={`py-2.5 px-1.5 flex items-center justify-center gap-1.5 text-[11px] font-semibold border-b-2 transition-all cursor-pointer ${
-                active
-                  ? 'border-violet-400 text-white bg-[#141226]'
-                  : 'border-transparent text-slate-400 hover:text-slate-100'
-              }`}
-            >
-              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-violet-400' : ''}`} aria-hidden="true" />
-              <span className="truncate">{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Panel Body */}
-      <div className="p-4 space-y-4 overflow-y-auto max-h-[680px] bg-[#090812]/40">
-        {/* ================= SPEAKERS & CUTOUT ================= */}
-        {activeTab === 'speakers' && (
-          <div
-            id="tool-podcast-speakers"
-            data-tool-anchor="tool-podcast-speakers"
-            className={`animate-ui-enter space-y-4 rounded-xl transition-all duration-150 ${
-              highlightedToolAnchor === 'tool-podcast-speakers'
-                ? 'ring-2 ring-violet-500/35 p-2 -m-2 bg-[#141226]'
-                : ''
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-xs font-semibold text-slate-50">
-                  Detected Podcast Speakers ({speakers.length})
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Configure speaker identities, close-up anchors, and upper-body framing.
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {hasVideo && (
-                  <button
-                    type="button"
-                    disabled={detectingFaces}
-                    onClick={onDetectFaces}
-                    className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-60"
-                  >
-                    {detectingFaces ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3 h-3 text-violet-400" />
-                    )}
-                    Auto-Detect Faces
-                  </button>
-                )}
-                {speakers.length < 3 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextIdx = speakers.length + 1;
-                      const newSpk: PodcastSpeaker = {
-                        id: `spk_${nextIdx}`,
-                        label: `Speaker ${nextIdx}`,
-                        role: 'Guest',
-                        accentColor:
-                          PODCAST_SPEAKER_COLORS[(nextIdx - 1) % PODCAST_SPEAKER_COLORS.length],
-                        regionX: nextIdx === 3 ? 0.5 : 0.72,
-                        regionY: 0.36,
-                        regionZoom: 1.5,
-                        cutout: createDefaultSpeakerCutout(),
-                      };
-                      onUpdateSpeakers([...speakers, newSpk]);
-                      onSelectSpeaker(newSpk.id);
-                    }}
-                    className="ui-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    Add Speaker
-                  </button>
-                )}
-              </div>
+      {/* TAB 1: SPEAKERS */}
+      {activeTab === 'speakers' && (
+        <div id="tool-podcast-speakers" className={`rounded-xl border p-4 space-y-4 ${ringClass('tool-podcast-speakers')}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-white">Speakers &amp; Stage Framing</h3>
+              <p className="text-[11px] text-slate-400">
+                Tune anchor X/Y/Zoom close-ups for each host or guest.
+              </p>
             </div>
-
-            {/* Speaker Roster Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {speakers.map((sp) => {
-                const isSel = sp.id === selectedSpeaker?.id;
-                return (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    onClick={() => onSelectSpeaker(sp.id)}
-                    className={`ui-card-hover flex items-center gap-2.5 p-2 rounded-lg border text-left transition-all cursor-pointer ${
-                      isSel
-                        ? 'border-violet-500 bg-violet-600/15 ring-1 ring-violet-500/40'
-                        : 'border-[#262344] bg-[#141226] hover:border-violet-400/50'
-                    }`}
-                  >
-                    {sp.avatarUrl ? (
-                      <img
-                        src={sp.avatarUrl}
-                        alt={sp.label}
-                        className="w-9 h-9 rounded-md object-cover border border-[#312C56] shrink-0"
-                      />
-                    ) : (
-                      <span
-                        className="w-9 h-9 rounded-md flex items-center justify-center text-xs font-bold text-zinc-950 shrink-0"
-                        style={{ backgroundColor: sp.accentColor }}
-                      >
-                        {sp.label.slice(0, 2).toUpperCase()}
-                      </span>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-100 truncate">{sp.label}</p>
-                      <p className="text-[10px] text-slate-400 truncate">{sp.role || 'Speaker'}</p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {selectedSpeaker && (
-              <div className="space-y-4 pt-2 border-t border-[#262344]">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>Speaker Name</span>
-                    <input
-                      type="text"
-                      value={selectedSpeaker.label}
-                      onChange={(e) => updateSelectedSpeaker({ label: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 focus:outline-none focus:border-violet-500"
-                    />
-                  </label>
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>Role</span>
-                    <input
-                      type="text"
-                      value={selectedSpeaker.role || ''}
-                      onChange={(e) => updateSelectedSpeaker({ role: e.target.value })}
-                      placeholder="Host / Guest"
-                      className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                    />
-                  </label>
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>Identity Color</span>
-                    <input
-                      type="color"
-                      value={selectedSpeaker.accentColor}
-                      onChange={(e) => updateSelectedSpeaker({ accentColor: e.target.value })}
-                      className="w-full h-8 p-0.5 rounded-md border border-[#312C56] bg-[#1B1833] cursor-pointer"
-                    />
-                  </label>
-                </div>
-
-                {/* Face & Close-up Source Framing */}
-                <CollapsibleToolGroup
-                  title="Close-Up Framing Anchor"
-                  summary={`${Math.round(selectedSpeaker.regionX * 100)}% X · ${selectedSpeaker.regionZoom.toFixed(1)}x`}
-                  subtitle="Fine-tune face center X/Y and zoom crop for speaker close-ups"
-                  icon={UserCheck}
-                  defaultOpen={true}
-                  headerRight={
-                    speakers.length > 1 ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const remaining = speakers.filter((s) => s.id !== selectedSpeaker.id);
-                          onUpdateSpeakers(remaining);
-                          if (remaining[0]) onSelectSpeaker(remaining[0].id);
-                        }}
-                        className="text-[11px] text-red-400 hover:text-red-300 font-medium cursor-pointer"
-                      >
-                        Remove Speaker
-                      </button>
-                    ) : undefined
-                  }
-                >
-                  <div className="grid grid-cols-3 gap-3">
-                    <RangeControl
-                      label="Anchor X"
-                      value={selectedSpeaker.regionX}
-                      min={0.08}
-                      max={0.92}
-                      step={0.01}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateSelectedSpeaker({ regionX: v })}
-                    />
-                    <RangeControl
-                      label="Anchor Y"
-                      value={selectedSpeaker.regionY}
-                      min={0.12}
-                      max={0.85}
-                      step={0.01}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateSelectedSpeaker({ regionY: v })}
-                    />
-                    <RangeControl
-                      label="Close-up Zoom"
-                      value={selectedSpeaker.regionZoom}
-                      min={1.0}
-                      max={3.0}
-                      step={0.05}
-                      format={(v) => `${v.toFixed(2)}x`}
-                      onChange={(v) => updateSelectedSpeaker({ regionZoom: v })}
-                    />
-                  </div>
-                </CollapsibleToolGroup>
-
-                {/* Speaker Stage Framing & Crop Controls */}
-                <CollapsibleToolGroup
-                  title="Stage Framing & Crop"
-                  summary={`${Math.round(selectedSpeaker.cutout.subjectScale * 100)}%`}
-                  subtitle="Fine-tune speaker scale, position offsets, edge crop, vignette & shadow."
-                  icon={Sliders}
-                  defaultOpen={true}
-                >
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                      <span>Stage Color</span>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="color"
-                          value={short.fx.backgroundColor}
-                          onChange={(e) => {
-                            onUpdateShort({
-                              fx: { ...short.fx, backgroundColor: e.target.value },
-                            });
-                            updateCutout({ backgroundColor: e.target.value });
-                          }}
-                          className="w-8 h-7 p-0.5 rounded border border-[#312C56] bg-[#1B1833] cursor-pointer"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onUpdateShort({ fx: { ...short.fx, backgroundColor: '#000000' } });
-                            updateCutout({ backgroundColor: '#000000' });
-                          }}
-                          className="ui-btn-secondary px-2 py-1 rounded border text-[10px] font-semibold cursor-pointer"
-                        >
-                          Black
-                        </button>
-                      </div>
-                    </label>
-
-                    <RangeControl
-                      label="Subject Scale"
-                      value={selectedSpeaker.cutout.subjectScale}
-                      min={0.65}
-                      max={1.75}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateCutout({ subjectScale: v })}
-                    />
-
-                    <RangeControl
-                      label="Studio Vignette"
-                      value={short.fx.studioVignette}
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) =>
-                        onUpdateShort({ fx: { ...short.fx, studioVignette: v } })
-                      }
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <RangeControl
-                      label="Pos X"
-                      value={selectedSpeaker.cutout.subjectOffsetX}
-                      min={-0.3}
-                      max={0.3}
-                      step={0.01}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateCutout({ subjectOffsetX: v })}
-                    />
-                    <RangeControl
-                      label="Pos Y"
-                      value={selectedSpeaker.cutout.subjectOffsetY}
-                      min={-0.3}
-                      max={0.3}
-                      step={0.01}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateCutout({ subjectOffsetY: v })}
-                    />
-                  </div>
-
-                  {/* Manual Crop Trim Borders */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                    <RangeControl
-                      label="Crop Left"
-                      value={selectedSpeaker.cutout.cropLeft}
-                      min={0}
-                      max={0.3}
-                      step={0.01}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateCutout({ cropLeft: v })}
-                    />
-                    <RangeControl
-                      label="Crop Right"
-                      value={selectedSpeaker.cutout.cropRight}
-                      min={0}
-                      max={0.3}
-                      step={0.01}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateCutout({ cropRight: v })}
-                    />
-                    <RangeControl
-                      label="Crop Top"
-                      value={selectedSpeaker.cutout.cropTop}
-                      min={0}
-                      max={0.3}
-                      step={0.01}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateCutout({ cropTop: v })}
-                    />
-                    <RangeControl
-                      label="Crop Bottom"
-                      value={selectedSpeaker.cutout.cropBottom}
-                      min={0}
-                      max={0.3}
-                      step={0.01}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => updateCutout({ cropBottom: v })}
-                    />
-                  </div>
-
-                  {/* Subject Drop Shadow */}
-                  <div className="pt-2 border-t border-[#262344] space-y-2">
-                    <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedSpeaker.cutout.shadowEnabled}
-                        onChange={(e) =>
-                          updateCutout({ shadowEnabled: e.target.checked })
-                        }
-                        className="accent-violet-500 cursor-pointer"
-                      />
-                      Subject Drop Shadow
-                    </label>
-                    {selectedSpeaker.cutout.shadowEnabled && (
-                      <div className="grid grid-cols-2 gap-2">
-                        <RangeControl
-                          label="Opacity"
-                          value={selectedSpeaker.cutout.shadowOpacity}
-                          min={0.1}
-                          max={1}
-                          step={0.05}
-                          format={(v) => `${Math.round(v * 100)}%`}
-                          onChange={(v) => updateCutout({ shadowOpacity: v })}
-                        />
-                        <RangeControl
-                          label="Blur"
-                          value={selectedSpeaker.cutout.shadowBlur}
-                          min={2}
-                          max={36}
-                          step={1}
-                          format={(v) => `${v}px`}
-                          onChange={(v) => updateCutout({ shadowBlur: v })}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </CollapsibleToolGroup>
-              </div>
+            {hasVideo && (
+              <button
+                type="button"
+                onClick={onDetectFaces}
+                disabled={detectingFaces}
+                className="ui-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {detectingFaces ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {detectingFaces ? 'Detecting Faces...' : 'Auto-Detect Speaker Faces'}
+              </button>
             )}
           </div>
-        )}
 
-        {/* ================= CAMERA EDITING ================= */}
-        {activeTab === 'camera' && (
-          <div className="animate-ui-enter space-y-3">
-            <CollapsibleToolGroup
-              title="Podcast Camera Direction"
-              summary={`${short.shots.length} shots`}
-              subtitle="Switch automatically on speaker turns or pick single, alternating, or two-person frames."
-              icon={Camera}
-              defaultOpen={true}
-              forceOpen={
-                highlightedToolAnchor === 'tool-podcast-camera' ||
-                highlightedToolAnchor === 'tool-podcast-shot-edit'
-              }
-              toolAnchorId="tool-podcast-camera"
-              isHighlighted={highlightedToolAnchor === 'tool-podcast-camera'}
-              headerRight={
-                <button
-                  type="button"
-                  onClick={() => {
-                    const rebuilt = buildAutoCameraShots({
-                      clipStart: short.startTime,
-                      clipEnd: short.endTime,
-                      dialogue: short.dialogue,
-                      speakers,
-                      autoEdit: true,
-                    });
-                    onUpdateShort({
-                      shots: rebuilt,
-                      fx: { ...short.fx, cameraAutoEdit: true },
-                    });
-                    if (rebuilt[0]) onSelectShot(rebuilt[0].id);
-                  }}
-                  className="ui-btn-primary inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer"
-                >
-                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                  Auto-Edit Cuts
-                </button>
-              }
-            >
-              {/* Quick Whole-Short Mode Presets */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: 'single-closeup', label: 'Single Close-Up' },
-                    { id: 'two-speaker', label: 'Two-Speaker Split' },
-                    { id: 'alternating', label: 'Alternating Turns' },
-                    { id: 'full-frame', label: 'Full Frame' },
-                  ] as Array<{ id: PodcastCameraShotType; label: string }>
-                ).map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      if (preset.id === 'alternating') {
-                        const rebuilt = buildAutoCameraShots({
-                          clipStart: short.startTime,
-                          clipEnd: short.endTime,
-                          dialogue: short.dialogue,
-                          speakers,
-                          autoEdit: true,
-                        });
-                        onUpdateShort({ shots: rebuilt, fx: { ...short.fx, cameraAutoEdit: true } });
-                        if (rebuilt[0]) onSelectShot(rebuilt[0].id);
-                        return;
-                      }
-                      const single: PodcastShotSegment = {
-                        id: `shot_all_${Date.now().toString(36)}`,
-                        start: short.startTime,
-                        end: short.endTime,
-                        shotType: preset.id,
-                        primarySpeakerId: selectedSpeaker?.id || speakers[0]?.id || 'spk_1',
-                        secondarySpeakerId:
-                          speakers.find((s) => s.id !== selectedSpeaker?.id)?.id || speakers[1]?.id,
-                        transition: 'cut',
-                        transitionDuration: 0.16,
-                        twoPersonLayout: 'stacked',
-                      };
-                      onUpdateShort({ shots: [single], fx: { ...short.fx, cameraAutoEdit: false } });
-                      onSelectShot(single.id);
-                    }}
-                    className="ui-btn-secondary px-2.5 py-2 rounded-lg border text-[11px] font-semibold text-center cursor-pointer"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+          <div className="flex flex-wrap gap-1.5">
+            {speakers.map((spk) => (
+              <button
+                key={spk.id}
+                type="button"
+                onClick={() => onSelectSpeaker(spk.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer flex items-center gap-1.5 ${
+                  selectedSpeaker?.id === spk.id
+                    ? 'bg-violet-600 border-violet-400 text-white'
+                    : 'bg-[#181530] border-[#2C2750] text-slate-300'
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: spk.accentColor || '#8B5CF6' }}
+                />
+                {spk.label}
+              </button>
+            ))}
+          </div>
+
+          {selectedSpeaker && (
+            <div className="space-y-3 pt-2 border-t border-[#221E3D]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="text-slate-300">Speaker Label</span>
+                  <input
+                    type="text"
+                    value={selectedSpeaker.label}
+                    onChange={(e) => updateSpeaker(selectedSpeaker.id, { label: e.target.value })}
+                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-slate-100"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-300">Role</span>
+                  <input
+                    type="text"
+                    value={selectedSpeaker.role || ''}
+                    placeholder="Host / Guest"
+                    onChange={(e) => updateSpeaker(selectedSpeaker.id, { role: e.target.value })}
+                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-slate-100"
+                  />
+                </label>
               </div>
 
-              {/* Selected Shot Inspector */}
-              {selectedShot && (
-                <div
-                  id="tool-podcast-shot-edit"
-                  data-tool-anchor="tool-podcast-shot-edit"
-                  className={`rounded-lg border p-3 space-y-3 bg-[#0F0E1E] transition-all duration-150 ${
-                    highlightedToolAnchor === 'tool-podcast-shot-edit'
-                      ? 'border-violet-400 ring-2 ring-violet-500/30'
-                      : 'border-[#262344]'
-                  }`}
-                >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-100">
-                    Selected Shot ({selectedShot.start.toFixed(1)}s – {selectedShot.end.toFixed(1)}s)
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>Anchor X</span>
+                    <span className="font-mono text-violet-300">
+                      {Math.round(selectedSpeaker.regionX * 100)}%
+                    </span>
                   </span>
-                  {short.shots.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const rem = short.shots.filter((s) => s.id !== selectedShot.id);
-                        onUpdateShort({ shots: rem });
-                        if (rem[0]) onSelectShot(rem[0].id);
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] text-red-400 hover:text-red-300 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      Delete Shot
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>Shot Framing</span>
-                    <select
-                      value={selectedShot.shotType}
-                      onChange={(e) =>
-                        updateSelectedShot({
-                          shotType: e.target.value as PodcastCameraShotType,
-                        })
-                      }
-                      className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                    >
-                      <option value="single-closeup">Single Speaker Close-Up</option>
-                      <option value="two-speaker">Two-Speaker Frame</option>
-                      <option value="full-frame">Full Source Frame</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>Primary Speaker</span>
-                    <select
-                      value={selectedShot.primarySpeakerId}
-                      onChange={(e) =>
-                        updateSelectedShot({ primarySpeakerId: e.target.value })
-                      }
-                      className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                    >
-                      {speakers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  {selectedShot.shotType === 'two-speaker' && (
-                    <>
-                      <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                        <span>Second Speaker</span>
-                        <select
-                          value={selectedShot.secondarySpeakerId || speakers[1]?.id || ''}
-                          onChange={(e) =>
-                            updateSelectedShot({ secondarySpeakerId: e.target.value })
-                          }
-                          className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                        >
-                          {speakers.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                        <span>2-Person Layout</span>
-                        <select
-                          value={selectedShot.twoPersonLayout || 'stacked'}
-                          onChange={(e) =>
-                            updateSelectedShot({
-                              twoPersonLayout: e.target.value as 'stacked' | 'side-by-side',
-                            })
-                          }
-                          className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                        >
-                          <option value="stacked">Stacked Vertical</option>
-                          <option value="side-by-side">Side-by-Side</option>
-                        </select>
-                      </label>
-                    </>
-                  )}
-
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>Shot Transition</span>
-                    <select
-                      value={selectedShot.transition || 'cut'}
-                      onChange={(e) =>
-                        updateSelectedShot({
-                          transition: e.target.value as PodcastShotSegment['transition'],
-                        })
-                      }
-                      className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                    >
-                      <option value="cut">Clean Hard Cut</option>
-                      <option value="crossfade">Smooth Crossfade</option>
-                      <option value="zoom-in">Dynamic Zoom-In</option>
-                    </select>
-                  </label>
-
-                  <RangeControl
-                    label="Transition Speed"
-                    value={selectedShot.transitionDuration}
-                    min={0.05}
-                    max={0.45}
-                    step={0.02}
-                    format={(v) => `${v.toFixed(2)}s`}
-                    onChange={(v) => updateSelectedShot({ transitionDuration: v })}
-                  />
-                </div>
-                </div>
-              )}
-            </CollapsibleToolGroup>
-
-            {/* Face Tracking & Auto Dynamic Zoom */}
-            <CollapsibleToolGroup
-              title="Face-Tracking Dynamic Push Zoom"
-              summary={short.fx.faceTrackingZoom ? 'Active' : 'OFF'}
-              subtitle="Gradually reframes active speaker close-ups with smooth motion in preview and FFmpeg export."
-              icon={Wand2}
-              defaultOpen={true}
-              headerRight={
-                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 cursor-pointer shrink-0">
                   <input
-                    type="checkbox"
-                    checked={Boolean(short.fx.faceTrackingZoom)}
-                    onChange={(e) => updateFx({ faceTrackingZoom: e.target.checked })}
-                    className="accent-violet-500 w-4 h-4 cursor-pointer"
+                    type="range"
+                    min={0.1}
+                    max={0.9}
+                    step={0.01}
+                    value={selectedSpeaker.regionX}
+                    onChange={(e) =>
+                      updateSpeaker(selectedSpeaker.id, { regionX: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500"
                   />
-                  Active
                 </label>
-              }
-            >
-              <RangeControl
-                label="Auto-Zoom Motion Depth"
-                value={short.fx.autoZoomIntensity ?? 0.12}
-                min={0}
-                max={0.28}
-                step={0.02}
-                format={(v) => `+${Math.round(v * 100)}%`}
-                onChange={(v) => updateFx({ autoZoomIntensity: v })}
-              />
-            </CollapsibleToolGroup>
-          </div>
-        )}
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>Anchor Y</span>
+                    <span className="font-mono text-violet-300">
+                      {Math.round(selectedSpeaker.regionY * 100)}%
+                    </span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={0.9}
+                    step={0.01}
+                    value={selectedSpeaker.regionY}
+                    onChange={(e) =>
+                      updateSpeaker(selectedSpeaker.id, { regionY: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>Close-up Zoom</span>
+                    <span className="font-mono text-violet-300">
+                      {selectedSpeaker.regionZoom.toFixed(2)}×
+                    </span>
+                  </span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={3.2}
+                    step={0.05}
+                    value={selectedSpeaker.regionZoom}
+                    onChange={(e) =>
+                      updateSpeaker(selectedSpeaker.id, { regionZoom: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
-        {/* ================= AUDIO POLISH, SILENCE, BGM, SFX & COLOR ================= */}
-        {activeTab === 'audio' && (
-          <div className="animate-ui-enter space-y-3">
-            {/* 1. Speech Cleanup & Silence Removal */}
-            <CollapsibleToolGroup
-              title="Voice Polish & Silence Removal"
-              summary={short.fx.removeSilence ? 'Silence Cut ON' : 'Broadcast Voice'}
-              subtitle="FFmpeg broadcast cleanup (afftdn, voice EQ, loudness normalization) + optional silence trim."
-              icon={Scissors}
-              defaultOpen={true}
-              forceOpen={highlightedToolAnchor === 'tool-podcast-voice-polish'}
-              toolAnchorId="tool-podcast-voice-polish"
-              isHighlighted={highlightedToolAnchor === 'tool-podcast-voice-polish'}
+      {/* TAB 2: CAMERA */}
+      {activeTab === 'camera' && (
+        <div className="space-y-3">
+          <div id="tool-podcast-camera" className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-camera')}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-white">Auto Camera Cuts &amp; Face Tracking</h3>
+                <p className="text-[11px] text-slate-400">
+                  Control dynamic push-in zoom and camera shot transitions.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(short.fx.faceTrackingZoom)}
+                  onChange={(e) =>
+                    onUpdateShort({ fx: { ...short.fx, faceTrackingZoom: e.target.checked } })
+                  }
+                  className="accent-violet-500 w-4 h-4"
+                />
+                Face-Track Push Zoom
+              </label>
+            </div>
+
+            {short.fx.faceTrackingZoom && (
+              <label className="block space-y-1 text-xs">
+                <span className="flex justify-between text-slate-300">
+                  <span>Auto Zoom Intensity</span>
+                  <span className="font-mono text-violet-300">
+                    {Math.round((short.fx.autoZoomIntensity ?? 0.12) * 100)}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.28}
+                  step={0.01}
+                  value={short.fx.autoZoomIntensity ?? 0.12}
+                  onChange={(e) =>
+                    onUpdateShort({
+                      fx: { ...short.fx, autoZoomIntensity: Number(e.target.value) },
+                    })
+                  }
+                  className="w-full accent-violet-500"
+                />
+              </label>
+            )}
+          </div>
+
+          {selectedShot && (
+            <div
+              id="tool-podcast-shot-edit"
+              className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-shot-edit')}`}
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <RangeControl
-                  label="Noise Reduction"
-                  value={short.fx.noiseReduction ?? 0.45}
+              <h4 className="text-xs font-bold text-white">Selected Camera Shot</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="text-slate-300">Shot Mode</span>
+                  <select
+                    value={selectedShot.shotType}
+                    onChange={(e) =>
+                      updateShot(selectedShot.id, {
+                        shotType: e.target.value as PodcastCameraShotType,
+                      })
+                    }
+                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                  >
+                    <option value="single-closeup">Single Close-Up</option>
+                    <option value="two-speaker">Two-Speaker Split</option>
+                    <option value="alternating">Alternating</option>
+                    <option value="full-frame">Full Frame</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-slate-300">Primary Speaker</span>
+                  <select
+                    value={selectedShot.primarySpeakerId}
+                    onChange={(e) =>
+                      updateShot(selectedShot.id, { primarySpeakerId: e.target.value })
+                    }
+                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                  >
+                    {speakers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-slate-300">Transition</span>
+                  <select
+                    value={selectedShot.transition}
+                    onChange={(e) =>
+                      updateShot(selectedShot.id, {
+                        transition: e.target.value as PodcastTransitionType,
+                      })
+                    }
+                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                  >
+                    <option value="cut">Hard Cut</option>
+                    <option value="crossfade">Crossfade</option>
+                    <option value="zoom-in">Zoom In</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: AUDIO & FX */}
+      {activeTab === 'audio' && (
+        <div className="space-y-3">
+          <div
+            id="tool-podcast-voice-polish"
+            className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-voice-polish')}`}
+          >
+            <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
+              <Mic className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              Voice Polish, Silence Removal &amp; Leveling
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="flex justify-between text-slate-300">
+                  <span>Voice Gain</span>
+                  <span className="font-mono text-violet-300">
+                    {Math.round((short.fx.audioGain ?? 1) * 100)}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={2}
+                  step={0.05}
+                  value={short.fx.audioGain ?? 1}
+                  onChange={(e) =>
+                    onUpdateShort({ fx: { ...short.fx, audioGain: Number(e.target.value) } })
+                  }
+                  className="w-full accent-violet-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="flex justify-between text-slate-300">
+                  <span>Noise Reduction</span>
+                  <span className="font-mono text-violet-300">
+                    {Math.round((short.fx.noiseReduction ?? 0) * 100)}%
+                  </span>
+                </span>
+                <input
+                  type="range"
                   min={0}
                   max={1}
                   step={0.05}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => updateFx({ noiseReduction: v })}
+                  value={short.fx.noiseReduction ?? 0}
+                  onChange={(e) =>
+                    onUpdateShort({
+                      fx: { ...short.fx, noiseReduction: Number(e.target.value) },
+                    })
+                  }
+                  className="w-full accent-violet-500"
                 />
-                <div className="flex flex-wrap items-center gap-4 pt-2">
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={short.fx.voiceEnhance !== false}
-                      onChange={(e) => updateFx({ voiceEnhance: e.target.checked })}
-                      className="accent-violet-500 cursor-pointer"
-                    />
-                    Voice Presence EQ
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={short.fx.autoLevel !== false}
-                      onChange={(e) => updateFx({ autoLevel: e.target.checked })}
-                      className="accent-violet-500 cursor-pointer"
-                    />
-                    Auto Audio Leveling
-                  </label>
-                </div>
-              </div>
+              </label>
+            </div>
 
-              <div className="pt-2 border-t border-[#262344] space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-100 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(short.fx.removeSilence)}
-                      onChange={(e) => updateFx({ removeSilence: e.target.checked })}
-                      className="accent-violet-500 w-4 h-4 cursor-pointer"
-                    />
-                    Remove Long Pauses on Export
-                  </label>
-                  <span className="text-[10px] text-slate-400">
-                    Re-times captions, cuts &amp; SFX cleanly
-                  </span>
-                </div>
-                {short.fx.removeSilence && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <RangeControl
-                      label="Silence Threshold (dB)"
-                      value={short.fx.silenceThresholdDb ?? -32}
-                      min={-44}
-                      max={-18}
-                      step={1}
-                      format={(v) => `${v}`}
-                      onChange={(v) => updateFx({ silenceThresholdDb: v })}
-                    />
-                    <RangeControl
-                      label="Min Silence Span"
-                      value={short.fx.minSilenceSec ?? 0.55}
-                      min={0.35}
-                      max={1.5}
-                      step={0.05}
-                      format={(v) => `${v.toFixed(2)}s`}
-                      onChange={(v) => updateFx({ minSilenceSec: v })}
-                    />
-                  </div>
-                )}
-              </div>
-            </CollapsibleToolGroup>
-
-            {/* 2. Background Music & Auto Ducking */}
-            <CollapsibleToolGroup
-              title="Background Music & Auto Ducking"
-              summary={short.fx.backgroundMusicEnabled ? 'ON' : 'OFF'}
-              subtitle="Looping background score with automatic sidechain voice ducking"
-              icon={Music}
-              defaultOpen={Boolean(short.fx.backgroundMusicEnabled)}
-              forceOpen={highlightedToolAnchor === 'tool-podcast-bgm'}
-              toolAnchorId="tool-podcast-bgm"
-              isHighlighted={highlightedToolAnchor === 'tool-podcast-bgm'}
-              headerRight={
-                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 cursor-pointer">
+            <div className="flex flex-wrap gap-3 text-xs">
+              {[
+                { key: 'voiceEnhance' as const, label: 'Voice Presence EQ' },
+                { key: 'autoLevel' as const, label: 'Broadcast Auto-Level' },
+                { key: 'removeSilence' as const, label: 'Auto Cut Dead Air' },
+              ].map((opt) => (
+                <label
+                  key={opt.key}
+                  className="inline-flex items-center gap-1.5 text-slate-200 cursor-pointer"
+                >
                   <input
                     type="checkbox"
-                    checked={Boolean(short.fx.backgroundMusicEnabled)}
+                    checked={Boolean(short.fx[opt.key])}
                     onChange={(e) =>
-                      updateFx({
-                        backgroundMusicEnabled: e.target.checked,
-                        backgroundMusicTrack: e.target.checked
-                          ? short.fx.backgroundMusicTrack && short.fx.backgroundMusicTrack !== 'none'
-                            ? short.fx.backgroundMusicTrack
-                            : 'joyful-chess'
-                          : 'none',
+                      onUpdateShort({ fx: { ...short.fx, [opt.key]: e.target.checked } })
+                    }
+                    className="accent-violet-500"
+                  />
+                  {opt.label}
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div
+            id="tool-podcast-bgm"
+            className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-bgm')}`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-white">Background Music &amp; Ducking</span>
+              <input
+                type="checkbox"
+                checked={Boolean(short.fx.backgroundMusicEnabled)}
+                onChange={(e) =>
+                  onUpdateShort({
+                    fx: {
+                      ...short.fx,
+                      backgroundMusicEnabled: e.target.checked,
+                      backgroundMusicTrack: e.target.checked ? 'joyful-chess' : 'none',
+                    },
+                  })
+                }
+                className="accent-violet-500 w-4 h-4"
+              />
+            </div>
+            {short.fx.backgroundMusicEnabled && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>Music Volume</span>
+                    <span className="font-mono text-violet-300">
+                      {Math.round((short.fx.backgroundMusicVolume ?? 0.18) * 100)}%
+                    </span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={0.8}
+                    step={0.02}
+                    value={short.fx.backgroundMusicVolume ?? 0.18}
+                    onChange={(e) =>
+                      onUpdateShort({
+                        fx: { ...short.fx, backgroundMusicVolume: Number(e.target.value) },
                       })
                     }
-                    className="accent-violet-500 w-4 h-4 cursor-pointer"
+                    className="w-full accent-violet-500"
                   />
-                  Enable BGM
                 </label>
-              }
-            >
-              {short.fx.backgroundMusicEnabled ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>Music Track</span>
-                    <select
-                      value={short.fx.backgroundMusicTrack || 'joyful-chess'}
-                      onChange={(e) =>
-                        updateFx({
-                          backgroundMusicTrack: e.target.value as 'none' | 'joyful-chess',
-                          backgroundMusicEnabled: e.target.value !== 'none',
-                        })
-                      }
-                      className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                    >
-                      <option value="joyful-chess">Chess (Super Slowed)</option>
-                      <option value="none">None</option>
-                    </select>
-                  </label>
-                  <RangeControl
-                    label="BGM Level"
-                    value={short.fx.backgroundMusicVolume ?? 0.22}
-                    min={0.04}
-                    max={0.65}
-                    step={0.02}
-                    format={(v) => `${Math.round(v * 100)}%`}
-                    onChange={(v) => updateFx({ backgroundMusicVolume: v })}
-                  />
-                  <RangeControl
-                    label="Voice Auto-Duck"
-                    value={short.fx.bgmDucking ?? 0.72}
+                <label className="space-y-1">
+                  <span className="flex justify-between text-slate-300">
+                    <span>Voice Sidechain Ducking</span>
+                    <span className="font-mono text-violet-300">
+                      {Math.round((short.fx.bgmDucking ?? 0.65) * 100)}%
+                    </span>
+                  </span>
+                  <input
+                    type="range"
                     min={0}
                     max={1}
                     step={0.05}
-                    format={(v) => `${Math.round(v * 100)}%`}
-                    onChange={(v) => updateFx({ bgmDucking: v })}
+                    value={short.fx.bgmDucking ?? 0.65}
+                    onChange={(e) =>
+                      onUpdateShort({
+                        fx: { ...short.fx, bgmDucking: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full accent-violet-500"
                   />
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-400">
-                  Toggle Enable BGM above to mix background music with automatic speaker ducking.
-                </p>
-              )}
-            </CollapsibleToolGroup>
-
-            {/* 3. Sound Effects (SFX Cues) */}
-            <CollapsibleToolGroup
-              title={`Podcast Sound Effects (${short.fx.sfxCues?.length ?? 0})`}
-              summary={short.fx.sfxEnabled ? 'Active' : 'OFF'}
-              subtitle="Add, audition, and timestamp subtle transition and punchline SFX cues"
-              icon={Volume2}
-              defaultOpen={true}
-              forceOpen={highlightedToolAnchor === 'tool-podcast-sfx'}
-              toolAnchorId="tool-podcast-sfx"
-              isHighlighted={highlightedToolAnchor === 'tool-podcast-sfx'}
-              headerRight={
-                <div className="flex items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(short.fx.sfxEnabled)}
-                      onChange={(e) => updateFx({ sfxEnabled: e.target.checked })}
-                      className="accent-violet-500 cursor-pointer"
-                    />
-                    Active
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const def = SFX_CATALOG[0];
-                      const cues = short.fx.sfxCues || [];
-                      const atSec =
-                        typeof currentTime === 'number' &&
-                        currentTime >= short.startTime &&
-                        currentTime <= short.endTime
-                          ? currentTime
-                          : Math.min(short.endTime - 0.5, short.startTime + 1.5);
-                      const nextCue: PodcastAudioSfxCue = {
-                        id: `psfx_${Date.now().toString(36)}`,
-                        sfxId: def.id,
-                        name: def.label,
-                        start: Number(atSec.toFixed(2)),
-                        volume: 0.85,
-                        reason: 'Manual emphasis cue',
-                      };
-                      updateFx({ sfxEnabled: true, sfxCues: [...cues, nextCue] });
-                    }}
-                    className="ui-btn-primary inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" aria-hidden="true" />
-                    Add Cue
-                  </button>
-                </div>
-              }
-            >
-              {short.fx.sfxEnabled && (
-                <RangeControl
-                  label="SFX Master Gain"
-                  value={short.fx.sfxVolume ?? 0.85}
-                  min={0.1}
-                  max={1.4}
-                  step={0.05}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => updateFx({ sfxVolume: v })}
-                />
-              )}
-
-              {(short.fx.sfxCues || []).length > 0 && (
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {(short.fx.sfxCues || []).map((cue) => (
-                    <div
-                      key={cue.id}
-                      className="flex items-center gap-1.5 rounded-md border border-[#262344] bg-[#0F0E1E] px-2 py-1.5 text-[11px]"
-                    >
-                      <select
-                        value={cue.sfxId}
-                        onChange={(e) => {
-                          const picked = SFX_BY_ID[e.target.value as keyof typeof SFX_BY_ID];
-                          updateFx({
-                            sfxCues: (short.fx.sfxCues || []).map((x) =>
-                              x.id === cue.id
-                                ? { ...x, sfxId: e.target.value, name: picked?.label || e.target.value }
-                                : x
-                            ),
-                          });
-                        }}
-                        className="flex-1 min-w-0 px-1.5 py-1 rounded border border-[#312C56] bg-[#1B1833] text-slate-100 font-medium focus:outline-none focus:border-violet-500"
-                      >
-                        {SFX_CATALOG.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        step={0.1}
-                        value={cue.start}
-                        onChange={(e) => {
-                          const val = Math.max(
-                            short.startTime,
-                            Math.min(short.endTime, Number(e.target.value) || short.startTime)
-                          );
-                          updateFx({
-                            sfxCues: (short.fx.sfxCues || []).map((x) =>
-                              x.id === cue.id ? { ...x, start: Number(val.toFixed(2)) } : x
-                            ),
-                          });
-                        }}
-                        className="w-16 px-1.5 py-1 rounded border border-[#312C56] bg-[#1B1833] text-slate-100 font-mono text-[11px] focus:outline-none focus:border-violet-500"
-                        title="Cue timestamp (seconds)"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handlePreviewSfx(cue.sfxId)}
-                        className="ui-btn-secondary p-1 rounded border cursor-pointer"
-                        title="Preview SFX sound"
-                      >
-                        <Play className="w-3 h-3 text-violet-400" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateFx({
-                            sfxCues: (short.fx.sfxCues || []).filter((x) => x.id !== cue.id),
-                          })
-                        }
-                        className="p-1 text-slate-500 hover:text-red-400 cursor-pointer"
-                        title="Remove SFX cue"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CollapsibleToolGroup>
-
-            {/* 4. Color Correction & Sharpness */}
-            <CollapsibleToolGroup
-              title="Color Grading & Clarity"
-              summary={short.fx.colorGrade || 'none'}
-              subtitle="Shared color engine across Normal Studio & Podcast Studio."
-              icon={Palette}
-              defaultOpen={true}
-              forceOpen={highlightedToolAnchor === 'tool-podcast-color'}
-              toolAnchorId="tool-podcast-color"
-              isHighlighted={highlightedToolAnchor === 'tool-podcast-color'}
-            >
-              <div className="flex flex-wrap gap-1.5">
-                {COLOR_GRADE_PRESETS.map((preset) => {
-                  const active = (short.fx.colorGrade || 'none') === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => updateFx({ colorGrade: preset.id as ColorGrade })}
-                      className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer transition-all ${
-                        active
-                          ? 'border-violet-500 bg-violet-600 text-white shadow-xs shadow-violet-950/60'
-                          : 'border-[#312C56] bg-[#1B1833] text-slate-300 hover:border-violet-400/50 hover:text-white'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
+                </label>
               </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <RangeControl
-                  label="Sharpness"
-                  value={short.fx.sharpness ?? 15}
-                  min={0}
-                  max={100}
-                  step={5}
-                  format={(v) => `${Math.round(v)}`}
-                  onChange={(v) => updateFx({ sharpness: v })}
-                />
-                <RangeControl
-                  label="Brightness"
-                  value={short.fx.ccBrightness ?? 0}
-                  min={-40}
-                  max={40}
-                  step={2}
-                  format={(v) => `${Math.round(v)}`}
-                  onChange={(v) => updateFx({ ccBrightness: v })}
-                />
-                <RangeControl
-                  label="Contrast"
-                  value={short.fx.ccContrast ?? 0}
-                  min={-40}
-                  max={40}
-                  step={2}
-                  format={(v) => `${Math.round(v)}`}
-                  onChange={(v) => updateFx({ ccContrast: v })}
-                />
-                <RangeControl
-                  label="Saturation"
-                  value={short.fx.ccSaturation ?? 0}
-                  min={-60}
-                  max={60}
-                  step={2}
-                  format={(v) => `${Math.round(v)}`}
-                  onChange={(v) => updateFx({ ccSaturation: v })}
-                />
-              </div>
-            </CollapsibleToolGroup>
+            )}
           </div>
-        )}
 
-        {/* ================= B-ROLL INSERTION ================= */}
-        {activeTab === 'broll' && (
           <div
-            id="tool-podcast-broll"
-            data-tool-anchor="tool-podcast-broll"
-            className={`animate-ui-enter space-y-4 rounded-xl transition-all duration-150 ${
-              highlightedToolAnchor === 'tool-podcast-broll'
-                ? 'ring-2 ring-violet-500/35 p-2 -m-2 bg-[#141226]'
-                : ''
-            }`}
+            id="tool-podcast-sfx"
+            className={`rounded-xl border p-4 space-y-2.5 ${ringClass('tool-podcast-sfx')}`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-xs font-semibold text-slate-50">
-                  B-Roll Cutaways ({short.broll.length})
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Attach uploaded clips, real stock footage/photos, or AI visuals. Audio stays continuous.
-                </p>
-              </div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-white">Sound Effects Timeline</span>
               <button
                 type="button"
                 onClick={() => {
-                  const st = Number((short.startTime + 2).toFixed(2));
-                  const en = Number(Math.min(short.endTime, st + 3.2).toFixed(2));
-                  const nb: PodcastBrollItem = {
-                    id: `broll_man_${Date.now().toString(36)}`,
-                    start: st,
-                    end: en,
-                    topic: 'Topic Cutaway',
-                    query: 'modern microphone studio',
-                    reason: 'Manual B-roll slot',
-                    sourceType: 'suggested',
-                    transitionDuration: 0.24,
-                    enabled: false,
+                  const first = SFX_CATALOG[0];
+                  const cue = {
+                    id: `psfx_${Date.now()}`,
+                    sfxId: first?.id || 'boom',
+                    name: first?.label || 'Impact Boom',
+                    start: Number(Math.max(short.startTime, currentTime).toFixed(2)),
+                    volume: 0.9,
                   };
-                  onUpdateShort({ broll: [...short.broll, nb] });
-                  onSelectBroll(nb.id);
+                  onUpdateShort({
+                    fx: {
+                      ...short.fx,
+                      sfxEnabled: true,
+                      sfxCues: [...(short.fx.sfxCues || []), cue],
+                    },
+                  });
                 }}
-                className="ui-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer"
+                className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
               >
-                <Plus className="w-3 h-3" />
-                New B-Roll Moment
+                <Plus className="w-3 h-3" aria-hidden="true" />
+                Add SFX at Playhead
               </button>
             </div>
-
-            {short.broll.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[#312C56] bg-[#0F0E1E] p-4 text-center text-xs text-slate-400">
-                No B-roll cues yet. Click <strong className="text-slate-200">New B-Roll Moment</strong> or run{' '}
-                <strong className="text-slate-200">AI Analyze Podcast</strong> for automatic topic suggestions.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {short.broll.map((br) => {
-                  const isSel = br.id === selectedBroll?.id;
-                  return (
-                    <div
-                      key={br.id}
-                      onClick={() => onSelectBroll(br.id)}
-                      className={`ui-card-hover p-2.5 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-all ${
-                        isSel
-                          ? 'border-violet-500 bg-violet-600/15'
-                          : 'border-[#262344] bg-[#141226] hover:border-violet-400/50'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={br.enabled}
-                            onChange={(e) => {
-                              e.stopPropagation();
-                              onUpdateShort({
-                                broll: short.broll.map((x) =>
-                                  x.id === br.id ? { ...x, enabled: e.target.checked } : x
-                                ),
-                              });
-                            }}
-                            className="accent-violet-500 cursor-pointer"
-                          />
-                          <span className="text-xs font-semibold text-slate-100 truncate">
-                            {br.topic}
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-400 tabular-nums">
-                            {br.start.toFixed(1)}s–{br.end.toFixed(1)}s
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-400 truncate pl-6">
-                          {br.mediaUrl ? `Attached (${br.sourceType})` : `Suggested query: "${br.query}"`}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onUpdateShort({
-                            broll: short.broll.filter((x) => x.id !== br.id),
-                          });
-                        }}
-                        className="p-1 text-slate-500 hover:text-red-400 cursor-pointer"
-                        title="Delete B-Roll slot"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {selectedBroll && (
-              <div className="rounded-lg border border-[#262344] p-3 space-y-3 bg-[#0F0E1E]">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300 col-span-2">
-                    <span>Topic / Label</span>
-                    <input
-                      type="text"
-                      value={selectedBroll.topic}
-                      onChange={(e) => updateSelectedBroll({ topic: e.target.value })}
-                      className="w-full px-2 py-1 rounded border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                    />
-                  </label>
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>Start (s)</span>
-                    <input
-                      type="number"
-                      step={0.1}
-                      value={selectedBroll.start}
-                      onChange={(e) =>
-                        updateSelectedBroll({
-                          start: Math.max(short.startTime, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full px-2 py-1 rounded border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 font-mono focus:outline-none focus:border-violet-500"
-                    />
-                  </label>
-                  <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                    <span>End (s)</span>
-                    <input
-                      type="number"
-                      step={0.1}
-                      value={selectedBroll.end}
-                      onChange={(e) =>
-                        updateSelectedBroll({
-                          end: Math.min(short.endTime, Math.max(selectedBroll.start + 0.5, Number(e.target.value) || 0)),
-                        })
-                      }
-                      className="w-full px-2 py-1 rounded border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 font-mono focus:outline-none focus:border-violet-500"
-                    />
-                  </label>
-                </div>
-
-                {/* Upload Custom B-Roll + Transition */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer">
-                    {uploadingBroll ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5 text-violet-400" />
-                    )}
-                    Upload B-Roll Video / Image
-                    <input
-                      type="file"
-                      accept="video/*,image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleUploadBrollFile(f);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-
-                  <div className="w-36">
-                    <RangeControl
-                      label="Crossfade"
-                      value={selectedBroll.transitionDuration}
-                      min={0.08}
-                      max={0.6}
-                      step={0.02}
-                      format={(v) => `${v.toFixed(2)}s`}
-                      onChange={(v) => updateSelectedBroll({ transitionDuration: v })}
-                    />
-                  </div>
-                </div>
-
-                {/* Stock Media Search */}
-                <div className="space-y-2 pt-2 border-t border-[#262344]">
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={stockQuery || selectedBroll.query}
-                      onChange={(e) => setStockQuery(e.target.value)}
-                      placeholder="Search stock videos/photos..."
-                      className="flex-1 px-2.5 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                    />
+            {(short.fx.sfxCues || []).length > 0 && (
+              <div className="space-y-1 max-h-28 overflow-y-auto">
+                {(short.fx.sfxCues || []).map((cue) => (
+                  <div
+                    key={cue.id}
+                    className="flex items-center justify-between rounded-lg bg-[#0E0C1D] border border-[#242042] px-2.5 py-1 text-[11px]"
+                  >
+                    <span className="text-slate-200 truncate">
+                      {cue.name} @ {cue.start.toFixed(1)}s
+                    </span>
                     <button
                       type="button"
-                      disabled={stockSearching}
-                      onClick={() => handleStockSearch()}
-                      className="ui-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      onClick={() =>
+                        onUpdateShort({
+                          fx: {
+                            ...short.fx,
+                            sfxCues: (short.fx.sfxCues || []).filter((c) => c.id !== cue.id),
+                          },
+                        })
+                      }
+                      className="text-slate-400 hover:text-red-300 cursor-pointer"
                     >
-                      {stockSearching ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Search className="w-3.5 h-3.5" />
-                      )}
-                      Search Stock
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
                     </button>
                   </div>
-                  {stockNotice && (
-                    <p className="text-[11px] text-slate-400">{stockNotice}</p>
-                  )}
-                  {stockResults.length > 0 && (
-                    <div className="grid grid-cols-3 gap-2 max-h-44 overflow-y-auto pt-1">
-                      {stockResults.map((sr) => (
-                        <button
-                          key={sr.id}
-                          type="button"
-                          onClick={() => handleAttachStockItem(sr)}
-                          className="group relative rounded-md overflow-hidden border border-[#312C56] aspect-video bg-black cursor-pointer text-left"
-                        >
-                          {sr.thumbUrl && (
-                            <img
-                              src={sr.thumbUrl}
-                              alt={sr.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                            />
-                          )}
-                          <span className="absolute inset-x-0 bottom-0 bg-black/75 text-white text-[10px] px-1.5 py-0.5 truncate">
-                            {sr.provider} · {sr.mediaKind}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* AI Image B-Roll Generation */}
-                <div className="space-y-1.5 pt-2 border-t border-[#262344]">
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={aiImagePrompt || selectedBroll.query}
-                      onChange={(e) => setAiImagePrompt(e.target.value)}
-                      placeholder="Prompt Gemini AI cutaway visual..."
-                      className="flex-1 px-2.5 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                    />
-                    <button
-                      type="button"
-                      disabled={generatingAiBroll}
-                      onClick={handleGenerateAiBroll}
-                      className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-semibold cursor-pointer disabled:opacity-60"
-                    >
-                      {generatingAiBroll ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Wand2 className="w-3.5 h-3.5 text-violet-400" />
-                      )}
-                      AI Visual
-                    </button>
-                  </div>
-                </div>
+                ))}
               </div>
             )}
           </div>
-        )}
 
-        {/* ================= SUBTITLES & WORD-LEVEL KARAOKE ================= */}
-        {activeTab === 'subtitles' && (
           <div
-            id="tool-podcast-subtitles"
-            data-tool-anchor="tool-podcast-subtitles"
-            className={`animate-ui-enter space-y-4 rounded-xl transition-all duration-150 ${
-              highlightedToolAnchor === 'tool-podcast-subtitles'
-                ? 'ring-2 ring-violet-500/35 p-2 -m-2 bg-[#141226]'
-                : ''
-            }`}
+            id="tool-podcast-color"
+            className={`rounded-xl border p-4 space-y-2.5 ${ringClass('tool-podcast-color')}`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-xs font-semibold text-slate-50">
-                  Podcast Subtitles &amp; Karaoke Word Highlighting
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Bold uppercase white captions with active-word highlight and exact word sync.
-                </p>
+            <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              Color Grading &amp; Clarity
+            </h4>
+            <div className="flex flex-wrap gap-1.5">
+              {COLOR_GRADES.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => onUpdateShort({ fx: { ...short.fx, colorGrade: g.id } })}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                    (short.fx.colorGrade || 'none') === g.id
+                      ? 'bg-violet-600 border-violet-400 text-white'
+                      : 'bg-[#181530] border-[#2C2750] text-slate-300'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: B-ROLL */}
+      {activeTab === 'broll' && (
+        <div
+          id="tool-podcast-broll"
+          className={`rounded-xl border p-4 space-y-4 ${ringClass('tool-podcast-broll')}`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-white">B-Roll Cutaways &amp; Stock Search</h3>
+              <p className="text-[11px] text-slate-400">
+                Search stock media, generate AI 9:16 images, or upload custom cutaways.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => brollUploadRef.current?.click()}
+              disabled={uploadingBroll}
+              className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {uploadingBroll ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              Upload B-Roll
+            </button>
+            <input
+              ref={brollUploadRef}
+              type="file"
+              accept="video/*,image/*"
+              onChange={handleUploadBrollFile}
+              className="hidden"
+            />
+          </div>
+
+          {/* Stock Search */}
+          <div className="flex gap-2">
+            <div className="flex-1 flex items-center gap-2 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5">
+              <Search className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <input
+                type="text"
+                value={stockQuery}
+                onChange={(e) => setStockQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void handleStockSearch()}
+                placeholder="Search Pexels, Pixabay, Wikimedia B-roll..."
+                className="w-full h-8 bg-transparent text-xs text-slate-100 focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleStockSearch()}
+              disabled={searchingStock}
+              className="ui-btn-primary px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {searchingStock ? 'Searching...' : 'Search'}
+            </button>
+          </div>
+
+          {stockResults.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
+              {stockResults.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => void handleAttachStockItem(item)}
+                  disabled={Boolean(fetchingStockId)}
+                  className="group relative rounded-lg overflow-hidden border border-[#2B264E] bg-[#0D0B1B] text-left cursor-pointer hover:border-violet-400"
+                >
+                  <img
+                    src={item.previewThumbUrl}
+                    alt={item.title}
+                    className="w-full h-20 object-cover opacity-80 group-hover:opacity-100"
+                  />
+                  <div className="p-1.5 text-[10px] text-slate-200 truncate">
+                    {fetchingStockId === item.id ? 'Downloading...' : item.title || item.provider}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* AI B-Roll Image */}
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={aiImagePrompt}
+              onChange={(e) => setAiImagePrompt(e.target.value)}
+              placeholder="Generate AI 9:16 visual prompt (e.g. neon recording studio)..."
+              className="flex-1 h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+            />
+            <button
+              type="button"
+              onClick={() => void handleGenerateAiBroll()}
+              disabled={generatingImage || !aiImagePrompt.trim()}
+              className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {generatingImage ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <ImageIcon className="w-3.5 h-3.5 text-violet-300" aria-hidden="true" />
+              )}
+              AI Image
+            </button>
+          </div>
+
+          {selectedBroll && (
+            <div className="rounded-lg border border-[#2B264E] bg-[#0F0D1E] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="font-semibold text-white truncate">
+                  Active B-Roll: {selectedBroll.topic}
+                </div>
+                <div className="text-[11px] font-mono text-slate-400">
+                  {selectedBroll.start.toFixed(1)}s → {selectedBroll.end.toFixed(1)}s
+                </div>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-100 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={short.subtitles.enabled}
-                  onChange={(e) => updateSub({ enabled: e.target.checked })}
-                  className="accent-violet-500 w-4 h-4 cursor-pointer"
+                  checked={selectedBroll.enabled}
+                  onChange={(e) =>
+                    updateBrollItem(selectedBroll.id, { enabled: e.target.checked })
+                  }
+                  className="accent-violet-500"
                 />
                 Enabled
               </label>
             </div>
+          )}
+        </div>
+      )}
 
-            {/* Active Word Highlight Color Presets + New 5-Color Glow + Mix 3 Cinematic Glow + Custom Pickers */}
-            <div className="rounded-lg border border-[#262344] p-3 space-y-2.5 bg-[#0F0E1E]">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateSub({
-                        enabled: true,
-                        newColorGlowMix: true,
-                        cinematicGlowMix: false,
-                        dynamicWordColors: true,
-                        strokeEnabled: false,
-                        glowEnabled: true,
-                        shadowEnabled: true,
-                        colorSeed: nextCinematicGlowColorSeed(short.subtitles.colorSeed),
-                      })
-                    }
-                    className={`flex-1 py-2 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                      short.subtitles.newColorGlowMix
-                        ? 'border-violet-500 bg-violet-600 text-white shadow-xs shadow-violet-950/60'
-                        : 'ui-btn-secondary'
-                    }`}
-                  >
-                    <span className="inline-flex items-center -space-x-1 shrink-0">
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FDE047]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#86EFAC]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FF6B6B]" />
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#FFA94D]" />
-                    </span>
-                    <span>New 5-Color Glow Subtitles</span>
-                  </button>
-                  {(short.subtitles.newColorGlowMix ||
-                    short.subtitles.cinematicGlowMix ||
-                    short.subtitles.dynamicWordColors) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateSub({
-                          colorSeed: nextCinematicGlowColorSeed(short.subtitles.colorSeed),
+      {/* TAB 5: SUBTITLES */}
+      {activeTab === 'subtitles' && (
+        <div
+          id="tool-podcast-subtitles"
+          className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-subtitles')}`}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold text-white">Karaoke Subtitles &amp; Glow</h3>
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={short.subtitles.enabled}
+                onChange={(e) =>
+                  onUpdateShort({
+                    subtitles: { ...short.subtitles, enabled: e.target.checked },
+                  })
+                }
+                className="accent-violet-500"
+              />
+              Show Subtitles
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <label className="space-y-1">
+              <span className="text-slate-300">Font Family</span>
+              <select
+                value={short.subtitles.fontFamily}
+                onChange={(e) =>
+                  onUpdateShort({
+                    subtitles: {
+                      ...short.subtitles,
+                      fontFamily: e.target.value as PodcastSubtitleFontFamily,
+                    },
+                  })
+                }
+                className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+              >
+                <option value="Noto Sans">Noto Sans</option>
+                <option value="Poppins">Poppins</option>
+                <option value="Bebas Neue">Bebas Neue</option>
+                <option value="Barlow Condensed">Barlow Condensed</option>
+                <option value="Liberation Sans">Liberation Sans</option>
+                <option value="Liberation Serif">Liberation Serif</option>
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-300">Highlight Motion</span>
+              <select
+                value={short.subtitles.highlightAnimation}
+                onChange={(e) =>
+                  onUpdateShort({
+                    subtitles: {
+                      ...short.subtitles,
+                      highlightAnimation: e.target.value as PodcastHighlightAnimation,
+                    },
+                  })
+                }
+                className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+              >
+                <option value="karaoke-color">Karaoke Color</option>
+                <option value="karaoke-pop">Karaoke Pop</option>
+                <option value="karaoke-glow">Karaoke Glow</option>
+                <option value="word-fill">Word Fill</option>
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="flex justify-between text-slate-300">
+                <span>Vertical Y</span>
+                <span className="font-mono text-violet-300">
+                  {Math.round(short.subtitles.verticalPosPct)}%
+                </span>
+              </span>
+              <input
+                type="range"
+                min={14}
+                max={88}
+                step={1}
+                value={short.subtitles.verticalPosPct}
+                onChange={(e) =>
+                  onUpdateShort({
+                    subtitles: {
+                      ...short.subtitles,
+                      verticalPosPct: Number(e.target.value),
+                    },
+                  })
+                }
+                className="w-full accent-violet-500"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateShort({
+                  subtitles: {
+                    ...short.subtitles,
+                    glowEnabled: true,
+                    dynamicWordColors: true,
+                    colorSeed: nextCinematicGlowColorSeed(short.subtitles.colorSeed),
+                    cinematicGlowMix: true,
+                    newColorGlowMix: false,
+                  },
+                })
+              }
+              className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer"
+            >
+              <Wand2 className="w-3 h-3 text-violet-300" aria-hidden="true" />
+              Cinematic AE Glow
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateShort({
+                  subtitles: {
+                    ...short.subtitles,
+                    glowEnabled: true,
+                    dynamicWordColors: true,
+                    colorSeed: nextCinematicGlowColorSeed(short.subtitles.colorSeed),
+                    newColorGlowMix: true,
+                    cinematicGlowMix: false,
+                  },
+                })
+              }
+              className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3 text-amber-300" aria-hidden="true" />
+              Dual-Color Glow Mix
+            </button>
+          </div>
+
+          {selectedTurn && (
+            <label className="block space-y-1 text-xs pt-2 border-t border-[#221E3D]">
+              <span className="text-slate-300">
+                Edit Selected Dialogue Turn ({selectedTurn.start.toFixed(1)}s –{' '}
+                {selectedTurn.end.toFixed(1)}s)
+              </span>
+              <textarea
+                rows={2}
+                value={selectedTurn.text}
+                onChange={(e) => {
+                  const nextText = e.target.value;
+                  onUpdateShort({
+                    dialogue: short.dialogue.map((d) =>
+                      d.id === selectedTurn.id ? { ...d, text: nextText } : d
+                    ),
+                  });
+                }}
+                onSelect={() => onSelectTurn(selectedTurn.id)}
+                className="w-full rounded-lg border border-[#2D2852] bg-[#0E0C1D] p-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+              />
+            </label>
+          )}
+        </div>
+      )}
+
+      {/* TAB 6: BRANDING & COPY */}
+      {activeTab === 'branding' && (
+        <div className="space-y-3">
+          <div
+            id="tool-podcast-ai-copy"
+            className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-ai-copy')}`}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-white">AI Title, Hook &amp; Social Copy</h3>
+              <button
+                type="button"
+                onClick={() => void handleGenerateCopy()}
+                disabled={generatingMeta}
+                className="ui-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {generatingMeta ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {generatingMeta ? 'Writing...' : 'Generate AI Copy'}
+              </button>
+            </div>
+            <input
+              type="text"
+              value={short.title}
+              onChange={(e) => onUpdateShort({ title: e.target.value })}
+              placeholder="Short title"
+              className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-xs text-slate-100"
+            />
+            {short.socialCaption && (
+              <textarea
+                rows={2}
+                value={short.socialCaption}
+                onChange={(e) => onUpdateShort({ socialCaption: e.target.value })}
+                className="w-full rounded-lg border border-[#2D2852] bg-[#0E0C1D] p-2 text-xs text-slate-200"
+              />
+            )}
+          </div>
+
+          <div
+            id="tool-podcast-watermark"
+            className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-watermark')}`}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-white">Watermark &amp; Brand Kit</h3>
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={short.watermark.enabled}
+                  onChange={(e) =>
+                    onUpdateShort({
+                      watermark: { ...short.watermark, enabled: e.target.checked },
+                    })
+                  }
+                  className="accent-violet-500"
+                />
+                Enable Watermark
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <input
+                type="text"
+                value={short.watermark.podcastName}
+                onChange={(e) =>
+                  onUpdateShort({
+                    watermark: { ...short.watermark, podcastName: e.target.value },
+                  })
+                }
+                placeholder="Show Name"
+                className="h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-slate-100"
+              />
+              <input
+                type="text"
+                value={short.watermark.socialHandle}
+                onChange={(e) =>
+                  onUpdateShort({
+                    watermark: { ...short.watermark, socialHandle: e.target.value },
+                  })
+                }
+                placeholder="@handle"
+                className="h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-slate-100"
+              />
+              <select
+                value={short.watermark.position}
+                onChange={(e) =>
+                  onUpdateShort({
+                    watermark: {
+                      ...short.watermark,
+                      position: e.target.value as PodcastWatermarkPlacement,
+                    },
+                  })
+                }
+                className="h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+              >
+                <option value="above-subtitles">Above Subtitles</option>
+                <option value="below-subtitles">Below Subtitles</option>
+                <option value="bottom-center">Bottom Center</option>
+                <option value="top-left">Top Left</option>
+                <option value="top-right">Top Right</option>
+                <option value="bottom-left">Bottom Left</option>
+                <option value="bottom-right">Bottom Right</option>
+                <option value="custom">Custom (X / Y)</option>
+              </select>
+            </div>
+
+            {(() => {
+              const fallbackPos = (() => {
+                switch (short.watermark.position) {
+                  case 'top-left':
+                    return { x: 8, y: 6 };
+                  case 'top-right':
+                    return { x: 92, y: 6 };
+                  case 'bottom-left':
+                    return { x: 8, y: 94 };
+                  case 'bottom-right':
+                    return { x: 92, y: 94 };
+                  case 'above-subtitles':
+                    return { x: 50, y: Math.max(6, Math.round(short.subtitles.verticalPosPct - 6)) };
+                  case 'below-subtitles':
+                    return { x: 50, y: Math.min(94, Math.round(short.subtitles.verticalPosPct + 6)) };
+                  default:
+                    return { x: 50, y: 92 };
+                }
+              })();
+              const wmX =
+                typeof short.watermark.x === 'number'
+                  ? Math.max(0, Math.min(100, short.watermark.x))
+                  : fallbackPos.x;
+              const wmY =
+                typeof short.watermark.y === 'number'
+                  ? Math.max(0, Math.min(100, short.watermark.y))
+                  : fallbackPos.y;
+              return (
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300">Position X</span>
+                      <span className="font-mono tabular-nums text-slate-400">{Math.round(wmX)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Podcast logo horizontal position X"
+                      min={0}
+                      max={100}
+                      step={0.5}
+                      value={wmX}
+                      onChange={(e) =>
+                        onUpdateShort({
+                          watermark: {
+                            ...short.watermark,
+                            position: 'custom',
+                            x: Number(e.target.value),
+                            y: wmY,
+                          },
                         })
                       }
-                      className="ui-btn-secondary py-2 px-2.5 rounded-lg border text-[11px] font-semibold cursor-pointer shrink-0"
-                    >
-                      New Colors
-                    </button>
-                  )}
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300">Position Y</span>
+                      <span className="font-mono tabular-nums text-slate-400">{Math.round(wmY)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Podcast logo vertical position Y"
+                      min={0}
+                      max={100}
+                      step={0.5}
+                      value={wmY}
+                      onChange={(e) =>
+                        onUpdateShort({
+                          watermark: {
+                            ...short.watermark,
+                            position: 'custom',
+                            x: wmX,
+                            y: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
                 </div>
+              );
+            })()}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => logoUploadRef.current?.click()}
+                className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                {short.watermark.logoDataUrl ? 'Replace Logo PNG' : 'Upload Logo PNG'}
+              </button>
+              <input
+                ref={logoUploadRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleLogoUpload}
+                className="hidden"
+              />
+              {short.watermark.logoDataUrl && (
                 <button
                   type="button"
                   onClick={() =>
-                    updateSub({
-                      enabled: true,
-                      newColorGlowMix: false,
-                      cinematicGlowMix: true,
-                      dynamicWordColors: true,
-                      strokeEnabled: false,
-                      glowEnabled: true,
-                      shadowEnabled: true,
-                      colorSeed: nextCinematicGlowColorSeed(short.subtitles.colorSeed),
-                    })
+                    onUpdateShort({ watermark: { ...short.watermark, logoDataUrl: undefined } })
                   }
-                  className={`w-full py-2 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                    short.subtitles.cinematicGlowMix && !short.subtitles.newColorGlowMix
-                      ? 'border-violet-500 bg-violet-600 text-white shadow-xs shadow-violet-950/60'
-                      : 'ui-btn-secondary'
-                  }`}
+                  className="text-xs text-red-300 hover:text-red-200 cursor-pointer"
                 >
-                  <span className="inline-flex items-center -space-x-1 shrink-0">
-                    <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#6EE7B7]" />
-                    <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#22D3EE]" />
-                    <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-[#A855F7]" />
-                  </span>
-                  <span>Mix 3 Cinematic Glow Subtitles</span>
+                  Remove Logo
                 </button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-200">
-                  Active Word Highlight Color
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {PODCAST_HIGHLIGHT_PRESETS.map((p) => {
-                    const active =
-                      !short.subtitles.newColorGlowMix &&
-                      !short.subtitles.cinematicGlowMix &&
-                      !short.subtitles.dynamicWordColors &&
-                      short.subtitles.activeWordColor.toUpperCase() === p.hex.toUpperCase();
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() =>
-                          updateSub({
-                            activeWordColor: p.hex,
-                            dynamicWordColors: false,
-                            cinematicGlowMix: false,
-                            newColorGlowMix: false,
-                          })
-                        }
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer transition-all ${
-                          active
-                            ? 'border-violet-500 bg-violet-600 text-white shadow-xs shadow-violet-950/60'
-                            : 'border-[#312C56] bg-[#1B1833] text-slate-200 hover:border-violet-400/50'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-full border border-black/20"
-                          style={{ backgroundColor: p.hex }}
-                        />
-                        {p.label}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextDyn = !short.subtitles.dynamicWordColors;
-                      updateSub({
-                        newColorGlowMix: false,
-                        cinematicGlowMix: false,
-                        dynamicWordColors: nextDyn,
-                        colorSeed: nextDyn
-                          ? nextCinematicGlowColorSeed(short.subtitles.colorSeed)
-                          : short.subtitles.colorSeed,
-                      });
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer transition-all ${
-                      !short.subtitles.newColorGlowMix &&
-                      !short.subtitles.cinematicGlowMix &&
-                      short.subtitles.dynamicWordColors
-                        ? 'border-violet-500 bg-violet-600 text-white shadow-xs shadow-violet-950/60'
-                        : 'border-[#312C56] bg-[#1B1833] text-slate-200 hover:border-violet-400/50'
-                    }`}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full border border-black/20"
-                      style={{
-                        background:
-                          'linear-gradient(135deg, #FDE047 0%, #22D3EE 35%, #86EFAC 68%, #FF6B6B 100%)',
-                      }}
-                    />
-                    Mix Cycle
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                  <span>Main Text</span>
-                  <input
-                    type="color"
-                    value={short.subtitles.mainTextColor}
-                    onChange={(e) => updateSub({ mainTextColor: e.target.value })}
-                    className="w-full h-7 p-0.5 rounded border border-[#312C56] bg-[#1B1833] cursor-pointer"
-                  />
-                </label>
-                <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                  <span>Active Word</span>
-                  <input
-                    type="color"
-                    value={short.subtitles.activeWordColor}
-                    onChange={(e) => updateSub({ activeWordColor: e.target.value })}
-                    className="w-full h-7 p-0.5 rounded border border-[#312C56] bg-[#1B1833] cursor-pointer"
-                  />
-                </label>
-                <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                  <span>Emphasis Accent</span>
-                  <input
-                    type="color"
-                    value={short.subtitles.secondaryHighlightColor}
-                    onChange={(e) => updateSub({ secondaryHighlightColor: e.target.value })}
-                    className="w-full h-7 p-0.5 rounded border border-[#312C56] bg-[#1B1833] cursor-pointer"
-                  />
-                </label>
-              </div>
-            </div>
-
-            {/* Font, Size, Karaoke Animation, Alignment */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Font Style</span>
-                <select
-                  value={short.subtitles.fontFamily}
-                  onChange={(e) =>
-                    updateSub({
-                      fontFamily: e.target.value as PodcastShortProject['subtitles']['fontFamily'],
-                    })
-                  }
-                  className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                >
-                  {PODCAST_SUBTITLE_FONTS.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Karaoke Effect</span>
-                <select
-                  value={short.subtitles.highlightAnimation}
-                  onChange={(e) =>
-                    updateSub({
-                      highlightAnimation: e.target
-                        .value as PodcastShortProject['subtitles']['highlightAnimation'],
-                    })
-                  }
-                  className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                >
-                  <option value="karaoke-color">Color Sweep</option>
-                  <option value="karaoke-pop">Pop Scale + Color</option>
-                  <option value="karaoke-glow">Active Word Glow</option>
-                  <option value="word-fill">Instant Word Fill</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Max Lines</span>
-                <select
-                  value={short.subtitles.maxLines}
-                  onChange={(e) =>
-                    updateSub({ maxLines: Number(e.target.value) === 1 ? 1 : 2 })
-                  }
-                  className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                >
-                  <option value={2}>2 Compact Lines</option>
-                  <option value={1}>1 Punchy Line</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <RangeControl
-                label="Font Size"
-                value={short.subtitles.fontSize}
-                min={34}
-                max={82}
-                step={1}
-                format={(v) => `${v}px`}
-                onChange={(v) => updateSub({ fontSize: v })}
-              />
-              <RangeControl
-                label="Vertical Pos"
-                value={short.subtitles.verticalPosPct}
-                min={20}
-                max={89}
-                step={1}
-                format={(v) => `${v}%`}
-                onChange={(v) => updateSub({ verticalPosPct: v })}
-              />
-              <RangeControl
-                label="Timing Offset"
-                value={short.subtitles.timingOffsetSec}
-                min={-0.5}
-                max={0.5}
-                step={0.02}
-                format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}s`}
-                onChange={(v) => updateSub({ timingOffsetSec: v })}
-              />
-              <RangeControl
-                label="Highlight Speed"
-                value={short.subtitles.highlightSpeed}
-                min={0.6}
-                max={1.6}
-                step={0.05}
-                format={(v) => `${v.toFixed(2)}x`}
-                onChange={(v) => updateSub({ highlightSpeed: v })}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <RangeControl
-                label="Stroke Width"
-                value={short.subtitles.strokeWidth}
-                min={0}
-                max={9}
-                step={0.5}
-                format={(v) => `${v}px`}
-                onChange={(v) => updateSub({ strokeEnabled: v > 0.1, strokeWidth: v })}
-              />
-              <RangeControl
-                label="Shadow Blur"
-                value={short.subtitles.shadowBlur}
-                min={0}
-                max={24}
-                step={1}
-                format={(v) => `${v}px`}
-                onChange={(v) => updateSub({ shadowEnabled: v > 0, shadowBlur: v })}
-              />
-              <RangeControl
-                label="BG Box Opacity"
-                value={short.subtitles.backgroundOpacity}
-                min={0}
-                max={0.9}
-                step={0.05}
-                format={(v) => `${Math.round(v * 100)}%`}
-                onChange={(v) => updateSub({ backgroundOpacity: v })}
-              />
-              <div className="flex flex-col justify-end gap-1">
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={short.subtitles.uppercase}
-                    onChange={(e) => updateSub({ uppercase: e.target.checked })}
-                    className="accent-violet-500 cursor-pointer"
-                  />
-                  ALL CAPS
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={short.subtitles.glowEnabled}
-                    onChange={(e) => updateSub({ glowEnabled: e.target.checked })}
-                    className="accent-violet-500 cursor-pointer"
-                  />
-                  Active Glow
-                </label>
-              </div>
-            </div>
-
-            {/* Dialogue Turn & Word-Level Transcript Editor */}
-            <CollapsibleToolGroup
-              title={`Dialogue & Word Sync Editor (${short.dialogue.length})`}
-              subtitle="Edit speaker assignments, turn timestamps, emphasis words, and per-word splits"
-              icon={Subtitles}
-              defaultOpen={true}
-              headerRight={
-                <button
-                  type="button"
-                  onClick={() => {
-                    const last = short.dialogue[short.dialogue.length - 1];
-                    const st = last ? Math.min(short.endTime - 1, last.end + 0.1) : short.startTime;
-                    const en = Math.min(short.endTime, st + 2.4);
-                    const turn: PodcastDialogueTurn = {
-                      id: `turn_m_${Date.now().toString(36)}`,
-                      speakerId: speakers[0]?.id || 'spk_1',
-                      start: Number(st.toFixed(2)),
-                      end: Number(en.toFixed(2)),
-                      text: 'Add spoken dialogue line here',
-                      words: [],
-                    };
-                    turn.words = resolveTurnWordTimings(turn);
-                    onUpdateShort({ dialogue: [...short.dialogue, turn] });
-                    onSelectTurn(turn.id);
-                  }}
-                  className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer"
-                >
-                  <Plus className="w-3 h-3 text-violet-400" aria-hidden="true" />
-                  Add Line
-                </button>
-              }
-            >
-
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {short.dialogue.map((turn) => {
-                  const isSel = turn.id === selectedTurn?.id;
-                  const wordsExpanded = editingWordsTurnId === turn.id;
-                  return (
-                    <div
-                      key={turn.id}
-                      onClick={() => onSelectTurn(turn.id)}
-                      className={`rounded-lg border p-2 space-y-1.5 transition-colors ${
-                        isSel ? 'border-violet-500 bg-violet-600/15' : 'border-[#262344] bg-[#0F0E1E]'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <select
-                          value={turn.speakerId}
-                          onChange={(e) => {
-                            onUpdateShort({
-                              dialogue: short.dialogue.map((d) =>
-                                d.id === turn.id ? { ...d, speakerId: e.target.value } : d
-                              ),
-                            });
-                          }}
-                          className="px-1.5 py-0.5 rounded border border-[#312C56] text-[11px] font-semibold bg-[#1B1833] text-slate-100"
-                        >
-                          {speakers.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          step={0.05}
-                          value={turn.start}
-                          onChange={(e) => {
-                            const ns = Number(e.target.value) || 0;
-                            onUpdateShort({
-                              dialogue: short.dialogue.map((d) =>
-                                d.id === turn.id
-                                  ? {
-                                      ...d,
-                                      start: ns,
-                                      words: resolveTurnWordTimings({ ...d, start: ns, words: [] }),
-                                    }
-                                  : d
-                              ),
-                            });
-                          }}
-                          className="w-16 px-1.5 py-0.5 rounded border border-[#312C56] text-[11px] font-mono bg-[#1B1833] text-slate-100"
-                        />
-                        <span className="text-[10px] text-slate-500">→</span>
-                        <input
-                          type="number"
-                          step={0.05}
-                          value={turn.end}
-                          onChange={(e) => {
-                            const ne = Number(e.target.value) || turn.start + 0.5;
-                            onUpdateShort({
-                              dialogue: short.dialogue.map((d) =>
-                                d.id === turn.id
-                                  ? {
-                                      ...d,
-                                      end: ne,
-                                      words: resolveTurnWordTimings({ ...d, end: ne, words: [] }),
-                                    }
-                                  : d
-                              ),
-                            });
-                          }}
-                          className="w-16 px-1.5 py-0.5 rounded border border-[#312C56] text-[11px] font-mono bg-[#1B1833] text-slate-100"
-                        />
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingWordsTurnId(wordsExpanded ? null : turn.id);
-                          }}
-                          className="ml-auto text-[10px] font-semibold text-violet-400 hover:text-violet-300 underline cursor-pointer"
-                        >
-                          {wordsExpanded ? 'Hide Words' : `Words (${turn.words.length})`}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onUpdateShort({
-                              dialogue: short.dialogue.filter((d) => d.id !== turn.id),
-                            });
-                          }}
-                          title="Delete dialogue turn"
-                          aria-label="Delete dialogue turn"
-                          className="text-slate-500 hover:text-red-400 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                        </button>
-                      </div>
-
-                      <div className="flex gap-1.5">
-                        <input
-                          type="text"
-                          value={turn.text}
-                          onChange={(e) => {
-                            const nextText = e.target.value;
-                            onUpdateShort({
-                              dialogue: short.dialogue.map((d) =>
-                                d.id === turn.id
-                                  ? {
-                                      ...d,
-                                      text: nextText,
-                                      words: resolveTurnWordTimings({ ...d, text: nextText, words: [] }),
-                                    }
-                                  : d
-                              ),
-                            });
-                          }}
-                          className="flex-1 px-2 py-1 rounded border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                        />
-                        <input
-                          type="text"
-                          value={turn.emphasisWord || ''}
-                          placeholder="Emphasis"
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            onUpdateShort({
-                              dialogue: short.dialogue.map((d) =>
-                                d.id === turn.id ? { ...d, emphasisWord: val || undefined } : d
-                              ),
-                            });
-                          }}
-                          className="w-24 px-2 py-1 rounded border border-[#312C56] text-[11px] bg-[#1B1833] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                          title="Secondary highlight emphasis word"
-                        />
-                      </div>
-
-                      {wordsExpanded && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {turn.words.map((wd, wIdx) => (
-                            <div
-                              key={wIdx}
-                              className="flex items-center gap-1 rounded border border-[#312C56] bg-[#1B1833] px-1.5 py-0.5 text-[10px] text-slate-100"
-                            >
-                              <input
-                                type="text"
-                                value={wd.word}
-                                onChange={(e) => {
-                                  const nextWords = turn.words.map((xw, xi) =>
-                                    xi === wIdx ? { ...xw, word: e.target.value } : xw
-                                  );
-                                  onUpdateShort({
-                                    dialogue: short.dialogue.map((d) =>
-                                      d.id === turn.id
-                                        ? {
-                                            ...d,
-                                            words: nextWords,
-                                            text: nextWords.map((w) => w.word).join(' '),
-                                          }
-                                        : d
-                                    ),
-                                  });
-                                }}
-                                className="w-16 font-semibold bg-transparent text-slate-100 focus:outline-none"
-                              />
-                              <input
-                                type="number"
-                                step={0.02}
-                                value={wd.start}
-                                onChange={(e) => {
-                                  const nextWords = turn.words.map((xw, xi) =>
-                                    xi === wIdx ? { ...xw, start: Number(e.target.value) || 0 } : xw
-                                  );
-                                  onUpdateShort({
-                                    dialogue: short.dialogue.map((d) =>
-                                      d.id === turn.id ? { ...d, words: nextWords } : d
-                                    ),
-                                  });
-                                }}
-                                className="w-12 font-mono text-slate-400 bg-transparent focus:outline-none"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </CollapsibleToolGroup>
-          </div>
-        )}
-
-        {/* ================= PODCAST BRANDING, AI HOOK & WATERMARK ================= */}
-        {activeTab === 'branding' && (
-          <div className="animate-ui-enter space-y-3">
-            {/* AI Hook, Title & Social Description Card */}
-            <CollapsibleToolGroup
-              title="AI Title, Hook & Social Copy"
-              subtitle="Generate a scroll-stopping hook, headline, and description from this short's dialogue."
-              icon={Sparkles}
-              defaultOpen={true}
-              forceOpen={highlightedToolAnchor === 'tool-podcast-ai-copy'}
-              toolAnchorId="tool-podcast-ai-copy"
-              isHighlighted={highlightedToolAnchor === 'tool-podcast-ai-copy'}
-              headerRight={
-                <button
-                  type="button"
-                  disabled={generatingCopy}
-                  onClick={handleGenerateHookAndCopy}
-                  className="ui-btn-primary inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer disabled:opacity-60"
-                >
-                  {generatingCopy ? (
-                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Sparkles className="w-3 h-3" aria-hidden="true" />
-                  )}
-                  {generatingCopy ? 'Writing...' : 'Generate Copy'}
-                </button>
-              }
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                  <span>Short Title</span>
-                  <input
-                    type="text"
-                    value={short.title}
-                    onChange={(e) => onUpdateShort({ title: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 focus:outline-none focus:border-violet-500"
-                  />
-                </label>
-                <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                  <span>Opening Hook</span>
-                  <input
-                    type="text"
-                    value={short.hook || ''}
-                    onChange={(e) => onUpdateShort({ hook: e.target.value })}
-                    placeholder="Contrarian or curiosity hook line..."
-                    className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Social Description</span>
-                <textarea
-                  rows={2}
-                  value={short.socialCaption || ''}
-                  onChange={(e) => onUpdateShort({ socialCaption: e.target.value })}
-                  placeholder="Short-form post caption for Reels, Shorts & TikTok..."
-                  className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 placeholder:text-slate-500 resize-none focus:outline-none focus:border-violet-500"
-                />
-              </label>
-
-              <label className="block space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Hashtags (comma separated)</span>
-                <input
-                  type="text"
-                  value={(short.hashtags || []).join(', ')}
-                  onChange={(e) =>
-                    onUpdateShort({
-                      hashtags: e.target.value
-                        .split(',')
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
-                  }
-                  placeholder="#podcast, #clips, #mindset"
-                  className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                />
-              </label>
-            </CollapsibleToolGroup>
-
-            <CollapsibleToolGroup
-              title="Podcast Watermark, Logo & Branding Presets"
-              summary={short.watermark.enabled ? 'ON' : 'OFF'}
-              subtitle="Overlayed non-destructively at export; never baked into original source footage."
-              icon={Tag}
-              defaultOpen={true}
-              forceOpen={highlightedToolAnchor === 'tool-podcast-watermark'}
-              toolAnchorId="tool-podcast-watermark"
-              isHighlighted={highlightedToolAnchor === 'tool-podcast-watermark'}
-              headerRight={
-                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={short.watermark.enabled}
-                    onChange={(e) => updateWm({ enabled: e.target.checked })}
-                    className="accent-violet-500 w-4 h-4 cursor-pointer"
-                  />
-                  Show Watermark
-                </label>
-              }
-            >
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Podcast Name</span>
-                <input
-                  type="text"
-                  value={short.watermark.podcastName}
-                  onChange={(e) => updateWm({ podcastName: e.target.value })}
-                  placeholder="THE PODCAST"
-                  className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                />
-              </label>
-              <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Watermark Tagline</span>
-                <input
-                  type="text"
-                  value={short.watermark.watermarkText}
-                  onChange={(e) => updateWm({ watermarkText: e.target.value })}
-                  placeholder="Optional text"
-                  className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                />
-              </label>
-              <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Social Handle</span>
-                <input
-                  type="text"
-                  value={short.watermark.socialHandle}
-                  onChange={(e) => updateWm({ socialHandle: e.target.value })}
-                  placeholder="@podcastclips"
-                  className="w-full px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                />
-              </label>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Placement</span>
-                <select
-                  value={short.watermark.position}
-                  onChange={(e) =>
-                    updateWm({
-                      position: e.target.value as PodcastWatermarkConfig['position'],
-                    })
-                  }
-                  className="w-full px-2 py-1.5 rounded-md border border-[#312C56] text-xs bg-[#1B1833] text-slate-100 focus:outline-none focus:border-violet-500"
-                >
-                  <option value="below-subtitles">Lower-Center (Reference)</option>
-                  <option value="above-subtitles">Above Subtitles</option>
-                  <option value="bottom-center">Bottom Edge Center</option>
-                  <option value="top-left">Top Left</option>
-                  <option value="top-right">Top Right</option>
-                  <option value="bottom-left">Bottom Left</option>
-                  <option value="bottom-right">Bottom Right</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 text-[11px] font-medium text-slate-300">
-                <span>Text Color</span>
-                <input
-                  type="color"
-                  value={short.watermark.color}
-                  onChange={(e) => updateWm({ color: e.target.value })}
-                  className="w-full h-8 p-0.5 rounded border border-[#312C56] bg-[#1B1833] cursor-pointer"
-                />
-              </label>
-
-              <RangeControl
-                label="Scale"
-                value={short.watermark.size}
-                min={0.6}
-                max={1.8}
-                step={0.05}
-                format={(v) => `${Math.round(v * 100)}%`}
-                onChange={(v) => updateWm({ size: v })}
-              />
-
-              <RangeControl
-                label="Opacity"
-                value={short.watermark.opacity}
-                min={0.15}
-                max={1.0}
-                step={0.05}
-                format={(v) => `${Math.round(v * 100)}%`}
-                onChange={(v) => updateWm({ opacity: v })}
-              />
-            </div>
-
-            {/* Logo Upload */}
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <label className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer">
-                <ImagePlus className="w-3.5 h-3.5 text-violet-400" />
-                {short.watermark.logoDataUrl ? 'Replace Logo PNG' : 'Upload Logo PNG'}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      if (typeof reader.result === 'string') {
-                        updateWm({ logoDataUrl: reader.result });
-                      }
-                    };
-                    reader.readAsDataURL(f);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-              {short.watermark.logoDataUrl && (
-                <>
-                  <img
-                    src={short.watermark.logoDataUrl}
-                    alt="Podcast Logo"
-                    className="h-8 rounded border border-[#312C56] bg-black p-1 object-contain"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => updateWm({ logoDataUrl: undefined })}
-                    className="text-xs text-red-400 hover:text-red-300 font-medium cursor-pointer"
-                  >
-                    Remove Logo
-                  </button>
-                </>
               )}
             </div>
 
-            {/* Save & Apply Branding Presets */}
-            <div className="pt-3 border-t border-[#262344] space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-slate-100">Branding Presets</p>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    ref={brandPresetFileInputRef}
-                    type="file"
-                    accept=".json,.klipcut-preset.json,application/json"
-                    className="hidden"
-                    aria-label="Upload Podcast Branding Preset file"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        void handleUploadBrandingPresetFile(file);
-                        e.target.value = '';
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => brandPresetFileInputRef.current?.click()}
-                    className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer"
-                  >
-                    <Upload className="w-3 h-3" />
-                    Upload
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const bundle = buildBrandingPresetExportBundle([
-                        {
-                          id: `pbrand_${Date.now().toString(36)}`,
-                          name: brandPresetName.trim() || short.watermark.podcastName || 'Podcast Branding',
-                          createdAt: new Date().toISOString(),
-                          watermark: short.watermark,
-                        },
-                      ]);
-                      downloadPresetJsonFile(
-                        bundle,
-                        makePresetExportFilename(
-                          brandPresetName.trim() || short.watermark.podcastName || 'podcast-branding'
-                        )
-                      );
-                    }}
-                    className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer"
-                  >
-                    <Download className="w-3 h-3" />
-                    Export
-                  </button>
-                </div>
-              </div>
-              {brandPresetNotice && (
-                <p className="text-[11px] font-medium text-emerald-400">{brandPresetNotice}</p>
-              )}
+            {/* Saved Branding Presets */}
+            <div className="pt-2 border-t border-[#221E3D] space-y-2">
               <div className="flex gap-2">
                 <input
                   type="text"
-                  value={brandPresetName}
-                  onChange={(e) => setBrandPresetName(e.target.value)}
-                  placeholder="Preset name (e.g. Main Show Watermark)"
-                  className="flex-1 px-2.5 py-1.5 rounded-md border border-[#312C56] bg-[#1B1833] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                  value={newPresetName}
+                  onChange={(e) => setNewPresetName(e.target.value)}
+                  placeholder="Save current branding as preset..."
+                  className="flex-1 h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-xs text-slate-100"
                 />
                 <button
                   type="button"
-                  onClick={handleSaveBrandingPreset}
-                  className="ui-btn-primary inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer"
+                  onClick={() => void handleSaveBrandingPreset()}
+                  disabled={savingPreset || !newPresetName.trim()}
+                  className="ui-btn-secondary px-3 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  <Check className="w-3.5 h-3.5" />
-                  Save Preset
+                  {savingPreset ? 'Saving...' : 'Save Preset'}
                 </button>
               </div>
               {brandingPresets.length > 0 && (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {brandingPresets.map((bp) => (
                     <div
                       key={bp.id}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#262344] bg-[#0F0E1E] px-2.5 py-1 text-xs"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#2D2852] bg-[#181530] px-2 py-1 text-[11px]"
                     >
                       <button
                         type="button"
                         onClick={() => onUpdateShort({ watermark: { ...bp.watermark } })}
-                        className="font-semibold text-slate-100 hover:text-violet-300 hover:underline cursor-pointer"
+                        className="text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
                       >
+                        <Check className="w-3 h-3 text-violet-400" aria-hidden="true" />
                         {bp.name}
                       </button>
                       <button
                         type="button"
-                        title={`Export branding preset ${bp.name}`}
-                        aria-label={`Export branding preset ${bp.name}`}
-                        onClick={() => {
-                          downloadPresetJsonFile(
-                            buildBrandingPresetExportBundle([bp]),
-                            makePresetExportFilename(bp.name)
-                          );
-                        }}
-                        className="text-slate-400 hover:text-slate-100 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        title={`Delete branding preset ${bp.name}`}
-                        aria-label={`Delete branding preset ${bp.name}`}
-                        onClick={async () => {
-                          await apiFetch(`/api/podcast/branding-presets/${bp.id}`, {
-                            method: 'DELETE',
-                          });
-                          onRefreshBrandingPresets();
-                        }}
-                        className="text-slate-500 hover:text-red-400 cursor-pointer"
+                        onClick={() => void handleDeleteBrandingPreset(bp.id)}
+                        className="text-slate-500 hover:text-red-300 cursor-pointer"
+                        aria-label={`Delete ${bp.name}`}
                       >
                         <Trash2 className="w-3 h-3" aria-hidden="true" />
                       </button>
@@ -2634,53 +1461,9 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 </div>
               )}
             </div>
-            </CollapsibleToolGroup>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };
-
-function RangeControl(props: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  format: (v: number) => string;
-  onChange: (v: number) => void;
-}) {
-  const { label, value, min, max, step, format, onChange } = props;
-  const formattedSample = format(value);
-  const isPct = formattedSample.endsWith('%') && max <= 2.5 && min >= 0;
-  const displayScale = isPct ? 100 : 1;
-  const suffixMatch = formattedSample.match(/(px|em|%|x|s)$/i);
-  const suffix = suffixMatch ? suffixMatch[1] : '';
-  return (
-    <div className="space-y-1 block">
-      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-300">
-        <span>{label}</span>
-        <CompactNumberInput
-          ariaLabel={label}
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          displayScale={displayScale}
-          suffix={suffix}
-          onChange={onChange}
-        />
-      </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-violet-500 cursor-pointer"
-      />
-    </div>
-  );
-}

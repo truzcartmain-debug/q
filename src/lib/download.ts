@@ -1,4 +1,4 @@
-import { getAuthHeaders, mediaUrl } from './api';
+import { getAuthHeaders, mediaUrl } from './api.ts';
 
 const DOWNLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY = 3;
@@ -206,4 +206,51 @@ export async function downloadExportFile(
   triggerAnchorDownload(blobUrl, filename);
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5 * 60 * 1000);
   return blobUrl;
+}
+
+export function downloadTextFile(content: string, filename: string, mimeType = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mimeType });
+  const blobUrl = URL.createObjectURL(blob);
+  triggerAnchorDownload(blobUrl, filename);
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30 * 1000);
+}
+
+export async function downloadExportPackZip(
+  payload: unknown,
+  fallbackFilename: string
+): Promise<void> {
+  const res = await fetch(mediaUrl('/api/exports/pack'), {
+    method: 'POST',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res));
+  }
+  assertNotHtmlResponse(res);
+
+  const blob = await res.blob();
+  if (blob.size === 0) {
+    throw new Error('Generated export pack ZIP was empty.');
+  }
+
+  const headerBytes = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+  const isZipMagic = headerBytes.length >= 2 && headerBytes[0] === 0x50 && headerBytes[1] === 0x4b;
+  if (!isZipMagic) {
+    throw new Error('Server returned an unexpected file instead of a ZIP archive.');
+  }
+
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const resolvedName = match?.[1]?.trim() || fallbackFilename;
+
+  const blobUrl = URL.createObjectURL(blob);
+  triggerAnchorDownload(blobUrl, resolvedName);
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5 * 60 * 1000);
 }

@@ -81,13 +81,10 @@ test('sanitizeRelatableOnScreenTexts removes clickbait, verbatim caption copies,
     { timestampsAreRelativeToZero: true }
   );
 
-  assert.equal(sanitized.length, 2);
+  assert.equal(sanitized.length, 1);
   assert.equal(sanitized[0].text, 'POV: saying one more game two hours ago');
-  assert.equal(sanitized[1].text, 'That silent voice chat moment hit too hard');
   assert.equal(sanitized[0].start, 10);
   assert.ok(sanitized[0].end <= 25);
-  assert.ok(sanitized[1].start >= sanitized[0].end, 'Expected second overlay not to overlap first');
-  assert.ok(sanitized[1].end <= 25);
 });
 
 test('sanitizeRelatableOnScreenTexts falls back to context-aware non-clickbait text when AI returns only clickbait', () => {

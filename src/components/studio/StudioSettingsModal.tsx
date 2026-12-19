@@ -1,10 +1,16 @@
 import React from 'react';
 import {
   Activity,
+  Bot,
   Cpu,
+  Gamepad2,
+  Layers,
+  Mic,
   RefreshCw,
   Sliders,
   Sparkles,
+  User,
+  Video,
   X,
 } from 'lucide-react';
 import type {
@@ -37,18 +43,31 @@ interface StudioSettingsModalProps {
   reanalyzing: boolean;
 }
 
-const MODE_DESCRIPTIONS: Array<{
-  id: AiExecutionMode;
-  label: string;
-  hint: string;
-}> = [
-  { id: 'normal', label: 'Normal', hint: 'Balanced speed & quality' },
-  { id: 'pro', label: 'Pro', hint: 'Highest reasoning & hook depth' },
-  { id: 'resilient', label: 'Hybrid', hint: 'Auto-fallback across healthy models' },
-  { id: 'offline', label: 'Offline', hint: 'Local acoustic & heuristic only' },
+const AI_MODES: Array<{ id: AiExecutionMode; label: string; desc: string }> = [
+  { id: 'normal', label: 'Normal (Fast Auto)', desc: 'Fast low-latency cloud routing with smart fallbacks' },
+  { id: 'resilient', label: 'Resilient Auto', desc: 'Balances fast transcription with top multi-provider fallbacks' },
+  { id: 'pro', label: 'Pro Quality', desc: 'Prioritizes highest accuracy reasoning & vision models' },
+  { id: 'offline', label: 'Offline Local', desc: 'Zero cloud API calls; deterministic local DSP heuristics' },
 ];
 
-export function StudioSettingsModal({
+const CONTENT_TYPES: Array<{
+  id: StudioContentType;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'gaming', label: 'Gaming', icon: Gamepad2 },
+  { id: 'podcast', label: 'Podcast', icon: Mic },
+  { id: 'talking-head', label: 'Talking Head', icon: User },
+  { id: 'general', label: 'General', icon: Video },
+];
+
+const VIDEO_MODES: Array<{ id: VideoMode; label: string; desc: string }> = [
+  { id: 'standard', label: 'Standard Clip', desc: 'Single-frame vertical/landscape clip editing' },
+  { id: 'streamer', label: 'Streamer Split', desc: 'Top facecam + bottom gameplay split framing' },
+  { id: 'gaming-hook', label: 'Gaming Hook Bar', desc: 'Full canvas with top viral gaming hook banner' },
+];
+
+export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   open,
   onClose,
   aiMode,
@@ -68,130 +87,51 @@ export function StudioSettingsModal({
   onToggleShowAllSpecialtyTools,
   onReanalyzeProject,
   reanalyzing,
-}: StudioSettingsModalProps) {
+}) => {
   if (!open) return null;
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="studio-settings-modal-title"
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      className="animate-ui-backdrop fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-[#2A2648] bg-[#100E1E] text-slate-100 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Studio & AI Settings"
         onClick={(e) => e.stopPropagation()}
+        className="animate-ui-modal w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-[#312C56] bg-[#110F22] shadow-2xl shadow-black/90"
       >
-        <div className="px-4 py-3 border-b border-[#221E3D] bg-[#141227] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <Sliders className="w-4 h-4 text-violet-400 shrink-0" aria-hidden="true" />
-            <h2
-              id="studio-settings-modal-title"
-              className="text-sm font-semibold text-white truncate"
-            >
-              Studio &amp; AI Settings
-            </h2>
+        <div className="sticky top-0 z-10 px-5 py-4 border-b border-[#252142] bg-[#110F22]/95 backdrop-blur flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-violet-600/20 border border-violet-500/35 text-violet-300 flex items-center justify-center">
+              <Sliders className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-white">Studio & AI Settings</h2>
+              <p className="text-[11px] text-slate-400">
+                Configure AI routing, provider quota health, workflow layout, and project reanalysis.
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close studio settings"
-            className="p-1.5 rounded-lg border border-[#2B274B] bg-[#181531] text-slate-300 hover:text-white cursor-pointer"
+            aria-label="Close settings"
+            className="w-8 h-8 rounded-lg border border-[#262244] bg-[#181530] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="p-4 space-y-4 overflow-y-auto text-xs">
+        <div className="p-5 space-y-5">
           {/* AI Execution Mode */}
-          <div className="rounded-xl border border-[#221E3D] bg-[#141227] p-3 space-y-2.5">
+          <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-white inline-flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                <span>AI Execution Mode</span>
-              </span>
-              {aiProviderStatus?.activeBestModel && (
-                <span className="text-[11px] font-mono text-emerald-300">
-                  Best: {aiProviderStatus.activeBestModel}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              {MODE_DESCRIPTIONS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onAiModeChange?.(m.id)}
-                  className={`p-2 rounded-lg border text-left cursor-pointer transition-colors ${
-                    aiMode === m.id
-                      ? 'bg-violet-600/25 border-violet-400 text-white'
-                      : 'bg-[#0E0C1D] border-[#262244] text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <p className="font-semibold text-xs">{m.label}</p>
-                  <p className="text-[10px] text-slate-400 truncate">{m.hint}</p>
-                </button>
-              ))}
-            </div>
-
-            {/* AI Model Selection */}
-            <div className="space-y-1.5 pt-1">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="studio-settings-ai-model"
-                  className="text-[11px] font-medium text-slate-300"
-                >
-                  Preferred AI Model
-                </label>
-                {onProbeModels && (
-                  <button
-                    type="button"
-                    disabled={probingModels}
-                    onClick={onProbeModels}
-                    className="text-[11px] text-violet-300 hover:text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={`w-3 h-3 ${probingModels ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span>{probingModels ? 'Testing...' : 'Check Limits'}</span>
-                  </button>
-                )}
-              </div>
-              <select
-                id="studio-settings-ai-model"
-                value={aiModel}
-                onChange={(e) => onAiModelChange?.(e.target.value)}
-                className="w-full h-9 rounded-lg border border-[#2B274B] bg-[#0D0B1A] px-2.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
-              >
-                <option value="auto">Auto (Healthy Priority Routing)</option>
-                {aiModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} ({m.provider})
-                    {m.status === 'limit_hit' ? ' · Rate Limited' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Provider Health & Full Quota Dashboard */}
-            <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#221E3D]">
-              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
-                <span className={aiProviderStatus?.hasGeminiKey ? 'text-emerald-400' : 'text-slate-500'}>
-                  Gemini {aiProviderStatus?.hasGeminiKey ? 'ON' : 'OFF'}
-                </span>
-                <span>·</span>
-                <span className={aiProviderStatus?.hasOpenAiKey ? 'text-emerald-400' : 'text-slate-500'}>
-                  OpenAI {aiProviderStatus?.hasOpenAiKey ? 'ON' : 'OFF'}
-                </span>
-                <span>·</span>
-                <span className={aiProviderStatus?.hasGroqKey ? 'text-emerald-400' : 'text-slate-500'}>
-                  Groq {aiProviderStatus?.hasGroqKey ? 'ON' : 'OFF'}
-                </span>
-              </div>
-
+              <label className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <Bot className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                AI Execution Mode
+              </label>
               {onOpenAiUsage && (
                 <button
                   type="button"
@@ -199,94 +139,193 @@ export function StudioSettingsModal({
                     onClose();
                     onOpenAiUsage();
                   }}
-                  className="h-7 px-2.5 rounded-md border border-[#2B274B] bg-[#181531] hover:border-violet-400/50 text-violet-200 hover:text-white inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer"
+                  className="text-[11px] font-semibold text-violet-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Activity className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                  <span>AI Usage &amp; Quotas</span>
+                  <Activity className="w-3 h-3" aria-hidden="true" />
+                  Open AI Quota &amp; Usage Dashboard
                 </button>
               )}
             </div>
-          </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {AI_MODES.map((m) => {
+                const active = aiMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={!onAiModeChange}
+                    onClick={() => onAiModeChange?.(m.id)}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
+                      active
+                        ? 'border-violet-500 bg-violet-600/15 ring-1 ring-violet-500/40'
+                        : 'border-[#252142] bg-[#16132B] hover:border-violet-400/45'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-white">{m.label}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{m.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
-          {/* Workflow & Content Type Preferences */}
-          <div className="rounded-xl border border-[#221E3D] bg-[#141227] p-3 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-white">Content-Type Controls</span>
-              <select
-                aria-label="Content workflow type"
-                value={contentType}
-                onChange={(e) => onContentTypeChange(e.target.value as StudioContentType)}
-                className="h-7 rounded-md border border-[#2B274B] bg-[#0D0B1A] px-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
-              >
-                <option value="gaming">Gaming / Highlights</option>
-                <option value="podcast">Podcast / Interviews</option>
-                <option value="talking-head">Talking Head</option>
-                <option value="general">General (Show All)</option>
-              </select>
+          {/* Preferred Model & Live Provider Health */}
+          <section className="rounded-xl border border-[#252142] bg-[#16132B]/80 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <Cpu className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                Model Routing &amp; Provider Health
+              </div>
+              {onProbeModels && (
+                <button
+                  type="button"
+                  onClick={onProbeModels}
+                  disabled={probingModels}
+                  className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${probingModels ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  {probingModels ? 'Probing Providers...' : 'Probe Models'}
+                </button>
+              )}
             </div>
 
-            {onSwitchVideoMode && (
-              <div className="flex items-center justify-between">
-                <span className="text-slate-300">Project Engine Preset</span>
-                <div className="flex items-center gap-1">
-                  {([
-                    { id: 'standard', label: 'Standard' },
-                    { id: 'streamer', label: 'Streamer' },
-                    { id: 'gaming-hook', label: 'Gaming' },
-                  ] as Array<{ id: VideoMode; label: string }>).map((vm) => (
-                    <button
-                      key={vm.id}
-                      type="button"
-                      onClick={() => onSwitchVideoMode(vm.id)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-medium border cursor-pointer ${
-                        videoMode === vm.id
-                          ? 'bg-violet-600 border-violet-400 text-white'
-                          : 'bg-[#0E0C1D] border-[#262244] text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      {vm.label}
-                    </button>
+            {aiModels.length > 0 && onAiModelChange && (
+              <div className="space-y-1">
+                <label className="block text-[11px] text-slate-400">Preferred AI Model</label>
+                <select
+                  value={aiModel}
+                  onChange={(e) => onAiModelChange(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-[#2B264E] bg-[#0F0D1D] px-3 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                >
+                  <option value="auto">Auto Best Available</option>
+                  {aiModels.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label} ({opt.provider}) — {opt.status}
+                    </option>
                   ))}
-                </div>
+                </select>
               </div>
             )}
 
-            <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer">
-              <span className="text-slate-300">
-                Always display specialty tools (Gaming Banners, Skull, Facecam Split)
-              </span>
-              <input
-                type="checkbox"
-                checked={showAllSpecialtyTools}
-                onChange={(e) => onToggleShowAllSpecialtyTools(e.target.checked)}
-                className="w-4 h-4 accent-violet-500 cursor-pointer"
-              />
-            </label>
-          </div>
+            {aiProviderStatus && (
+              <div className="grid grid-cols-3 gap-2 text-[11px]">
+                {[
+                  { label: 'Gemini', active: Boolean(aiProviderStatus.hasGeminiKey) },
+                  { label: 'Groq LPU', active: Boolean(aiProviderStatus.hasGroqKey) },
+                  { label: 'OpenAI', active: Boolean(aiProviderStatus.hasOpenAiKey) },
+                ].map((p) => (
+                  <div
+                    key={p.label}
+                    className="rounded-lg border border-[#262244] bg-[#0F0D1D] px-2.5 py-1.5 flex items-center justify-between"
+                  >
+                    <span className="text-slate-300 font-medium">{p.label}</span>
+                    <span
+                      className={`font-semibold ${
+                        p.active ? 'text-emerald-400' : 'text-slate-500'
+                      }`}
+                    >
+                      {p.active ? 'Ready' : 'Off'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
-          {/* Project Re-Analysis */}
-          <div className="flex items-center justify-between rounded-xl border border-[#221E3D] bg-[#141227] p-3">
-            <div>
-              <p className="font-semibold text-white">Re-run AI Clip Detection</p>
-              <p className="text-[11px] text-slate-400">
-                Re-scan the source video using the active AI mode and model.
-              </p>
+          {/* Video Layout Mode & Content Preset */}
+          <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                Project Video Mode
+              </label>
+              <div className="space-y-1.5">
+                {VIDEO_MODES.map((vm) => (
+                  <button
+                    key={vm.id}
+                    type="button"
+                    disabled={!onSwitchVideoMode}
+                    onClick={() => onSwitchVideoMode?.(vm.id)}
+                    className={`w-full px-3 py-2 rounded-lg border text-left transition-all cursor-pointer disabled:opacity-60 ${
+                      videoMode === vm.id
+                        ? 'border-violet-500 bg-violet-600/15'
+                        : 'border-[#252142] bg-[#16132B] hover:border-violet-400/45'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-white">{vm.label}</div>
+                    <div className="text-[10px] text-slate-400">{vm.desc}</div>
+                  </button>
+                ))}
+              </div>
             </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                Content Workflow Focus
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {CONTENT_TYPES.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onContentTypeChange(id)}
+                    className={`px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-all ${
+                      contentType === id
+                        ? 'border-violet-500 bg-violet-600/20 text-white'
+                        : 'border-[#252142] bg-[#16132B] text-slate-300 hover:border-violet-400/45'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <label className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#252142] bg-[#16132B] px-3 py-2 cursor-pointer">
+                <div>
+                  <div className="text-xs font-medium text-white">Show All Specialty Tools</div>
+                  <div className="text-[10px] text-slate-400">
+                    Expose streamer split, gaming banner, and phonk skull options regardless of workflow
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={showAllSpecialtyTools}
+                  onChange={(e) => onToggleShowAllSpecialtyTools(e.target.checked)}
+                  className="accent-violet-500 w-4 h-4 cursor-pointer shrink-0"
+                />
+              </label>
+            </div>
+          </section>
+
+          {/* Reanalyze Footer */}
+          <div className="pt-3 border-t border-[#252142] flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
+              onClick={onReanalyzeProject}
               disabled={reanalyzing}
-              onClick={() => {
-                onReanalyzeProject();
-                onClose();
-              }}
-              className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="ui-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{reanalyzing ? 'Scanning...' : 'Re-Analyze'}</span>
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${reanalyzing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              {reanalyzing ? 'Re-analyzing Video...' : 'Re-analyze Full Video & Clips'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="ui-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Done
             </button>
           </div>
         </div>
       </div>
     </div>
   );
-}
+};

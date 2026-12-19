@@ -59,6 +59,7 @@ import {
   resolveNeonOutlineConfig,
   splitBeatIntoTwoLines,
 } from '../lib/neonOutline';
+import { resolveEndingSticker } from '../lib/endingEmojis';
 import {
   buildCinematicGlowCssTextShadow,
   buildCinematicGlowInRangeIndexMap,
@@ -395,6 +396,7 @@ export function ClipPlayer({
   const [blobFallbackUrl, setBlobFallbackUrl] = useState<string | null>(null);
   const recoveryStageRef = useRef<'direct' | 'blob' | 'transcode' | 'transcode_blob' | 'exhausted'>('direct');
   const recoveringRef = useRef(false);
+  const directNudgeCountRef = useRef(0);
   const loadGenerationRef = useRef(0);
   const lastParentSyncRef = useRef(0);
   const isBufferingRef = useRef(false);
@@ -453,6 +455,8 @@ export function ClipPlayer({
   const videoSrc = blobFallbackUrl || previewFallbackUrl || directVideoSrc;
   const shouldWatchPreviewProxy =
     preferredPreviewPath === defaultPreviewPath &&
+    (project.duration ?? 0) <= 240 &&
+    (project.sizeBytes ?? 0) <= 250 * 1024 * 1024 &&
     ((project.sizeBytes ?? 0) > 12 * 1024 * 1024 ||
       (project.width ?? 0) > 1280 ||
       (project.fps ?? 0) > 35);
@@ -466,6 +470,7 @@ export function ClipPlayer({
     setLoadingDetail(null);
     recoveryStageRef.current = 'direct';
     recoveringRef.current = false;
+    directNudgeCountRef.current = 0;
     pendingRestoreSeekRef.current = null;
     proxyReadyForUpgradeRef.current = false;
     setPreviewFallbackUrl(null);
@@ -488,8 +493,16 @@ export function ClipPlayer({
       try {
         const res = await apiFetch(`/api/videos/${encodeURIComponent(project.id)}/preview-status`);
         if (!res.ok || cancelled) return;
-        const data = (await res.json()) as { ready?: boolean; building?: boolean };
+        const data = (await res.json()) as {
+          ready?: boolean;
+          building?: boolean;
+          autoBuildDisabled?: boolean;
+        };
         if (!data.ready) {
+          if (data.autoBuildDisabled && !data.building) {
+            cancelled = true;
+            return;
+          }
           sawNotReady = true;
           return;
         }
@@ -628,12 +641,38 @@ export function ClipPlayer({
           return;
         }
 
+        const effectiveTotalBytes = probeTotalBytes ?? project.sizeBytes ?? null;
+        const canTranscodeFullFile =
+          (effectiveTotalBytes === null || effectiveTotalBytes <= 250 * 1024 * 1024) &&
+          (project.duration ?? 0) <= 240;
+
+        if (!e && mediaCode !== 3 && mediaCode !== 4 && (!canTranscodeFullFile || (currentVid?.readyState ?? 0) >= 1)) {
+          if (currentVid && directNudgeCountRef.current < 2) {
+            directNudgeCountRef.current += 1;
+            setLoadingDetail(
+              currentVid.readyState >= 1 ? 'Seeking to clip frame...' : 'Buffering video stream...'
+            );
+            if (currentVid.readyState === 0) {
+              currentVid.load();
+            } else {
+              const target = Math.max(
+                0.02,
+                Math.min(
+                  project.duration || currentVid.duration || 0.02,
+                  currentVid.currentTime || clip.startTime || 0.02
+                )
+              );
+              currentVid.currentTime = target;
+            }
+            return;
+          }
+        }
+
         const shouldTryBlob =
           mediaCode !== 3 &&
           mediaCode !== 4 &&
-          (mediaCode === 2 ||
-            (currentVid?.readyState ?? 0) === 0 ||
-            (probeTotalBytes !== null && probeTotalBytes <= 45 * 1024 * 1024));
+          effectiveTotalBytes !== null &&
+          effectiveTotalBytes <= 45 * 1024 * 1024;
 
         if (shouldTryBlob) {
           recoveryStageRef.current = 'blob';
@@ -662,6 +701,12 @@ export function ClipPlayer({
         }
 
         if (gen !== loadGenerationRef.current) return;
+        if (!canTranscodeFullFile) {
+          recoveryStageRef.current = 'exhausted';
+          setLoadingDetail(null);
+          setVideoError(`Video preview failed to load (${codeLabel}). Click Reload Preview to retry.`);
+          return;
+        }
         recoveryStageRef.current = 'transcode';
         setLoadingDetail('Preparing browser-compatible preview...');
         setPreviewFallbackUrl(transcodeSrc);
@@ -676,6 +721,14 @@ export function ClipPlayer({
       recoveringRef.current = true;
       try {
         if (gen !== loadGenerationRef.current) return;
+        const canTranscodeFullFile =
+          (project.sizeBytes ?? 0) <= 250 * 1024 * 1024 && (project.duration ?? 0) <= 240;
+        if (!canTranscodeFullFile) {
+          recoveryStageRef.current = 'exhausted';
+          setLoadingDetail(null);
+          setVideoError(`Video preview failed to load (${codeLabel}). Click Reload Preview to retry.`);
+          return;
+        }
         recoveryStageRef.current = 'transcode';
         setBlobFallbackUrl((prev) => {
           if (prev) URL.revokeObjectURL(prev);
@@ -691,6 +744,14 @@ export function ClipPlayer({
     }
 
     if (recoveryStageRef.current === 'transcode') {
+      const canBlobTranscode =
+        (project.sizeBytes ?? 0) <= 90 * 1024 * 1024 && (project.duration ?? 0) <= 180;
+      if (!canBlobTranscode) {
+        recoveryStageRef.current = 'exhausted';
+        setLoadingDetail(null);
+        setVideoError(`Video preview failed to load (${codeLabel}). Click Reload Preview to retry.`);
+        return;
+      }
       recoveringRef.current = true;
       recoveryStageRef.current = 'transcode_blob';
       setLoadingDetail('Downloading compatible preview...');
@@ -745,6 +806,7 @@ export function ClipPlayer({
       const vid = videoRef.current;
       if (!vid) return;
       if (vid.readyState >= 2 && !vid.error) {
+        directNudgeCountRef.current = 0;
         setVideoReady(true);
         setLoadingDetail(null);
         setVideoError(null);
@@ -768,14 +830,21 @@ export function ClipPlayer({
       if (stage === 'exhausted') return;
 
       const isLoading = vid.networkState === HTMLMediaElement.NETWORK_LOADING;
+      const isHeavyFile = (project.sizeBytes ?? 0) > 100 * 1024 * 1024;
       const limitMs =
         stage === 'transcode'
-          ? 45000
+          ? 35000
           : !isLoading
-          ? 5500
+          ? isHeavyFile
+            ? 14000
+            : 9000
           : vid.readyState >= 1
-          ? 14000
-          : 7500;
+          ? isHeavyFile
+            ? 24000
+            : 16000
+          : isHeavyFile
+          ? 18000
+          : 10000;
 
       if (stallMs >= limitMs) {
         lastProgressAt = Date.now();
@@ -4237,7 +4306,20 @@ export function ClipPlayer({
 
           {/* Stage 3 & 4: Custom / Reference Skull Overlay prominently above blurred split-screen, captions & flash */}
           {isSkullEnding && skullFrame.skullVisible && (() => {
-            const skullImgSrc = resolvedSkullCfg.customImageDataUrl || '/assets/ending-skull.png';
+            const resolvedSticker = resolveEndingSticker(clip.skullConfig, {
+              id: clip.id,
+              title: clip.title,
+              hook: clip.hook,
+              reason: clip.reason,
+              category: clip.category,
+              endingEffect: clip.endingEffect,
+              onScreenTexts: clip.onScreenTexts,
+              captions: clip.captions,
+              reactions: clip.aiVideoUnderstanding?.reactions,
+              startTime: clip.startTime,
+              endTime: clip.endTime,
+            });
+            const skullImgSrc = resolvedSticker.src;
             const glowRgb = hexToRgbTuple(skullMetrics.glowColorHex);
             const filterParts: string[] = [];
             if (skullMetrics.shadowAlpha > 0.02) {
@@ -4368,6 +4450,7 @@ export function ClipPlayer({
                   setLoadingDetail(null);
                   recoveryStageRef.current = 'direct';
                   recoveringRef.current = false;
+                  directNudgeCountRef.current = 0;
                   setPreviewFallbackUrl(null);
                   setBlobFallbackUrl((prev) => {
                     if (prev) URL.revokeObjectURL(prev);

@@ -9,6 +9,7 @@ import {
   Film,
   Loader2,
   ShieldCheck,
+  Square,
   X,
   XCircle,
 } from 'lucide-react';
@@ -30,9 +31,11 @@ interface StudioExportModalProps {
   onExportQualityChange: (q: ExportQuality) => void;
   onUpdateClip: (clipId: string, patch: Partial<ClipCandidate>) => void;
   isExporting: boolean;
+  isStoppingExport?: boolean;
   exportStage: string | null;
   exportError: string | null;
   onStartExport: () => void;
+  onCancelExport?: () => void;
   onDownloadSrt: () => void;
   latestExportForActive: { record: ExportRecord; isUpToDate: boolean } | null;
   isDownloadingExport: boolean;
@@ -55,9 +58,11 @@ export function StudioExportModal({
   onExportQualityChange,
   onUpdateClip,
   isExporting,
+  isStoppingExport = false,
   exportStage,
   exportError,
   onStartExport,
+  onCancelExport,
   onDownloadSrt,
   latestExportForActive,
   isDownloadingExport,
@@ -504,6 +509,18 @@ export function StudioExportModal({
                 </>
               )}
             </button>
+
+            {isExporting && onCancelExport && (
+              <button
+                type="button"
+                disabled={isStoppingExport}
+                onClick={onCancelExport}
+                className="h-10 px-3.5 rounded-xl border border-rose-500/60 bg-rose-950/60 hover:bg-rose-900/70 text-rose-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <span>{isStoppingExport ? 'Stopping...' : 'Stop Export'}</span>
+              </button>
+            )}
 
             <button
               type="button"

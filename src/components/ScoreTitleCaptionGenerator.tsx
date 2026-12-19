@@ -1,16 +1,27 @@
-import React, { useState } from 'react';
-import { Check, Copy, Gamepad2, Hash, Sparkles, Type } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, Gamepad2, Globe, Hash, Sparkles, Type } from 'lucide-react';
 import {
   AiRewriteOption,
   AiRewritePlatform,
   AiRewriteTone,
   ClipCandidate,
+  SubtitleLanguage,
 } from '../types';
 import { formatSocialCaptionWithHashtags, pickFullOnScreenText } from '../lib/captionPhrase';
 import {
   formatHookLinesFromText,
   resolveGamingHookBannerConfig,
 } from '../lib/gamingHookBanner';
+
+const CONTENT_LANGUAGE_OPTIONS: Array<{ id: SubtitleLanguage; label: string }> = [
+  { id: 'auto', label: 'Auto (Match Video)' },
+  { id: 'en', label: 'English' },
+  { id: 'hinglish', label: 'Hinglish (Roman Hindi)' },
+  { id: 'hi', label: 'Hindi (हिन्दी)' },
+  { id: 'es', label: 'Spanish (Español)' },
+  { id: 'fr', label: 'French (Français)' },
+  { id: 'de', label: 'German (Deutsch)' },
+];
 
 interface ScoreTitleCaptionGeneratorProps {
   clip: ClipCandidate;
@@ -20,6 +31,7 @@ interface ScoreTitleCaptionGeneratorProps {
     tone: AiRewriteTone,
     options?: {
       platform?: AiRewritePlatform;
+      language?: SubtitleLanguage;
       includeHashtags?: boolean;
       customFocus?: string;
     }
@@ -62,6 +74,12 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
 }) => {
   const [tone, setTone] = useState<AiRewriteTone>('viral');
   const [platform, setPlatform] = useState<AiRewritePlatform>('all');
+  const [outputLanguage, setOutputLanguage] = useState<SubtitleLanguage>(
+    clip.subtitleLanguage || 'auto'
+  );
+  useEffect(() => {
+    setOutputLanguage(clip.subtitleLanguage || 'auto');
+  }, [clip.id, clip.subtitleLanguage]);
   const [includeHashtags, setIncludeHashtags] = useState(true);
   const [customFocus, setCustomFocus] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -107,6 +125,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
     try {
       const opts = await onGenerateTitleAndCaption(clip, tone, {
         platform,
+        language: outputLanguage,
         includeHashtags,
         customFocus: customFocus.trim(),
       });
@@ -163,17 +182,41 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                 {clip.title.length} chars
               </span>
               {clip.title.trim() && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    sendTextToHookBar(clip.title, undefined, 'Clip title put into Hook Bar.')
-                  }
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-300 hover:text-violet-200 cursor-pointer"
-                  title="Put clip title into Top Hook Bar"
-                >
-                  <Gamepad2 className="w-2.5 h-2.5" aria-hidden="true" />
-                  <span>Hook Bar</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateClip({
+                        onScreenTextEnabled: true,
+                        onScreenTexts: [
+                          {
+                            id: `ost_title_${Date.now().toString(36)}`,
+                            text: clip.title.trim(),
+                            start: clip.startTime,
+                            end: Number(clip.endTime.toFixed(2)),
+                          },
+                        ],
+                      });
+                      setAppliedNote('Clip title pushed to On-Screen Text.');
+                    }}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                    title="Push clip title to On-Screen Text overlay"
+                  >
+                    <Type className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>On-Screen</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendTextToHookBar(clip.title, undefined, 'Clip title put into Hook Bar.')
+                    }
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-300 hover:text-violet-200 cursor-pointer"
+                    title="Put clip title into Top Hook Bar"
+                  >
+                    <Gamepad2 className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>Hook Bar</span>
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -271,13 +314,14 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
           ))}
         </div>
 
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
           {(
             [
               { id: 'viral', label: 'Viral' },
               { id: 'curiosity', label: 'Curiosity' },
               { id: 'bold', label: 'Bold' },
               { id: 'educational', label: 'How-To' },
+              { id: 'relatable', label: 'Relatable' },
             ] as Array<{ id: AiRewriteTone; label: string }>
           ).map((t) => (
             <button
@@ -293,6 +337,32 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
               {t.label}
             </button>
           ))}
+        </div>
+
+        <div className="flex items-center gap-2 rounded-lg border border-[#312C56] bg-[#1B1833] px-2.5 py-1.5">
+          <Globe className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+          <label
+            htmlFor="score-title-language-select"
+            className="text-[11px] font-medium text-slate-300 shrink-0"
+          >
+            Language
+          </label>
+          <select
+            id="score-title-language-select"
+            value={outputLanguage}
+            onChange={(e) => setOutputLanguage(e.target.value as SubtitleLanguage)}
+            className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
+          >
+            {CONTENT_LANGUAGE_OPTIONS.map((lang) => (
+              <option
+                key={lang.id}
+                value={lang.id}
+                className="bg-[#141226] text-slate-100"
+              >
+                {lang.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         <input

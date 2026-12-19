@@ -3,9 +3,10 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { execFile, spawn } from "child_process";
+import { execFile, spawn, type ChildProcess } from "child_process";
 import { promisify } from "util";
 import multer from "multer";
+import { ZipArchive } from "archiver";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
 import { createGunzip } from "zlib";
@@ -96,6 +97,7 @@ import {
   hexToRgbTuple,
   resolveSkullConfig,
 } from "./src/lib/skullEnding.ts";
+import { resolveEndingSticker } from "./src/lib/endingEmojis.ts";
 import {
   applyMaxWordsToCaptionBeats,
   buildLocalTitleAndCaptionOptions,
@@ -280,11 +282,34 @@ function ensureFfmpegFonts(): void {
   }
 }
 
+class ExportCancelledError extends Error {
+  readonly cancelled = true;
+  constructor(message = "Export stopped.") {
+    super(message);
+    this.name = "ExportCancelledError";
+  }
+}
+
+function isExportCancelledError(err: unknown): boolean {
+  return (
+    err instanceof ExportCancelledError ||
+    (typeof err === "object" && err !== null && (err as { cancelled?: boolean }).cancelled === true)
+  );
+}
+
 async function runFfmpeg(
   args: string[],
-  opts?: { durationSec?: number; onProgress?: (pct: number) => void }
+  opts?: {
+    durationSec?: number;
+    onProgress?: (pct: number) => void;
+    isCancelled?: () => boolean;
+    onSpawn?: (child: ChildProcess) => void;
+  }
 ) {
   await ensureFfmpegReady();
+  if (opts?.isCancelled?.()) {
+    throw new ExportCancelledError();
+  }
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (RESOLVED_FONTCONFIG_FILE) {
     env.FONTCONFIG_FILE = RESOLVED_FONTCONFIG_FILE;
@@ -298,6 +323,7 @@ async function runFfmpeg(
       stdio: ["ignore", "ignore", "pipe"],
       env,
     });
+    opts?.onSpawn?.(child);
     let stderrTail = "";
     let lastPct = -1;
     const durationSec =
@@ -308,6 +334,7 @@ async function runFfmpeg(
     child.stderr.on("data", (chunk: Buffer) => {
       const text = chunk.toString();
       stderrTail = (stderrTail + text).slice(-6000);
+      if (opts?.isCancelled?.()) return;
       if (durationSec > 0 && opts?.onProgress) {
         const matches = Array.from(text.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g));
         const last = matches[matches.length - 1];
@@ -322,9 +349,17 @@ async function runFfmpeg(
       }
     });
 
-    child.on("error", reject);
+    child.on("error", (err) => {
+      if (opts?.isCancelled?.()) {
+        reject(new ExportCancelledError());
+      } else {
+        reject(err);
+      }
+    });
     child.on("close", (code, signal) => {
-      if (code === 0) {
+      if (opts?.isCancelled?.()) {
+        reject(new ExportCancelledError());
+      } else if (code === 0) {
         resolve({ stderr: stderrTail });
       } else {
         const tailMsg = stderrTail.trim().split(/\r?\n/).slice(-8).join(" | ").slice(-500);
@@ -627,7 +662,7 @@ interface ClipCandidate {
   captionSize: "sm" | "md" | "lg";
   neonOutlineConfig?: NeonOutlineConfig;
   cinematicGlowConfig?: CinematicGlowConfig;
-  subtitleLanguage?: "auto" | "en" | "hinglish" | "hi" | "es";
+  subtitleLanguage?: "auto" | "en" | "hinglish" | "hi" | "es" | "fr" | "de";
   onScreenTextEnabled?: boolean;
   onScreenTextStyle?:
     | "white-box"
@@ -1425,9 +1460,9 @@ function sanitizeAnalysisSettings(raw: unknown): ProjectInternal["analysisSettin
   const aspectRatio =
     s.aspectRatio === "1:1" || s.aspectRatio === "16:9" ? s.aspectRatio : "9:16";
   const minDuration =
-    typeof s.minDuration === "number" ? Math.max(0, Math.min(120, s.minDuration)) : 0;
+    typeof s.minDuration === "number" ? Math.max(0, Math.min(300, s.minDuration)) : 0;
   const rawMaxDuration =
-    typeof s.maxDuration === "number" ? Math.max(0, Math.min(180, s.maxDuration)) : 0;
+    typeof s.maxDuration === "number" ? Math.max(0, Math.min(600, s.maxDuration)) : 0;
   const autoEditStyle: AiEditStyle | undefined =
     s.autoEditStyle === "streamer-reaction" ||
     s.autoEditStyle === "viral-podcast" ||
@@ -1915,7 +1950,7 @@ async function probeVideo(filePath: string, allowAudioOnly = false) {
   }
 }
 
-const MAX_STREAM_CHUNK_BYTES = 8 * 1024 * 1024;
+const MAX_STREAM_CHUNK_BYTES = 4 * 1024 * 1024;
 const fastStartChecked = new Set<string>();
 const fastStartInProgress = new Map<string, Promise<void>>();
 const previewTranscodeInProgress = new Map<string, Promise<string>>();
@@ -2091,7 +2126,11 @@ function shouldBuildPreviewProxy(meta: {
   sizeBytes?: number;
   width?: number;
   fps?: number;
+  duration?: number;
 }): boolean {
+  if ((meta.duration ?? 0) > 240 || (meta.sizeBytes ?? 0) > 250 * 1024 * 1024) {
+    return false;
+  }
   return (
     (meta.sizeBytes ?? 0) > 12 * 1024 * 1024 ||
     (meta.width ?? 0) > 1280 ||
@@ -2119,7 +2158,7 @@ async function ensurePreviewMp4(projectId: string, sourcePath: string): Promise<
           "-i",
           sourcePath,
           "-vf",
-          "scale='min(960,iw)':-2:flags=bilinear,format=yuv420p",
+          "scale='min(720,iw)':-2:flags=bilinear,format=yuv420p",
           "-r",
           "30",
           "-c:v",
@@ -2129,7 +2168,7 @@ async function ensurePreviewMp4(projectId: string, sourcePath: string): Promise<
           "-preset",
           "ultrafast",
           "-crf",
-          "24",
+          "26",
           "-g",
           "30",
           "-keyint_min",
@@ -2137,9 +2176,9 @@ async function ensurePreviewMp4(projectId: string, sourcePath: string): Promise<
           "-sc_threshold",
           "0",
           "-maxrate",
-          "2200k",
+          "1800k",
           "-bufsize",
-          "4400k",
+          "3600k",
           "-c:a",
           "aac",
           "-ac",
@@ -2151,10 +2190,10 @@ async function ensurePreviewMp4(projectId: string, sourcePath: string): Promise<
           "-movflags",
           "+faststart",
           "-threads",
-          "0",
+          "2",
           tmpPath,
         ],
-        { timeout: 180000, maxBuffer: 16 * 1024 * 1024 }
+        { timeout: 300000, maxBuffer: 16 * 1024 * 1024 }
       );
       fs.renameSync(tmpPath, previewPath);
       return previewPath;
@@ -7505,7 +7544,7 @@ async function analyzeWavSpeechEnvelope(
   }
 }
 
-type SubtitleLanguage = "auto" | "en" | "hinglish" | "hi" | "es";
+type SubtitleLanguage = "auto" | "en" | "hinglish" | "hi" | "es" | "fr" | "de";
 
 function getSubtitleLanguageInstruction(language: SubtitleLanguage = "auto"): string {
   switch (language) {
@@ -7517,8 +7556,31 @@ function getSubtitleLanguageInstruction(language: SubtitleLanguage = "auto"): st
       return "Output clean Hindi subtitles in natural Devanagari script (preserving English gaming/slang terms cleanly when spoken).";
     case "es":
       return "Output clean Spanish subtitles matching the spoken dialogue accurately.";
+    case "fr":
+      return "Output clean, natural French subtitles matching the spoken dialogue accurately (use proper French accents and phrasing).";
+    case "de":
+      return "Output clean, natural German subtitles matching the spoken dialogue accurately (use proper German umlauts, capitalization, and phrasing).";
     default:
       return "Preserve the exact spoken language(s) verbatim without translating.";
+  }
+}
+
+function getContentLanguageInstruction(language: SubtitleLanguage = "auto"): string {
+  switch (language) {
+    case "en":
+      return "Write all titles, captions/descriptions, hooks, angle labels, and onScreenBanner strictly in natural English.";
+    case "hinglish":
+      return "Write all titles, captions/descriptions, hooks, angle labels, and onScreenBanner in punchy Roman/Latin Hinglish (Hindi written in English letters, never Devanagari, mixed naturally with everyday English words).";
+    case "hi":
+      return "Write all titles, captions/descriptions, hooks, angle labels, and onScreenBanner in natural Hindi using Devanagari script.";
+    case "es":
+      return "Write all titles, captions/descriptions, hooks, angle labels, and onScreenBanner strictly in natural Spanish.";
+    case "fr":
+      return "Write all titles, captions/descriptions, hooks, angle labels, and onScreenBanner strictly in natural French (with proper French accents).";
+    case "de":
+      return "Write all titles, captions/descriptions, hooks, angle labels, and onScreenBanner strictly in natural German (with proper German spelling and umlauts).";
+    default:
+      return "Match the primary spoken language of the clip content naturally (default to English if unclear).";
   }
 }
 
@@ -7561,7 +7623,7 @@ async function alignSingleAudioSegmentWithGemini(opts: {
   try {
     const whisperVerbose = await transcribeAudioWithWordTimestamps({
       audioPart,
-      promptHint: contextHint,
+      promptHint: language === "auto" || language === "hinglish" ? contextHint : undefined,
       language: language === "hinglish" || language === "auto" ? undefined : language,
       mode: getActiveAiMode(),
     });
@@ -7633,12 +7695,18 @@ async function alignSingleAudioSegmentWithGemini(opts: {
 Measured waveform acoustic bursts (relative to 0.00s): ${windowsSummary}.
 ${onsetSample ? `Measured sharpest vocal energy onsets: [${onsetSample}].` : ""}
 ${whisperWordAnchorSummary ? `Measured Whisper Word Timestamps (frame-accurate speech timing — use these exact word start/end timings unless converting script): ${whisperWordAnchorSummary}.` : ""}
-${verbatimTranscript ? `Verbatim ASR Transcript (GROUND TRUTH wording — align EVERY word in exact order): "${verbatimTranscript}"` : ""}
-${contextHint ? `Context hint: "${contextHint}"` : ""}
+${verbatimTranscript ? `Verbatim ASR Transcript (reference speech wording & order): "${verbatimTranscript}"` : ""}
+${contextHint && language === "auto" ? `Context hint: "${contextHint}"` : ""}
 Language & Script Rule: ${langRule}
 
 Strict Accuracy Rules:
-1. ${verbatimTranscript ? "Use the exact spoken words from Verbatim ASR Transcript in chronological order without replacing, summarizing, skipping, or hallucinating extra words." : "Reproduce the spoken words verbatim in chronological order without skipping words, paraphrasing, or hallucinating unspoken text."} Preserve high-energy shout punctuation like "!!!" when the speaker screams/exclaims loudly.
+1. ${
+        language !== "auto"
+          ? `Strictly follow the Language & Script Rule above. Use the spoken audio${verbatimTranscript ? " and Verbatim ASR Transcript" : ""} in exact chronological order, and translate or convert script cleanly into the requested target language/script whenever the audio or transcript is in another language. Never skip spoken beats or hallucinate extra ideas.`
+          : verbatimTranscript
+          ? "Use the exact spoken words from Verbatim ASR Transcript in chronological order without replacing, summarizing, skipping, or hallucinating extra words."
+          : "Reproduce the spoken words verbatim in chronological order without skipping words, paraphrasing, or hallucinating unspoken text."
+      } Preserve high-energy shout punctuation like "!!!" when the speaker screams/exclaims loudly.
 2. Break speech into natural, scannable 2 to 4 word beats (max ~24 characters per beat). Break cleanly after punctuation and ALWAYS start a new beat after any pause >= 0.22s.
 3. For EVERY word in each beat, output exact { word, start, end } in seconds RELATIVE TO 0.00s (strictly within [${firstSpeechStart.toFixed(2)}, ${segDur.toFixed(2)}]). NEVER anticipate or start a word BEFORE the voice begins sounding (${firstSpeechStart.toFixed(2)}s).
 4. Lock each phrase and word start tightly to the exact moment the syllable begins sounding in audio (never earlier than its Measured Whisper Word Timestamp or sharp vocal onset burst).
@@ -8131,9 +8199,12 @@ async function generateClipCaptionsWithGemini(
         });
         allAlignedBeats.push(...segBeats);
       }
-    } catch {
+    } catch (alignErr) {
       if (getActiveAiMode() === "resilient") {
         return buildResilientLocalCaptions(envelope.speechWindows);
+      }
+      if (alignErr instanceof Error && alignErr.message.trim()) {
+        throw alignErr;
       }
       throw new Error("AI caption alignment failed.");
     }
@@ -8169,6 +8240,7 @@ async function generateOnScreenTextForClip(
     hook?: string;
     reason?: string;
     category?: string;
+    language?: SubtitleLanguage;
     captions?: CaptionBeat[];
   }
 ): Promise<OnScreenTextItem[]> {
@@ -8184,6 +8256,7 @@ async function generateOnScreenTextForClip(
   const matchedClip = params.clipId
     ? project.clips.find((c) => c.id === params.clipId)
     : undefined;
+  const language: SubtitleLanguage = params.language || matchedClip?.subtitleLanguage || "auto";
   const title = String(params.title || matchedClip?.title || "").trim();
   const hook = String(params.hook || matchedClip?.hook || "").trim();
   const reason = String(params.reason || matchedClip?.reason || "").trim();
@@ -8209,6 +8282,7 @@ async function generateOnScreenTextForClip(
     reason,
     category,
     customPrompt,
+    language,
     captions,
   };
 
@@ -8226,28 +8300,12 @@ async function generateOnScreenTextForClip(
           .slice(0, 6)
           .join(" ")
           .toUpperCase();
-    if (mode === "callouts" && dur >= 6) {
-      return [
-        {
-          id: `ost_loc_${Date.now()}_0`,
-          text: rawText || "WATCH THIS",
-          start: Number(startTime.toFixed(2)),
-          end: Number(Math.min(endTime, startTime + Math.min(4, dur * 0.45)).toFixed(2)),
-        },
-        {
-          id: `ost_loc_${Date.now()}_1`,
-          text: "KEY MOMENT",
-          start: Number((startTime + dur * 0.5).toFixed(2)),
-          end: Number(endTime.toFixed(2)),
-        },
-      ];
-    }
     return [
       {
         id: `ost_loc_${Date.now()}_0`,
         text: rawText || "WATCH THIS",
         start: Number(startTime.toFixed(2)),
-        end: Number((mode === "full" ? endTime : Math.min(endTime, startTime + 4.5)).toFixed(2)),
+        end: Number((mode === "full" || mode === "callouts" ? endTime : Math.min(endTime, startTime + 4.5)).toFixed(2)),
       },
     ];
   };
@@ -8267,7 +8325,7 @@ async function generateOnScreenTextForClip(
     .join(" | ");
 
   const ai = getAiClientOrNull();
-  const idealRelatableCount = dur >= 18 ? "2 to 3" : dur >= 10 ? "1 to 2" : "1";
+  const idealRelatableCount = "1";
   const visualUnderstandingNotes = matchedClip?.aiVideoUnderstanding
     ? [
         matchedClip.aiVideoUnderstanding.summary,
@@ -8290,6 +8348,21 @@ async function generateOnScreenTextForClip(
         .join(" · ")
     : "";
 
+  const languageRule =
+    language === "en"
+      ? "Write all on-screen text strictly in natural English."
+      : language === "hinglish"
+      ? "Write all on-screen text in natural Roman/Latin Hinglish (Hindi written in English letters, never Devanagari, mixed naturally with everyday English words)."
+      : language === "hi"
+      ? "Write all on-screen text in natural Hindi using Devanagari script."
+      : language === "es"
+      ? "Write all on-screen text strictly in natural Spanish."
+      : language === "fr"
+      ? "Write all on-screen text strictly in natural French (with proper French accents)."
+      : language === "de"
+      ? "Write all on-screen text strictly in natural German (with proper German spelling and umlauts)."
+      : "Match the primary language of the clip content naturally (default to English if unclear).";
+
   const promptBody =
     mode === "relatable"
       ? `You are a sharp short-form social media creator writing RELATABLE on-screen text overlays (POV / candid inner thoughts / self-aware humor) for TikTok, Reels, and Shorts.
@@ -8305,15 +8378,17 @@ Timestamped Spoken Captions (0.0s to ${dur.toFixed(2)}s): ${
           transcriptSnippet || "No spoken captions; base on clip context, title, and emotional beat."
         }
 ${customPrompt ? `Audience / Tone Direction: "${customPrompt}"` : ""}
+Output Language Rule: ${languageRule}
 
-Task: Create ${idealRelatableCount} relatable, catchy, natural on-screen text overlay(s) timed directly to the exact moment(s) in [0.0, ${dur.toFixed(
+Task: Create EXACTLY ${idealRelatableCount} single unified relatable, catchy, natural on-screen text overlay (NOT 2 separate texts) timed cleanly in [0.0, ${dur.toFixed(
           2
         )}].
 
 Strict Rules:
+- Return an array with EXACTLY 1 object. Never split into 2 different separate texts.
 - Make the viewer think "that's literally me" or smile at the shared human experience, emotion, awkwardness, struggle, or humor in this exact clip.
-- Keep each line short, natural, and effortless to read on mobile (3 to 9 words max; natural sentence/POV casing — NOT all-caps shouting).
-- Anchor [start, end] tightly to the relevant spoken beat, reaction, or punchline (each hold ~2.2s to 4.5s, never overlapping each other, within 0.0 to ${dur.toFixed(
+- Keep the line short, natural, and effortless to read on mobile (3 to 9 words max; natural sentence/POV casing — NOT all-caps shouting).
+- Anchor [start, end] cleanly to the strongest spoken beat, reaction, or opening hook (hold ~2.6s to 5.5s, within 0.0 to ${dur.toFixed(
           2
         )}).
 - STRICTLY FORBIDDEN: generic clickbait ("WAIT FOR IT", "WATCH TILL THE END", "SHOCKING", "YOU WON'T BELIEVE", "THIS IS CRAZY", "KEY MOMENT"), generic filler, or copying the spoken subtitles verbatim.`
@@ -8328,9 +8403,9 @@ Strict Rules:
               ? `Create 1 punchy persistent headline (3 to 7 words max) displayed across the entire clip (start: 0.0, end: ${dur.toFixed(
                   1
                 )}).`
-              : `Create 2 to 3 timed on-screen callout overlays (3 to 6 words each) summarizing key shifts/takeaways across [0.0, ${dur.toFixed(
+              : `Create EXACTLY 1 single unified on-screen headline summarizing the clip's key moment (3 to 7 words max, start: 0.0, end: ${dur.toFixed(
                   1
-                )}].`;
+                )}). Never split into 2 separate texts.`;
 
           return `You are a short-form viral video editor writing bold on-screen text overlays (NOT spoken subtitles — visual hook headlines and callouts placed near the top of a short).
 Clip Title: "${title}"
@@ -8338,6 +8413,7 @@ Clip Hook: "${hook}"
 Clip Duration: ${dur.toFixed(2)}s
 Spoken Captions: ${transcriptSnippet || "No spoken captions; base on clip title and hook."}
 ${customPrompt ? `Creator Direction: "${customPrompt}"` : ""}
+Output Language Rule: ${languageRule}
 
 Task: ${modeInstruction}
 Rules:
@@ -8398,7 +8474,8 @@ Rules:
         end: Number((startTime + relE).toFixed(2)),
       };
     })
-    .filter((i) => i.text.length > 0);
+    .filter((i) => i.text.length > 0)
+    .slice(0, 1);
 }
 
 async function generateAutoSfxForClip(
@@ -11999,9 +12076,11 @@ Return JSON matching the schema with status ("passed" | "warning" | "failed") an
         return;
       }
 
-      if (!forceTranscode && (await isBrowserPlayableVideo(project.filePath))) {
+      const playableNatively = await isBrowserPlayableVideo(project.filePath);
+      const allowProxyBuild = shouldBuildPreviewProxy(project);
+      if (playableNatively && (!forceTranscode || !allowProxyBuild)) {
         await ensureFastStartMp4(project.filePath);
-        if (project.hasVideo !== false && shouldBuildPreviewProxy(project)) {
+        if (req.method !== "HEAD" && project.hasVideo !== false && allowProxyBuild) {
           res.setHeader("X-Preview-Proxy", "building");
           ensurePreviewMp4(project.id, project.filePath).catch(() => undefined);
         } else {
@@ -12037,7 +12116,8 @@ Return JSON matching the schema with status ("passed" | "warning" | "failed") an
     const previewPath = getPreviewProxyPath(project.id);
     const ready = fs.existsSync(previewPath) && fs.statSync(previewPath).size > 1024;
     const building = !ready && previewTranscodeInProgress.has(project.id);
-    res.json({ ready, building });
+    const autoBuildDisabled = !shouldBuildPreviewProxy(project);
+    res.json({ ready, building, autoBuildDisabled });
   });
 
   app.get("/api/videos/:id/thumbnail/:idx", async (req, res) => {
@@ -12480,8 +12560,8 @@ CRITICAL ACCURACY RULES:
         ? req.body.targetDuration
         : "auto"
     ) as "auto" | "7-17s" | "short" | "medium" | "long";
-    const minDuration = clamp(Number(req.body?.minDuration) || 0, 0, 120);
-    const rawMaxDuration = clamp(Number(req.body?.maxDuration) || 0, 0, 180);
+    const minDuration = clamp(Number(req.body?.minDuration) || 0, 0, 300);
+    const rawMaxDuration = clamp(Number(req.body?.maxDuration) || 0, 0, 600);
     const maxDuration =
       rawMaxDuration > 0 && rawMaxDuration < minDuration ? minDuration : rawMaxDuration;
     const maxClips = clamp(Number(req.body?.maxClips) || 5, 1, 10);
@@ -12774,15 +12854,18 @@ CRITICAL ACCURACY RULES:
       const endTime = clamp(Number(req.body?.endTime) || project.duration, startTime + 1, project.duration);
       const existing = project.clips.find((c) => c.id === req.params.clipId);
       const rawLang = String(req.body?.language || existing?.subtitleLanguage || "auto");
-      const language: SubtitleLanguage = (["auto", "en", "hinglish", "hi", "es"].includes(rawLang)
+      const language: SubtitleLanguage = (["auto", "en", "hinglish", "hi", "es", "fr", "de"].includes(rawLang)
         ? rawLang
         : "auto") as SubtitleLanguage;
-      const contextHint = [
-        String(req.body?.title || existing?.title || "").trim(),
-        String(req.body?.contextHint || project.analysisSettings?.focusTopic || "").trim(),
-      ]
-        .filter(Boolean)
-        .join(" · ");
+      const contextHint =
+        language === "auto" || language === "hinglish"
+          ? [
+              String(req.body?.title || existing?.title || "").trim(),
+              String(req.body?.contextHint || project.analysisSettings?.focusTopic || "").trim(),
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : String(req.body?.contextHint || project.analysisSettings?.focusTopic || "").trim();
 
       const captions = await generateClipCaptionsWithGemini(
         project,
@@ -12820,7 +12903,7 @@ CRITICAL ACCURACY RULES:
 
     try {
       const rawLang = String(req.body?.language || "auto");
-      const language: SubtitleLanguage = (["auto", "en", "hinglish", "hi", "es"].includes(rawLang)
+      const language: SubtitleLanguage = (["auto", "en", "hinglish", "hi", "es", "fr", "de"].includes(rawLang)
         ? rawLang
         : "auto") as SubtitleLanguage;
       const forceAll = Boolean(req.body?.forceAll);
@@ -12882,6 +12965,10 @@ CRITICAL ACCURACY RULES:
       const hook = String(req.body?.hook || "").trim();
       const reason = String(req.body?.reason || "").trim();
       const category = String(req.body?.category || "").trim();
+      const rawLang = String(req.body?.language || "auto").trim();
+      const language: SubtitleLanguage = (
+        ["auto", "en", "hinglish", "hi", "es", "fr", "de"].includes(rawLang) ? rawLang : "auto"
+      ) as SubtitleLanguage;
       const captions = Array.isArray(req.body?.captions) ? (req.body.captions as CaptionBeat[]) : [];
 
       const onScreenTexts = await generateOnScreenTextForClip(project, {
@@ -12894,6 +12981,7 @@ CRITICAL ACCURACY RULES:
         hook,
         reason,
         category,
+        language,
         captions,
       });
 
@@ -13109,7 +13197,7 @@ CRITICAL ACCURACY RULES:
     const title = String(req.body?.title ?? existing?.title ?? "Clip").trim();
     const hook = String(req.body?.hook ?? existing?.hook ?? "").trim();
     const rawLang = String(req.body?.language || existing?.subtitleLanguage || "auto");
-    const language: SubtitleLanguage = (["auto", "en", "hinglish", "hi", "es"].includes(rawLang)
+    const language: SubtitleLanguage = (["auto", "en", "hinglish", "hi", "es", "fr", "de"].includes(rawLang)
       ? rawLang
       : "auto") as SubtitleLanguage;
     const rawIntensity = String(req.body?.intensity || "balanced");
@@ -13126,12 +13214,14 @@ CRITICAL ACCURACY RULES:
         : existing?.captions || [];
 
       const onScreenTexts = await generateOnScreenTextForClip(project, {
+        clipId: existing?.id,
         startTime,
         endTime,
         mode: "hook",
         customPrompt: "",
         title,
         hook,
+        language,
         captions,
       });
       const sfxCues = await generateAutoSfxForClip(project, {
@@ -13402,19 +13492,25 @@ Rules:
       const hook = String(req.body?.hook || "").trim();
       const rawTone = String(req.body?.tone || "viral").trim();
       const tone: AiRewriteTone = (
-        ["viral", "curiosity", "bold", "educational"].includes(rawTone) ? rawTone : "viral"
+        ["viral", "curiosity", "bold", "educational", "relatable"].includes(rawTone) ? rawTone : "viral"
       ) as AiRewriteTone;
       const rawPlatform = String(req.body?.platform || "all").trim();
       const platform: AiRewritePlatform = (
         ["all", "shorts", "reels", "tiktok"].includes(rawPlatform) ? rawPlatform : "all"
       ) as AiRewritePlatform;
+      const rawLang = String(req.body?.language || "auto").trim();
+      const language: SubtitleLanguage = (
+        ["auto", "en", "hinglish", "hi", "es", "fr", "de"].includes(rawLang) ? rawLang : "auto"
+      ) as SubtitleLanguage;
       const includeHashtags = req.body?.includeHashtags !== false;
       const customFocus = String(req.body?.customFocus || "").trim();
       const captions = Array.isArray(req.body?.captions) ? (req.body.captions as CaptionBeat[]) : [];
       const speech = captions.map((c) => c.text).join(" ").trim();
 
       const toneGuide =
-        tone === "curiosity"
+        tone === "relatable"
+          ? "Relatable POV hook energy that sounds like a real human reaction ('POV: when...', 'nobody talks about how real...', 'literally me trying to...') — zero clickbait, genuinely funny/emotional/everyday relatable"
+          : tone === "curiosity"
           ? "Curiosity-gap framing that makes viewers stay to hear the answer"
           : tone === "bold"
           ? "Bold, pattern-interrupt contrarian framing with strong tension"
@@ -13431,6 +13527,8 @@ Rules:
           ? "TikTok (punchy native tone, comment-bait question, fast hook)"
           : "YouTube Shorts, Instagram Reels, and TikTok";
 
+      const languageRule = getContentLanguageInstruction(language);
+
       if (getActiveAiMode() === "offline") {
         res.json({
           options: buildLocalTitleAndCaptionOptions({
@@ -13439,6 +13537,7 @@ Rules:
             speech,
             tone,
             platform,
+            language,
             includeHashtags,
             customFocus,
             anglePrefix: "Offline Template",
@@ -13454,14 +13553,15 @@ Current Hook: "${hook}"
 Spoken Clip Content: "${speech || title}"
 ${customFocus ? `User Focus / Angle Request: "${customFocus}"` : ""}
 Requested Tone: ${toneGuide}
-Include Hashtags: ${includeHashtags ? "Yes (3-5 relevant high-signal hashtags in hashtags array)" : "No (return empty hashtags array)"}
+Output Language Rule: ${languageRule}
+Include Hashtags: ${includeHashtags ? "Yes (3-5 relevant high-signal hashtags in hashtags array, mixing local-language tags when appropriate)" : "No (return empty hashtags array)"}
 
 Generate 3 distinct, scroll-stopping variations. For each option provide:
 - title: Punchy clip title (5 to 11 words, high CTR)
 - caption: Ready-to-post social caption/description (1 to 3 engaging sentences tailored for ${platformGuide} with a CTA/question, without repeating the title verbatim)
 - hashtags: ${includeHashtags ? "Array of 3 to 5 relevant hashtags starting with #" : "Empty array []"}
 - hook: Opening spoken/visual hook summary (1 crisp sentence)
-- angle: Short 2-3 word style label (e.g., "Curiosity Gap", "Pain Point", "Contrarian Take")
+- angle: Short 2-3 word style label (e.g., "Relatable POV", "Curiosity Gap", "Pain Point", "Contrarian Take")
 - onScreenBanner: Full, scroll-stopping on-screen video headline (6 to 11 words, matching the specificity, emotional punch, and scale of a top viral title — tailored to this clip's exact moment; never output short generic 2-4 word filler like "WATCH THIS", "LOOK CLOSELY", "WAIT FOR THE TWIST", or "HOT TAKE")`;
 
       const schema = {
@@ -13515,7 +13615,7 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
               ? opt.hashtags.map((h: unknown) => String(h || "").trim()).filter(Boolean).slice(0, 6)
               : [],
             hook: resolvedHook,
-            angle: String(opt?.angle || "Viral Hook").trim(),
+            angle: String(opt?.angle || (tone === "relatable" ? "Relatable Hook" : "Viral Hook")).trim(),
             onScreenBanner: pickFullOnScreenText(
               typeof opt?.onScreenBanner === "string" ? opt.onScreenBanner : "",
               resolvedTitle,
@@ -13532,6 +13632,7 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
               speech,
               tone,
               platform,
+              language,
               includeHashtags,
               customFocus,
               anglePrefix: "Smart Hybrid",
@@ -13975,18 +14076,37 @@ Rules:
   });
 
   interface ExportJobState {
-    status: "running" | "done" | "error";
+    status: "running" | "done" | "error" | "cancelled";
     stage: string;
+    projectId: string;
+    userId?: string;
+    cancelled?: boolean;
+    child?: ChildProcess | null;
+    killTimer?: NodeJS.Timeout | null;
     export?: ExportRecord;
     error?: string;
     updatedAt: number;
   }
   const exportJobs = new Map<string, ExportJobState>();
 
+  function toPublicExportJob(job: ExportJobState) {
+    return {
+      status: job.status,
+      stage: job.stage,
+      export: job.export,
+      error: job.error,
+      updatedAt: job.updatedAt,
+    };
+  }
+
   async function renderClipExport(
     project: ProjectInternal,
     payload: Record<string, unknown>,
-    onStage?: (stage: string) => void
+    onStage?: (stage: string) => void,
+    cancelHooks?: {
+      isCancelled: () => boolean;
+      onSpawn: (child: ChildProcess) => void;
+    }
   ): Promise<ExportRecord> {
     const {
       clipId,
@@ -14494,9 +14614,32 @@ Rules:
           ? getSkullEndingTiming(clipDur, resolvedSkullExport.freezeDurationSec)
           : null;
 
+      const appRootDir =
+        typeof import.meta.dirname === "string" ? import.meta.dirname : process.cwd();
+      const matchedProjectClip = clipId
+        ? project.clips.find((c) => c.id === clipId)
+        : undefined;
+      const resolvedEndingAsset = resolveEndingSticker(resolvedSkullExport, {
+        id: clipId || matchedProjectClip?.id,
+        title: String(title || matchedProjectClip?.title || ""),
+        hook: matchedProjectClip?.hook,
+        reason: matchedProjectClip?.reason,
+        category: matchedProjectClip?.category,
+        endingEffect,
+        onScreenTexts: Array.isArray(onScreenTexts)
+          ? (onScreenTexts as Array<{ text?: string }>)
+          : matchedProjectClip?.onScreenTexts,
+        captions: Array.isArray(captions)
+          ? (captions as CaptionBeat[])
+          : matchedProjectClip?.captions,
+        reactions: matchedProjectClip?.aiVideoUnderstanding?.reactions,
+        startTime: safeStart,
+        endTime: safeEnd,
+      });
+
       let skullAssetPath = path.resolve(
-        typeof import.meta.dirname === "string" ? import.meta.dirname : process.cwd(),
-        "public/assets/ending-skull.png"
+        appRootDir,
+        resolvedEndingAsset.filePath || "public/assets/ending-skull.png"
       );
       if (endingEffect === "skull" && resolvedSkullExport.customImageDataUrl) {
         const skMatch = resolvedSkullExport.customImageDataUrl.match(
@@ -15541,10 +15684,18 @@ Rules:
       try {
         await runFfmpeg(args, {
           durationSec: clipDur,
+          isCancelled: cancelHooks?.isCancelled,
+          onSpawn: cancelHooks?.onSpawn,
           onProgress: (pct) => {
-            onStage?.(`Rendering MP4 (${pct}%)...`);
+            if (!cancelHooks?.isCancelled?.()) {
+              onStage?.(`Rendering MP4 (${pct}%)...`);
+            }
           },
         });
+
+        if (cancelHooks?.isCancelled?.()) {
+          throw new ExportCancelledError();
+        }
 
         const stat = fs.statSync(outPath);
         if (!stat.size) {
@@ -15616,38 +15767,115 @@ Rules:
 
     if (req.query.async === "1") {
       const jobId = `job_${crypto.randomBytes(6).toString("hex")}`;
-      exportJobs.set(jobId, {
+      const jobState: ExportJobState = {
         status: "running",
         stage: "Preparing FFmpeg render...",
+        projectId: project.id,
+        userId: project.userId,
+        cancelled: false,
+        child: null,
+        killTimer: null,
         updatedAt: Date.now(),
-      });
+      };
+      exportJobs.set(jobId, jobState);
       res.status(202).json({
         jobId,
         status: "running",
         stage: "Preparing FFmpeg render...",
       });
 
-      renderClipExport(project, req.body || {}, (stage) => {
-        const cur = exportJobs.get(jobId);
-        if (cur) {
-          cur.stage = stage;
-          cur.updatedAt = Date.now();
+      const terminateJobChild = (job: ExportJobState) => {
+        const proc = job.child;
+        if (!proc || proc.exitCode !== null) return;
+        try {
+          proc.kill("SIGTERM");
+        } catch {
+          // ignore already exited
         }
-      })
+        if (job.killTimer) clearTimeout(job.killTimer);
+        job.killTimer = setTimeout(() => {
+          try {
+            if (proc.exitCode === null) proc.kill("SIGKILL");
+          } catch {
+            // ignore already exited
+          }
+        }, 3000);
+        job.killTimer.unref?.();
+      };
+
+      const clearJobTimers = (job: ExportJobState) => {
+        if (job.killTimer) {
+          clearTimeout(job.killTimer);
+          job.killTimer = null;
+        }
+        job.child = null;
+      };
+
+      renderClipExport(
+        project,
+        req.body || {},
+        (stage) => {
+          const cur = exportJobs.get(jobId);
+          if (cur && !cur.cancelled && cur.status === "running") {
+            cur.stage = stage;
+            cur.updatedAt = Date.now();
+          }
+        },
+        {
+          isCancelled: () => Boolean(exportJobs.get(jobId)?.cancelled),
+          onSpawn: (child) => {
+            const cur = exportJobs.get(jobId);
+            if (!cur) return;
+            cur.child = child;
+            child.once("close", () => clearJobTimers(cur));
+            if (cur.cancelled) {
+              terminateJobChild(cur);
+            }
+          },
+        }
+      )
         .then((record) => {
+          const cur = exportJobs.get(jobId);
+          if (cur?.cancelled || cur?.status === "cancelled") {
+            if (cur) {
+              clearJobTimers(cur);
+              cur.status = "cancelled";
+              cur.stage = "Export stopped";
+              cur.updatedAt = Date.now();
+            }
+            return;
+          }
+          if (cur) clearJobTimers(cur);
           exportJobs.set(jobId, {
             status: "done",
             stage: "Render complete!",
+            projectId: project.id,
+            userId: project.userId,
             export: record,
             updatedAt: Date.now(),
           });
         })
         .catch((err) => {
+          const cur = exportJobs.get(jobId);
+          if (cur) clearJobTimers(cur);
+          if (cur?.cancelled || isExportCancelledError(err)) {
+            exportJobs.set(jobId, {
+              status: "cancelled",
+              stage: "Export stopped",
+              projectId: project.id,
+              userId: project.userId,
+              cancelled: true,
+              updatedAt: Date.now(),
+            });
+            return;
+          }
           console.error("Async export error:", err);
           const message = err instanceof Error ? err.message : "Failed to render MP4 clip.";
           exportJobs.set(jobId, {
             status: "error",
             stage: "Export failed",
+            projectId: project.id,
+            userId: project.userId,
             error: message,
             updatedAt: Date.now(),
           });
@@ -15667,11 +15895,59 @@ Rules:
 
   app.get("/api/videos/:id/export/:jobId/status", (req, res) => {
     const job = exportJobs.get(req.params.jobId);
-    if (!job) {
+    if (!job || job.projectId !== req.params.id) {
       res.status(404).json({ error: "Export job not found or expired." });
       return;
     }
-    res.json(job);
+    if (job.userId) {
+      const { user } = resolveRequestAuth(req);
+      if (!user || user.id !== job.userId) {
+        res.status(403).json({ error: "Please sign in to view this export job." });
+        return;
+      }
+    }
+    res.json(toPublicExportJob(job));
+  });
+
+  app.post("/api/videos/:id/export/:jobId/cancel", (req, res) => {
+    const job = exportJobs.get(req.params.jobId);
+    if (!job || job.projectId !== req.params.id) {
+      res.status(404).json({ error: "Export job not found or expired." });
+      return;
+    }
+    if (job.userId) {
+      const { user } = resolveRequestAuth(req);
+      if (!user || user.id !== job.userId) {
+        res.status(403).json({ error: "Please sign in to stop this export." });
+        return;
+      }
+    }
+    if (job.status === "done" || job.status === "error" || job.status === "cancelled") {
+      res.json({ ok: true, status: job.status, stage: job.stage });
+      return;
+    }
+    job.cancelled = true;
+    job.status = "cancelled";
+    job.stage = "Stopping export...";
+    job.updatedAt = Date.now();
+    const proc = job.child;
+    if (proc && proc.exitCode === null) {
+      try {
+        proc.kill("SIGTERM");
+      } catch {
+        // ignore already exited
+      }
+      if (job.killTimer) clearTimeout(job.killTimer);
+      job.killTimer = setTimeout(() => {
+        try {
+          if (proc.exitCode === null) proc.kill("SIGKILL");
+        } catch {
+          // ignore already exited
+        }
+      }, 3000);
+      job.killTimer.unref?.();
+    }
+    res.json({ ok: true, status: "cancelled", stage: "Export stopped" });
   });
 
   const handleExportDownload = (req: express.Request, res: express.Response, forceDownload = false) => {
@@ -15700,6 +15976,248 @@ Rules:
   app.get("/api/exports/preview/:filename", (req, res) => handleExportDownload(req, res, false));
   app.head("/api/exports/:filename", (req, res) => handleExportDownload(req, res));
   app.get("/api/exports/:filename", (req, res) => handleExportDownload(req, res));
+
+  app.post("/api/exports/pack", (req, res) => {
+    const body = (req.body || {}) as {
+      items?: Array<{
+        exportId?: unknown;
+        folderName?: unknown;
+        srt?: unknown;
+        vtt?: unknown;
+        postCopy?: unknown;
+        metadata?: Record<string, unknown>;
+      }>;
+      options?: {
+        includeMp4?: boolean;
+        includeSrt?: boolean;
+        includeVtt?: boolean;
+        includeCopy?: boolean;
+        includeManifest?: boolean;
+      };
+    };
+
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: "Select at least one export to bundle." });
+      return;
+    }
+    if (rawItems.length > 50) {
+      res.status(400).json({ error: "A single export pack can include up to 50 clips." });
+      return;
+    }
+
+    const opts = {
+      includeMp4: body.options?.includeMp4 !== false,
+      includeSrt: body.options?.includeSrt !== false,
+      includeVtt: body.options?.includeVtt === true,
+      includeCopy: body.options?.includeCopy !== false,
+      includeManifest: body.options?.includeManifest !== false,
+    };
+
+    if (!opts.includeMp4 && !opts.includeSrt && !opts.includeVtt && !opts.includeCopy && !opts.includeManifest) {
+      res.status(400).json({ error: "Select at least one asset type to include in the pack." });
+      return;
+    }
+
+    const { user } = resolveRequestAuth(req);
+    const resolvedExportDir = path.resolve(EXPORT_DIR);
+    const sanitizeZipFolder = (raw: unknown, fallback: string): string => {
+      const text = typeof raw === "string" ? raw : "";
+      const cleaned = text
+        .replace(/[/\\:*?"<>|\x00-\x1f]+/g, "-")
+        .replace(/\.{2,}/g, "-")
+        .replace(/[^a-zA-Z0-9_-]+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^[-.]+|[-.]+$/g, "")
+        .slice(0, 64);
+      return cleaned || fallback;
+    };
+    const clampText = (raw: unknown, maxBytes = 500_000): string | null => {
+      if (typeof raw !== "string") return null;
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      return trimmed.length > maxBytes ? trimmed.slice(0, maxBytes) : trimmed;
+    };
+
+    const usedFolders = new Set<string>();
+    const resolvedEntries: Array<{
+      record: ExportRecord;
+      folderName: string;
+      mp4Path: string | null;
+      mp4Included: boolean;
+      srt: string | null;
+      vtt: string | null;
+      postCopy: string | null;
+      metadata: Record<string, unknown>;
+    }> = [];
+
+    for (let i = 0; i < rawItems.length; i++) {
+      const raw = rawItems[i];
+      const exportId = typeof raw?.exportId === "string" ? raw.exportId : "";
+      if (!exportId) continue;
+
+      const record = exportsList.find((e) => e.id === exportId);
+      if (!record) continue;
+      if (record.userId && (!user || user.id !== record.userId)) {
+        res.status(403).json({ error: "Please sign in to bundle your saved exports." });
+        return;
+      }
+
+      const fallbackFolder = `${String(i + 1).padStart(2, "0")}-${sanitizeZipFolder(
+        record.clipTitle || record.filename.replace(/\.mp4$/i, ""),
+        "clip"
+      )}`;
+      let folderName = sanitizeZipFolder(raw?.folderName, fallbackFolder);
+      if (usedFolders.has(folderName)) {
+        let suffix = 2;
+        while (usedFolders.has(`${folderName}-${suffix}`)) suffix++;
+        folderName = `${folderName}-${suffix}`;
+      }
+      usedFolders.add(folderName);
+
+      const safeFilename = path.basename(record.filename);
+      const mp4Path = path.resolve(resolvedExportDir, safeFilename);
+      const pathInsideExportDir = mp4Path.startsWith(resolvedExportDir + path.sep);
+      const mp4Exists = pathInsideExportDir && fs.existsSync(mp4Path);
+
+      resolvedEntries.push({
+        record,
+        folderName,
+        mp4Path: mp4Exists ? mp4Path : null,
+        mp4Included: opts.includeMp4 && mp4Exists,
+        srt: opts.includeSrt ? clampText(raw?.srt) : null,
+        vtt: opts.includeVtt ? clampText(raw?.vtt) : null,
+        postCopy: opts.includeCopy ? clampText(raw?.postCopy) : null,
+        metadata: raw?.metadata && typeof raw.metadata === "object" ? raw.metadata : {},
+      });
+    }
+
+    if (resolvedEntries.length === 0) {
+      res.status(404).json({ error: "No matching exports found to bundle." });
+      return;
+    }
+
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const zipFilename = `export-pack-${resolvedEntries.length}-clips-${dateStamp}.zip`;
+
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${zipFilename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    const archive = new ZipArchive({ zlib: { level: 1 } });
+    const onClose = () => {
+      if (!res.writableEnded) {
+        archive.abort();
+      }
+    };
+    req.on("aborted", onClose);
+    res.on("close", onClose);
+
+    archive.on("warning", (err) => {
+      if (err.code !== "ENOENT") {
+        console.warn("Export pack archive warning:", err.message);
+      }
+    });
+    archive.on("error", (err) => {
+      console.error("Export pack archive error:", err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Failed to build export pack ZIP." });
+      } else {
+        res.destroy(err);
+      }
+    });
+
+    archive.pipe(res);
+
+    const manifestItems: Array<Record<string, unknown>> = [];
+    for (const entry of resolvedEntries) {
+      const filesAdded: string[] = [];
+      if (opts.includeMp4 && entry.mp4Path) {
+        archive.append(fs.createReadStream(entry.mp4Path), {
+          name: `${entry.folderName}/video.mp4`,
+          store: true,
+        });
+        filesAdded.push("video.mp4");
+      }
+      if (entry.srt) {
+        archive.append(`${entry.srt}\n`, { name: `${entry.folderName}/subtitles.srt` });
+        filesAdded.push("subtitles.srt");
+      }
+      if (entry.vtt) {
+        archive.append(`${entry.vtt}\n`, { name: `${entry.folderName}/subtitles.vtt` });
+        filesAdded.push("subtitles.vtt");
+      }
+      if (entry.postCopy) {
+        archive.append(`${entry.postCopy}\n`, { name: `${entry.folderName}/post-copy.txt` });
+        filesAdded.push("post-copy.txt");
+      }
+
+      manifestItems.push({
+        folder: entry.folderName,
+        exportId: entry.record.id,
+        clipTitle: entry.record.clipTitle || entry.record.filename,
+        projectTitle: entry.record.projectTitle,
+        quality: entry.record.quality,
+        aspectRatio: entry.record.aspectRatio,
+        durationSec: Number((entry.record.duration || 0).toFixed(2)),
+        sizeBytes: entry.record.sizeBytes || 0,
+        mp4Included: entry.mp4Included,
+        mp4Status: !opts.includeMp4
+          ? "excluded"
+          : entry.mp4Included
+            ? "included"
+            : "missing_on_disk",
+        files: filesAdded,
+        language: typeof entry.metadata.language === "string" ? entry.metadata.language : undefined,
+        viralityScore:
+          typeof entry.metadata.viralityScore === "number"
+            ? entry.metadata.viralityScore
+            : undefined,
+        hook: typeof entry.metadata.hook === "string" ? entry.metadata.hook : undefined,
+      });
+    }
+
+    const readmeLines = [
+      "EXPORT PACK CONTENTS",
+      "====================",
+      `Generated: ${new Date().toISOString()}`,
+      `Clips included: ${manifestItems.length}`,
+      "",
+      "Each numbered folder contains the selected assets for one rendered clip:",
+      "- video.mp4       Rendered video file",
+      "- subtitles.srt   Zero-based SRT captions",
+      "- subtitles.vtt   Zero-based WebVTT captions",
+      "- post-copy.txt   Title, hook, description/hashtags, and on-screen text lines",
+      "",
+      "CLIPS:",
+      ...resolvedEntries.map(
+        (entry) =>
+          `- ${entry.folderName} (${entry.record.quality}, ${entry.record.aspectRatio}, ${Math.round(entry.record.duration || 0)}s)${
+            opts.includeMp4 && !entry.mp4Included ? " [MP4 missing on disk]" : ""
+          }`
+      ),
+    ];
+    archive.append(`${readmeLines.join("\n")}\n`, { name: "README.txt" });
+
+    if (opts.includeManifest) {
+      archive.append(
+        JSON.stringify(
+          {
+            generatedAt: new Date().toISOString(),
+            clipCount: manifestItems.length,
+            options: opts,
+            clips: manifestItems,
+          },
+          null,
+          2
+        ) + "\n",
+        { name: "manifest.json" }
+      );
+    }
+
+    void archive.finalize();
+  });
 
   app.delete("/api/exports/:id", (req, res) => {
     const idx = exportsList.findIndex((e) => e.id === req.params.id);

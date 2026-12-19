@@ -16,7 +16,7 @@ import type {
   ClipCandidate,
   ExportQuality,
   VideoProject,
-} from '../types';
+} from '../types.ts';
 
 export const CAMPAIGN_LOCAL_STORAGE_KEY = 'klipcut_campaign_profiles_v1';
 

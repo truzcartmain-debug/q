@@ -356,6 +356,18 @@ function computePodcastWatermarkLayout(params: {
       y = Math.round(outH - 64 * scaleFactor);
       align = "right";
       break;
+    case "custom": {
+      const xPct = typeof watermark.x === "number" && Number.isFinite(watermark.x)
+        ? clampNum(watermark.x, 0, 100)
+        : 50;
+      const yPct = typeof watermark.y === "number" && Number.isFinite(watermark.y)
+        ? clampNum(watermark.y, 0, 100)
+        : 92;
+      x = Math.round(outW * (xPct / 100));
+      y = Math.round(outH * (yPct / 100));
+      align = "center";
+      break;
+    }
   }
 
   const logoH = hasLogo ? Math.max(14, Math.round(36 * sz * scaleFactor)) : 0;

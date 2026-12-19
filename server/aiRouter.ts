@@ -1271,7 +1271,7 @@ async function callMultipartWhisper(
   if (promptHint && promptHint.trim()) {
     form.append("prompt", promptHint.trim().slice(0, 220));
   }
-  if (language && (language === "en" || language === "hi" || language === "es")) {
+  if (language && ["en", "hi", "es", "fr", "de"].includes(language)) {
     form.append("language", language);
   }
 
@@ -1388,7 +1388,7 @@ export async function transcribeAudioWithWordTimestamps(opts: {
         if (opts.promptHint && opts.promptHint.trim()) {
           form.append("prompt", opts.promptHint.trim().slice(0, 220));
         }
-        if (opts.language && (opts.language === "en" || opts.language === "hi" || opts.language === "es")) {
+        if (opts.language && ["en", "hi", "es", "fr", "de"].includes(opts.language)) {
           form.append("language", opts.language);
         }
 

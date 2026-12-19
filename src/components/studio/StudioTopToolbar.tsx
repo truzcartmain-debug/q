@@ -13,6 +13,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Undo2,
   UserSquare2,
 } from 'lucide-react';
@@ -81,8 +82,10 @@ interface StudioTopToolbarProps {
   onNavigateTab?: (tab: WorkspaceTab) => void;
   onOpenSettings: () => void;
   isExporting: boolean;
+  isStoppingExport?: boolean;
   exportStage: string | null;
   onOpenExportModal: () => void;
+  onCancelExport?: () => void;
 }
 
 export function StudioTopToolbar({
@@ -105,8 +108,10 @@ export function StudioTopToolbar({
   onNavigateTab,
   onOpenSettings,
   isExporting,
+  isStoppingExport = false,
   exportStage,
   onOpenExportModal,
+  onCancelExport,
 }: StudioTopToolbarProps) {
   const clipDuration = Math.max(0.5, clip.endTime - clip.startTime);
 
@@ -333,6 +338,19 @@ export function StudioTopToolbar({
           )}
           <span>{isExporting ? exportStage || 'Exporting...' : 'Export'}</span>
         </button>
+        {isExporting && onCancelExport && (
+          <button
+            type="button"
+            disabled={isStoppingExport}
+            onClick={onCancelExport}
+            aria-label="Stop export"
+            title="Stop export mid-render"
+            className="h-8 px-2.5 rounded-lg border border-rose-500/60 bg-rose-950/60 hover:bg-rose-900/70 text-rose-100 inline-flex items-center gap-1 text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+          >
+            <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+            <span>{isStoppingExport ? 'Stopping...' : 'Stop'}</span>
+          </button>
+        )}
       </div>
     </header>
   );

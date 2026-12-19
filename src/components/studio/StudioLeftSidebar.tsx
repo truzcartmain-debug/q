@@ -64,6 +64,7 @@ import { apiFetch, apiUrl } from '../../lib/api';
 import { AI_EDIT_STYLES } from '../../lib/autoEditTimeline';
 import { computeBackgroundMusicPlan, formatMusicClock } from '../../lib/backgroundMusic';
 import { DEFAULT_GAMING_HOOK_BANNER, formatHookLinesFromText } from '../../lib/gamingHookBanner';
+import { pickAutoEndingEmoji } from '../../lib/endingEmojis';
 import {
   getClipQualityBadge,
   getEffectiveHookScore,
@@ -1626,7 +1627,30 @@ export function StudioLeftSidebar({
                   {activeClip.endingEffect !== 'skull' ? (
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] text-slate-400">Stamp Emoji</span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 flex-wrap justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const picked = pickAutoEndingEmoji({
+                              id: activeClip.id,
+                              title: activeClip.title,
+                              hook: activeClip.hook,
+                              reason: activeClip.reason,
+                              category: activeClip.category,
+                              endingEffect: activeClip.endingEffect,
+                              onScreenTexts: activeClip.onScreenTexts,
+                              captions: activeClip.captions,
+                              reactions: activeClip.aiVideoUnderstanding?.reactions,
+                              startTime: activeClip.startTime,
+                              endTime: activeClip.endTime,
+                            });
+                            onUpdateClip(activeClip.id, { endingEmoji: picked.emoji.unicode });
+                          }}
+                          title="Auto-pick emoji matching clip mood"
+                          className="px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border bg-violet-600/25 border-violet-500/60 text-violet-100 hover:bg-violet-600 hover:text-white"
+                        >
+                          Auto
+                        </button>
                         {['', '😂', '💀', '🔥', '🤯'].map((em) => (
                           <button
                             key={em || 'none'}
@@ -2016,6 +2040,89 @@ export function StudioLeftSidebar({
                     {snap.label}
                   </button>
                 ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                    <span className="text-slate-400">Position X</span>
+                    <span className="font-mono tabular-nums text-slate-300">
+                      {Math.round(resolvedWmX)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Logo horizontal position X"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    value={resolvedWmX}
+                    onChange={(e) =>
+                      updateWm({
+                        position: 'custom',
+                        x: Number(e.target.value),
+                        y: resolvedWmY,
+                      })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                  <CompactNumberInput
+                    ariaLabel="Logo X coordinate percent"
+                    value={resolvedWmX}
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    decimals={1}
+                    suffix="%"
+                    onChange={(v) =>
+                      updateWm({
+                        position: 'custom',
+                        x: Math.max(0, Math.min(100, v)),
+                        y: resolvedWmY,
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                    <span className="text-slate-400">Position Y</span>
+                    <span className="font-mono tabular-nums text-slate-300">
+                      {Math.round(resolvedWmY)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Logo vertical position Y"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    value={resolvedWmY}
+                    onChange={(e) =>
+                      updateWm({
+                        position: 'custom',
+                        x: resolvedWmX,
+                        y: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                  <CompactNumberInput
+                    ariaLabel="Logo Y coordinate percent"
+                    value={resolvedWmY}
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    decimals={1}
+                    suffix="%"
+                    onChange={(v) =>
+                      updateWm({
+                        position: 'custom',
+                        x: resolvedWmX,
+                        y: Math.max(0, Math.min(100, v)),
+                      })
+                    }
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">

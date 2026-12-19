@@ -1,4 +1,4 @@
-import type { StudioLeftCategory, StudioRightTab } from '../types';
+import type { StudioLeftCategory, StudioRightTab } from '../types.ts';
 
 export type ToolCategoryId =
   | 'ai-tools'

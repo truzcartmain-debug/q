@@ -100,7 +100,7 @@ export interface GamingHookBannerConfig {
 }
 export type TargetDuration = 'auto' | '7-17s' | 'short' | 'medium' | 'long';
 export type ExportQuality = '720p' | '1080p';
-export type AiRewriteTone = 'viral' | 'curiosity' | 'bold' | 'educational';
+export type AiRewriteTone = 'viral' | 'curiosity' | 'bold' | 'educational' | 'relatable';
 export type AiRewritePlatform = 'all' | 'shorts' | 'reels' | 'tiktok';
 export type ColorGrade =
   | 'none'
@@ -114,7 +114,7 @@ export type ColorGrade =
   | 'cool-neon'
   | 'high-contrast';
 export type EndingEffect = 'none' | 'busted' | 'wasted' | 'tbc' | 'skull';
-export type SubtitleLanguage = 'auto' | 'en' | 'hinglish' | 'hi' | 'es';
+export type SubtitleLanguage = 'auto' | 'en' | 'hinglish' | 'hi' | 'es' | 'fr' | 'de';
 export type SfxIntensity = 'subtle' | 'balanced' | 'hype';
 export type SfxId =
   | 'bruh'
@@ -190,6 +190,8 @@ export interface SkullConfig {
   animationDurationSec?: number; // 0.25 to 1.80 (default 0.55)
   freezeDurationSec?: number; // 1.2 to 4.0 (undefined/0 = auto)
   dropBoost?: boolean; // boost phonk beat drop on skull freeze (default true)
+  autoEmoji?: boolean; // auto-pick best reaction emoji sticker from built-in pack (default true)
+  builtInAssetId?: string; // pinned built-in emoji sticker id when autoEmoji is false
   customImageId?: string;
   customImageName?: string;
   customImageDataUrl?: string;
@@ -1047,7 +1049,8 @@ export type PodcastWatermarkPlacement =
   | 'top-left'
   | 'top-right'
   | 'bottom-left'
-  | 'bottom-right';
+  | 'bottom-right'
+  | 'custom';
 
 export interface PodcastWatermarkConfig {
   enabled: boolean;
@@ -1059,6 +1062,8 @@ export interface PodcastWatermarkConfig {
   size: number; // 0.6 to 1.8
   opacity: number; // 0.1 to 1.0
   position: PodcastWatermarkPlacement;
+  x?: number; // 0 to 100 horizontal %
+  y?: number; // 0 to 100 vertical %
 }
 
 export interface PodcastBrandingPreset {

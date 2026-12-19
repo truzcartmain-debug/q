@@ -1,27 +1,24 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   Camera,
+  Captions,
   Film,
-  Layers,
+  Music,
   Plus,
   Scissors,
-  Sparkles,
-  Subtitles,
   Trash2,
-  UserCheck,
   Volume2,
   VolumeX,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import type {
   PodcastBrollItem,
   PodcastDialogueTurn,
+  PodcastFxTrackConfig,
   PodcastShortProject,
   PodcastShotSegment,
   PodcastSpeaker,
 } from '../types';
-import { clampNum } from '../lib/podcastStudio';
+import { formatTimecode } from '../utils/format';
 
 interface PodcastTimelineProps {
   duration: number;
@@ -38,8 +35,8 @@ interface PodcastTimelineProps {
   onSelectTurn: (id: string) => void;
   onUpdateShots: (shots: PodcastShotSegment[]) => void;
   onUpdateBroll: (broll: PodcastBrollItem[]) => void;
-  onUpdateDialogue: (turns: PodcastDialogueTurn[]) => void;
-  onUpdateFx: (patch: Partial<PodcastShortProject['fx']>) => void;
+  onUpdateDialogue: (dialogue: PodcastDialogueTurn[]) => void;
+  onUpdateFx: (fxPatch: Partial<PodcastFxTrackConfig>) => void;
 }
 
 export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
@@ -60,511 +57,327 @@ export const PodcastTimeline: React.FC<PodcastTimelineProps> = ({
   onUpdateDialogue,
   onUpdateFx,
 }) => {
-  const [zoom, setZoom] = useState(1);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
+  const clipStart = short.startTime;
+  const clipEnd = Math.max(clipStart + 0.5, short.endTime || duration || clipStart + 30);
+  const clipSpan = Math.max(0.5, clipEnd - clipStart);
 
-  // Show exact short window [short.startTime, short.endTime] padded slightly for full context
-  const viewStart = short.startTime;
-  const viewEnd = Math.max(short.startTime + 1, short.endTime);
-  const viewSpan = Math.max(1, viewEnd - viewStart);
-
-  const timeToPct = (t: number) =>
-    clampNum(((t - viewStart) / viewSpan) * 100, 0, 100);
-
-  const clientXToTime = (clientX: number) => {
-    const el = trackAreaRef.current;
-    if (!el) return currentTime;
-    const rect = el.getBoundingClientRect();
-    const frac = clampNum((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
-    return Number((viewStart + frac * viewSpan).toFixed(2));
-  };
+  const playheadPct = Math.max(
+    0,
+    Math.min(100, ((currentTime - clipStart) / clipSpan) * 100)
+  );
 
   const speakerMap = useMemo(() => {
-    const m = new Map<string, PodcastSpeaker>();
-    speakers.forEach((s) => m.set(s.id, s));
-    return m;
+    const map = new Map<string, PodcastSpeaker>();
+    for (const s of speakers) map.set(s.id, s);
+    return map;
   }, [speakers]);
 
-  // Extract peaks covering [viewStart, viewEnd]
-  const visiblePeaks = useMemo(() => {
-    if (waveformPeaks.length === 0) return new Array(80).fill(0.2);
-    const sIdx = Math.floor((viewStart / Math.max(0.5, duration)) * waveformPeaks.length);
-    const eIdx = Math.ceil((viewEnd / Math.max(0.5, duration)) * waveformPeaks.length);
-    const slice = waveformPeaks.slice(
-      clampNum(sIdx, 0, waveformPeaks.length - 1),
-      clampNum(eIdx, sIdx + 1, waveformPeaks.length)
-    );
-    return slice.length > 0 ? slice : waveformPeaks;
-  }, [waveformPeaks, viewStart, viewEnd, duration]);
-
-  // Drag move or trim handlers for Shots & B-Roll
-  const startDragBroll = (
-    e: React.MouseEvent,
-    item: PodcastBrollItem,
-    mode: 'move' | 'resize-right' | 'resize-left'
-  ) => {
-    e.stopPropagation();
-    onSelectBroll(item.id);
-    const anchorX = e.clientX;
-    const origS = item.start;
-    const origE = item.end;
-    const itemDur = origE - origS;
-
-    const onMove = (mv: MouseEvent) => {
-      const el = trackAreaRef.current;
-      if (!el) return;
-      const dxSec = ((mv.clientX - anchorX) / Math.max(1, el.clientWidth)) * viewSpan;
-      onUpdateBroll(
-        short.broll.map((b) => {
-          if (b.id !== item.id) return b;
-          if (mode === 'move') {
-            const ns = clampNum(origS + dxSec, viewStart, Math.max(viewStart, viewEnd - itemDur));
-            return {
-              ...b,
-              start: Number(ns.toFixed(2)),
-              end: Number((ns + itemDur).toFixed(2)),
-            };
-          }
-          if (mode === 'resize-left') {
-            const ns = clampNum(origS + dxSec, viewStart, origE - 0.5);
-            return { ...b, start: Number(ns.toFixed(2)) };
-          }
-          const ne = clampNum(origE + dxSec, origS + 0.5, viewEnd);
-          return { ...b, end: Number(ne.toFixed(2)) };
-        })
-      );
-    };
-
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  const handleSplitAtPlayhead = () => {
-    const t = clampNum(currentTime, viewStart + 0.3, viewEnd - 0.3);
-    const targetShot = short.shots.find((s) => t > s.start + 0.25 && t < s.end - 0.25);
-    if (!targetShot) return;
-    const nextSpeaker =
-      speakers.find((sp) => sp.id !== targetShot.primarySpeakerId)?.id ||
-      targetShot.primarySpeakerId;
-
-    const splitA: PodcastShotSegment = {
-      ...targetShot,
-      end: Number(t.toFixed(2)),
-    };
-    const splitB: PodcastShotSegment = {
-      ...targetShot,
-      id: `shot_sp_${Date.now().toString(36)}`,
-      start: Number(t.toFixed(2)),
-      primarySpeakerId: nextSpeaker,
-      secondarySpeakerId: targetShot.primarySpeakerId,
-    };
-    const updated = short.shots
-      .flatMap((s) => (s.id === targetShot.id ? [splitA, splitB] : [s]))
-      .sort((a, b) => a.start - b.start);
-    onUpdateShots(updated);
-    onSelectShot(splitB.id);
-  };
-
-  const handleAddBrollAtPlayhead = () => {
-    const st = clampNum(currentTime, viewStart, Math.max(viewStart, viewEnd - 2.5));
-    const en = clampNum(st + 3.0, st + 0.8, viewEnd);
-    const newBr: PodcastBrollItem = {
-      id: `broll_u_${Date.now().toString(36)}`,
-      start: Number(st.toFixed(2)),
-      end: Number(en.toFixed(2)),
-      topic: 'Custom B-Roll',
-      query: 'podcast topic scene',
-      reason: 'Inserted on timeline at playhead',
-      sourceType: 'suggested',
-      transitionDuration: 0.24,
-      enabled: false,
-    };
-    onUpdateBroll([...short.broll, newBr]);
-    onSelectBroll(newBr.id);
-  };
-
-  const handleSplitTurnAtPlayhead = () => {
-    const t = clampNum(currentTime, viewStart + 0.3, viewEnd - 0.3);
-    const turn = short.dialogue.find((d) => t > d.start + 0.25 && t < d.end - 0.25);
-    if (!turn) return;
-    const words = turn.text.trim().split(/\s+/);
-    if (words.length < 2) return;
-    const frac = clampNum((t - turn.start) / Math.max(0.2, turn.end - turn.start), 0.15, 0.85);
-    const splitWordIdx = clampNum(Math.round(words.length * frac), 1, words.length - 1);
-    const t1: PodcastDialogueTurn = {
-      ...turn,
-      end: Number(t.toFixed(2)),
-      text: words.slice(0, splitWordIdx).join(' '),
-      words: turn.words.filter((w) => w.end <= t + 0.05),
-    };
-    const t2: PodcastDialogueTurn = {
-      ...turn,
-      id: `turn_sp_${Date.now().toString(36)}`,
-      start: Number(t.toFixed(2)),
-      text: words.slice(splitWordIdx).join(' '),
-      words: turn.words.filter((w) => w.start >= t - 0.05),
-    };
-    onUpdateDialogue(short.dialogue.flatMap((d) => (d.id === turn.id ? [t1, t2] : [d])));
-    onSelectTurn(t2.id);
-  };
-
-  const rulerTicks = useMemo(() => {
-    const count = 8;
-    const arr: number[] = [];
-    for (let i = 0; i <= count; i++) {
-      arr.push(Number((viewStart + (i / count) * viewSpan).toFixed(1)));
+  const sampledPeaks = useMemo(() => {
+    if (!waveformPeaks || waveformPeaks.length === 0) {
+      return Array.from({ length: 64 }, (_, i) => 0.22 + ((i * 37) % 55) / 100);
     }
-    return arr;
-  }, [viewStart, viewSpan]);
+    const safeDur = Math.max(clipEnd, duration || clipEnd);
+    const startIdx = Math.max(
+      0,
+      Math.floor((clipStart / safeDur) * (waveformPeaks.length - 1))
+    );
+    const endIdx = Math.max(
+      startIdx + 1,
+      Math.ceil((clipEnd / safeDur) * waveformPeaks.length)
+    );
+    const slice = waveformPeaks.slice(startIdx, endIdx);
+    if (slice.length === 0) return [0.3, 0.5, 0.4];
+    const targetBars = 72;
+    const step = Math.max(1, slice.length / targetBars);
+    const bars: number[] = [];
+    for (let i = 0; i < targetBars; i++) {
+      const idx = Math.min(slice.length - 1, Math.floor(i * step));
+      bars.push(Math.max(0.1, Math.min(1, slice[idx] || 0.2)));
+    }
+    return bars;
+  }, [waveformPeaks, clipStart, clipEnd, duration]);
 
-  const playheadPct = timeToPct(currentTime);
+  const handleRulerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = trackAreaRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    onSeek(Number((clipStart + pct * clipSpan).toFixed(2)));
+  };
+
+  const handleSplitShotAtPlayhead = () => {
+    const t = Math.max(clipStart + 0.3, Math.min(clipEnd - 0.3, currentTime));
+    const idx = short.shots.findIndex((s) => t > s.start + 0.2 && t < s.end - 0.2);
+    if (idx === -1) return;
+    const target = short.shots[idx];
+    const altSpeaker =
+      speakers.find((sp) => sp.id !== target.primarySpeakerId)?.id || target.primarySpeakerId;
+    const first: PodcastShotSegment = { ...target, end: Number(t.toFixed(2)) };
+    const second: PodcastShotSegment = {
+      ...target,
+      id: `shot_${Date.now()}`,
+      start: Number(t.toFixed(2)),
+      primarySpeakerId: altSpeaker,
+    };
+    const nextShots = [...short.shots];
+    nextShots.splice(idx, 1, first, second);
+    onUpdateShots(nextShots);
+    onSelectShot(second.id);
+  };
+
+  const handleDeleteSelectedBroll = () => {
+    if (!selectedBrollId) return;
+    onUpdateBroll(short.broll.filter((b) => b.id !== selectedBrollId));
+  };
+
+  const handleTrimSilenceTurn = () => {
+    if (!selectedTurnId || short.dialogue.length <= 1) return;
+    onUpdateDialogue(short.dialogue.filter((d) => d.id !== selectedTurnId));
+  };
 
   return (
-    <div className="rounded-xl border border-[#262344] bg-[#141226] overflow-hidden">
-      {/* Timeline Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#262344] bg-[#0F0E1E]">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-100">
-            Multitrack Podcast Timeline
-          </span>
-          <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-            {viewStart.toFixed(1)}s – {viewEnd.toFixed(1)}s ({viewSpan.toFixed(1)}s)
+    <section className="rounded-2xl border border-[#252142] bg-[#0F0D1E] p-3.5 space-y-2.5">
+      {/* Timeline Header Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1E1A36]">
+        <div className="flex items-center gap-2 text-xs">
+          <span className="font-semibold text-white">Podcast Multitrack Timeline</span>
+          <span className="font-mono text-[11px] text-violet-300 bg-violet-600/15 border border-violet-500/25 px-2 py-0.5 rounded">
+            {formatTimecode(currentTime)} / {formatTimecode(clipEnd)}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={handleSplitAtPlayhead}
-            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer"
+            onClick={handleSplitShotAtPlayhead}
+            title="Split camera shot at playhead"
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer"
           >
-            <Scissors className="w-3 h-3 text-violet-400" />
+            <Scissors className="w-3 h-3 text-violet-300" aria-hidden="true" />
             Split Camera Shot
           </button>
-          <button
-            type="button"
-            onClick={handleSplitTurnAtPlayhead}
-            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer"
-          >
-            <Subtitles className="w-3 h-3 text-violet-400" />
-            Split Subtitle
-          </button>
-          <button
-            type="button"
-            onClick={handleAddBrollAtPlayhead}
-            className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer"
-          >
-            <Plus className="w-3 h-3 text-violet-400" />
-            Add B-Roll Slot
-          </button>
 
-          <div className="h-4 w-px bg-[#262344] mx-0.5" />
-
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
-            className="ui-btn-secondary p-1 rounded border cursor-pointer"
-            title="Zoom Out"
-            aria-label="Zoom Out"
-          >
-            <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-          <span className="text-[11px] font-mono text-slate-300 w-7 text-center tabular-nums">
-            {zoom}x
-          </span>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(3.5, Number((z + 0.5).toFixed(1))))}
-            className="ui-btn-secondary p-1 rounded border cursor-pointer"
-            title="Zoom In"
-            aria-label="Zoom In"
-          >
-            <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      {/* Synchronized 8-Track Scrollable Grid */}
-      <div className="flex overflow-x-auto">
-        {/* Track Labels Column */}
-        <div className="w-40 shrink-0 border-r border-[#262344] bg-[#0F0E1E] divide-y divide-[#262344] text-[11px] font-medium text-slate-300">
-          <div className="h-6 px-2.5 flex items-center text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            Timecode
-          </div>
-          <div className="h-7 px-2.5 flex items-center gap-1.5">
-            <Film className="w-3 h-3 text-slate-400 shrink-0" />
-            <span className="truncate">Original Video</span>
-          </div>
-          <div className="h-10 px-2.5 flex items-center justify-between gap-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => onUpdateFx({ audioMuted: !short.fx.audioMuted })}
-                className="text-slate-300 hover:text-white cursor-pointer shrink-0"
-                title={short.fx.audioMuted ? 'Unmute Original Audio' : 'Mute Original Audio'}
-              >
-                {short.fx.audioMuted ? (
-                  <VolumeX className="w-3 h-3 text-red-400" />
-                ) : (
-                  <Volume2 className="w-3 h-3 text-violet-400" />
-                )}
-              </button>
-              <span className="truncate">Original Audio</span>
-            </div>
-            <span className="text-[10px] font-mono text-slate-400 tabular-nums">
-              {short.fx.audioMuted ? '0%' : `${Math.round(short.fx.audioGain * 100)}%`}
-            </span>
-          </div>
-          <div className="h-8 px-2.5 flex items-center gap-1.5">
-            <Camera className="w-3 h-3 text-slate-400 shrink-0" />
-            <span className="truncate">Camera Shots</span>
-          </div>
-          <div className="h-8 px-2.5 flex items-center gap-1.5">
-            <UserCheck className="w-3 h-3 text-slate-400 shrink-0" />
-            <span className="truncate">Speaker Turns</span>
-          </div>
-          <div className="h-8 px-2.5 flex items-center gap-1.5">
-            <Layers className="w-3 h-3 text-slate-400 shrink-0" />
-            <span className="truncate">B-Roll Overlay</span>
-          </div>
-          <div className="h-8 px-2.5 flex items-center gap-1.5">
-            <Subtitles className="w-3 h-3 text-slate-400 shrink-0" />
-            <span className="truncate">Subtitles &amp; Karaoke</span>
-          </div>
-          <div className="h-7 px-2.5 flex items-center gap-1.5">
-            <Sparkles className="w-3 h-3 text-slate-400 shrink-0" />
-            <span className="truncate">Word Timing &amp; FX</span>
-          </div>
-        </div>
-
-        {/* Synchronized Track Lanes */}
-        <div
-          className="flex-1 min-w-[540px] relative select-none"
-          style={{ minWidth: `${Math.round(100 * zoom)}%` }}
-        >
-          <div
-            ref={trackAreaRef}
-            onClick={(e) => onSeek(clientXToTime(e.clientX))}
-            className="divide-y divide-[#262344] relative cursor-pointer"
-          >
-            {/* 0. Time Ruler */}
-            <div className="h-6 bg-[#0F0E1E] relative">
-              {rulerTicks.map((tk, i) => (
-                <span
-                  key={i}
-                  style={{ left: `${timeToPct(tk)}%` }}
-                  className="absolute top-1 -translate-x-1/2 text-[10px] font-mono text-slate-400 tabular-nums pointer-events-none"
-                >
-                  {(tk - viewStart).toFixed(1)}s
-                </span>
-              ))}
-            </div>
-
-            {/* 1. Original Video Track */}
-            <div className="h-7 bg-[#141226] relative px-1 flex items-center">
-              <div className="w-full h-5 rounded border border-[#312C56] bg-[#1B1833] px-2 flex items-center justify-between text-[10px] font-medium text-slate-300">
-                <span className="truncate">Continuous Source Segment</span>
-                <span className="font-mono text-slate-400 tabular-nums">
-                  {viewStart.toFixed(1)}s → {viewEnd.toFixed(1)}s
-                </span>
-              </div>
-            </div>
-
-            {/* 2. Original Audio Waveform Track */}
-            <div className="h-10 bg-[#0F0E1E]/70 relative px-0.5 flex items-center overflow-hidden">
-              <div className="w-full h-8 flex items-center gap-px">
-                {visiblePeaks.map((p, idx) => (
-                  <div
-                    key={idx}
-                    className={`flex-1 rounded-xs ${
-                      short.fx.audioMuted ? 'bg-[#312C56]' : 'bg-violet-400/80'
-                    }`}
-                    style={{ height: `${Math.round(clampNum(p * 100, 10, 96))}%` }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* 3. Camera Shots & Speaker Cutouts Track */}
-            <div className="h-8 bg-[#141226] relative">
-              {short.shots.map((shot) => {
-                const l = timeToPct(shot.start);
-                const r = timeToPct(shot.end);
-                const w = Math.max(1.5, r - l);
-                const spk = speakerMap.get(shot.primarySpeakerId);
-                const active = selectedShotId === shot.id;
-                const badge =
-                  shot.shotType === 'two-speaker'
-                    ? '2-CAM'
-                    : shot.shotType === 'full-frame'
-                    ? 'FULL'
-                    : spk?.label || '1-CAM';
-                return (
-                  <button
-                    key={shot.id}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectShot(shot.id);
-                      onSeek(shot.start + 0.05);
-                    }}
-                    style={{ left: `${l}%`, width: `${w}%` }}
-                    className={`absolute top-1 bottom-1 rounded border text-[10px] font-semibold px-1.5 truncate text-left transition-all cursor-pointer ${
-                      active
-                        ? 'border-violet-400 bg-violet-600 text-white z-10 shadow-xs shadow-violet-950/60'
-                        : 'border-[#312C56] bg-[#1B1833] text-slate-200 hover:border-violet-400/60'
-                    }`}
-                    title={`${badge} (${shot.start.toFixed(1)}s–${shot.end.toFixed(1)}s)`}
-                  >
-                    {badge}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 4. Speaker Cutout Attribution Track */}
-            <div className="h-8 bg-[#141226] relative">
-              {short.dialogue.map((turn) => {
-                const l = timeToPct(turn.start);
-                const r = timeToPct(turn.end);
-                const w = Math.max(1, r - l);
-                const spk = speakerMap.get(turn.speakerId);
-                return (
-                  <div
-                    key={`spk_${turn.id}`}
-                    style={{
-                      left: `${l}%`,
-                      width: `${w}%`,
-                      borderLeftColor: spk?.accentColor || '#FACC15',
-                    }}
-                    className="absolute top-1.5 bottom-1.5 rounded-r bg-[#1B1833] border border-[#312C56] border-l-4 px-1 flex items-center text-[10px] font-medium text-slate-300 truncate pointer-events-none"
-                  >
-                    {spk?.label || turn.speakerId}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* 5. B-Roll Overlay Track (Draggable & Resizable) */}
-            <div className="h-8 bg-[#141226] relative">
-              {short.broll.map((br) => {
-                const l = timeToPct(br.start);
-                const r = timeToPct(br.end);
-                const w = Math.max(2.5, r - l);
-                const active = selectedBrollId === br.id;
-                return (
-                  <div
-                    key={br.id}
-                    onMouseDown={(e) => startDragBroll(e, br, 'move')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectBroll(br.id);
-                      onSeek(br.start + 0.05);
-                    }}
-                    style={{ left: `${l}%`, width: `${w}%` }}
-                    className={`group absolute top-1 bottom-1 rounded border text-[10px] font-semibold px-1.5 flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing ${
-                      active
-                        ? 'border-amber-400 bg-amber-500/20 text-amber-200 z-10'
-                        : br.enabled && br.mediaUrl
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
-                        : 'border-dashed border-[#312C56] bg-[#1B1833] text-slate-400'
-                    }`}
-                  >
-                    <span className="truncate">{br.topic || 'B-Roll'}</span>
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onUpdateBroll(short.broll.filter((x) => x.id !== br.id));
-                        }}
-                        className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-red-300 cursor-pointer"
-                        title="Delete B-Roll"
-                        aria-label="Delete B-Roll"
-                      >
-                        <Trash2 className="w-2.5 h-2.5" aria-hidden="true" />
-                      </button>
-                      <span
-                        onMouseDown={(e) => startDragBroll(e, br, 'resize-right')}
-                        className="w-1.5 h-4 rounded-xs bg-slate-500/70 hover:bg-violet-400 cursor-ew-resize"
-                        title="Drag to resize B-Roll duration"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* 6. Subtitles & Karaoke Turns Track */}
-            <div className="h-8 bg-[#141226] relative">
-              {short.dialogue.map((turn) => {
-                const l = timeToPct(turn.start);
-                const r = timeToPct(turn.end);
-                const w = Math.max(1.2, r - l);
-                const active = selectedTurnId === turn.id;
-                return (
-                  <button
-                    key={turn.id}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectTurn(turn.id);
-                      onSeek(turn.start + 0.02);
-                    }}
-                    style={{ left: `${l}%`, width: `${w}%` }}
-                    className={`absolute top-1 bottom-1 rounded border text-[10px] px-1.5 truncate text-left cursor-pointer transition-colors ${
-                      active
-                        ? 'border-violet-400 bg-violet-600 text-white font-semibold z-10'
-                        : 'border-[#312C56] bg-[#1B1833] text-slate-300 hover:border-violet-400/60'
-                    }`}
-                    title={turn.text}
-                  >
-                    {turn.text}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 7. Word Highlighting Ticks + Branding & Background FX */}
-            <div className="h-7 bg-[#0F0E1E] relative">
-              {short.dialogue.flatMap((turn) =>
-                turn.words.map((wd, wIdx) => {
-                  const l = timeToPct(wd.start);
-                  const isEmphasis =
-                    turn.emphasisWord &&
-                    wd.word.toLowerCase().replace(/[^a-z0-9]/g, '') ===
-                      turn.emphasisWord.toLowerCase().replace(/[^a-z0-9]/g, '');
-                  return (
-                    <span
-                      key={`${turn.id}_${wIdx}`}
-                      style={{ left: `${l}%` }}
-                      className={`absolute top-1.5 bottom-1.5 w-0.5 rounded-full pointer-events-none ${
-                        isEmphasis ? 'bg-amber-400' : 'bg-slate-600'
-                      }`}
-                    />
-                  );
-                })
-              )}
-              {short.watermark.enabled && (
-                <div className="absolute inset-x-1 bottom-0.5 h-1 rounded-full bg-violet-500/35 pointer-events-none" />
-              )}
-            </div>
-
-            {/* Vertical Playhead Scrubber */}
-            <div
-              style={{ left: `${playheadPct}%` }}
-              className="absolute top-0 bottom-0 w-0.5 bg-violet-400 shadow-[0_0_8px_rgba(139,92,246,0.8)] pointer-events-none z-20"
+          {selectedBrollId && (
+            <button
+              type="button"
+              onClick={handleDeleteSelectedBroll}
+              className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium text-red-300 hover:border-red-500/45 cursor-pointer"
             >
-              <div className="w-2.5 h-2.5 rounded-full bg-violet-400 -translate-x-[4px] -translate-y-0.5 shadow-sm" />
-            </div>
+              <Trash2 className="w-3 h-3" aria-hidden="true" />
+              Remove B-Roll
+            </button>
+          )}
+
+          {selectedTurnId && short.dialogue.length > 1 && (
+            <button
+              type="button"
+              onClick={handleTrimSilenceTurn}
+              className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3 text-amber-300" aria-hidden="true" />
+              Remove Subtitle Turn
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onUpdateFx({ audioMuted: !short.fx.audioMuted })}
+            title={short.fx.audioMuted ? 'Unmute podcast audio' : 'Mute podcast audio'}
+            className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer"
+          >
+            {short.fx.audioMuted ? (
+              <VolumeX className="w-3 h-3 text-red-400" aria-hidden="true" />
+            ) : (
+              <Volume2 className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+            )}
+            {short.fx.audioMuted ? 'Muted' : `${Math.round((short.fx.audioGain ?? 1) * 100)}%`}
+          </button>
+        </div>
+      </div>
+
+      {/* Scrubbable Track Container */}
+      <div className="grid grid-cols-[110px_1fr] gap-2 text-[11px]">
+        {/* Left Labels */}
+        <div className="space-y-1.5 pt-6">
+          <div className="h-8 flex items-center gap-1.5 px-2 rounded-lg bg-[#16132B] text-slate-300 font-medium">
+            <Camera className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <span className="truncate">Camera Cuts</span>
+          </div>
+          <div className="h-8 flex items-center gap-1.5 px-2 rounded-lg bg-[#16132B] text-slate-300 font-medium">
+            <Film className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+            <span className="truncate">B-Roll</span>
+          </div>
+          <div className="h-8 flex items-center gap-1.5 px-2 rounded-lg bg-[#16132B] text-slate-300 font-medium">
+            <Captions className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+            <span className="truncate">Dialogue</span>
+          </div>
+          <div className="h-10 flex items-center gap-1.5 px-2 rounded-lg bg-[#16132B] text-slate-300 font-medium">
+            <Music className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+            <span className="truncate">Audio Wave</span>
+          </div>
+        </div>
+
+        {/* Right Timeline Lanes */}
+        <div ref={trackAreaRef} className="relative space-y-1.5 overflow-hidden">
+          {/* Time Ruler */}
+          <div
+            onClick={handleRulerClick}
+            className="h-5 rounded bg-[#151228] border border-[#242042] flex items-center justify-between px-2 font-mono text-[10px] text-slate-400 cursor-pointer select-none"
+          >
+            <span>{formatTimecode(clipStart)}</span>
+            <span>{formatTimecode(clipStart + clipSpan * 0.25)}</span>
+            <span>{formatTimecode(clipStart + clipSpan * 0.5)}</span>
+            <span>{formatTimecode(clipStart + clipSpan * 0.75)}</span>
+            <span>{formatTimecode(clipEnd)}</span>
+          </div>
+
+          {/* Track 1: Camera Shots */}
+          <div className="relative h-8 rounded-lg bg-[#141126] border border-[#211D3C] overflow-hidden">
+            {short.shots.map((shot) => {
+              const left = Math.max(0, ((shot.start - clipStart) / clipSpan) * 100);
+              const width = Math.max(3, ((shot.end - shot.start) / clipSpan) * 100);
+              const spk = speakerMap.get(shot.primarySpeakerId);
+              const active = selectedShotId === shot.id;
+              return (
+                <button
+                  key={shot.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectShot(shot.id);
+                    onSeek(shot.start);
+                  }}
+                  style={{ left: `${left}%`, width: `${Math.min(100 - left, width)}%` }}
+                  className={`absolute top-0.5 bottom-0.5 rounded px-1.5 text-[10px] font-medium truncate text-left cursor-pointer border transition-colors ${
+                    active
+                      ? 'bg-violet-600/80 border-violet-300 text-white z-10'
+                      : 'bg-violet-600/25 border-violet-500/40 text-violet-100 hover:bg-violet-600/45'
+                  }`}
+                >
+                  {spk?.label || shot.primarySpeakerId} · {shot.shotType}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Track 2: B-Roll Items */}
+          <div className="relative h-8 rounded-lg bg-[#141126] border border-[#211D3C] overflow-hidden">
+            {short.broll.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-[10px] text-slate-500">
+                No B-roll cutaways placed in this short
+              </div>
+            ) : (
+              short.broll.map((item) => {
+                const left = Math.max(0, ((item.start - clipStart) / clipSpan) * 100);
+                const width = Math.max(3, ((item.end - item.start) / clipSpan) * 100);
+                const active = selectedBrollId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectBroll(item.id);
+                      onSeek(item.start);
+                    }}
+                    style={{ left: `${left}%`, width: `${Math.min(100 - left, width)}%` }}
+                    className={`absolute top-0.5 bottom-0.5 rounded px-1.5 text-[10px] font-medium truncate text-left cursor-pointer border ${
+                      active
+                        ? 'bg-sky-500/75 border-sky-200 text-white z-10'
+                        : item.enabled
+                        ? 'bg-sky-500/25 border-sky-400/45 text-sky-100 hover:bg-sky-500/45'
+                        : 'bg-slate-700/30 border-slate-600/40 text-slate-400'
+                    }`}
+                  >
+                    {item.topic || item.query}
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Track 3: Dialogue Turns */}
+          <div className="relative h-8 rounded-lg bg-[#141126] border border-[#211D3C] overflow-hidden">
+            {short.dialogue.map((turn) => {
+              const left = Math.max(0, ((turn.start - clipStart) / clipSpan) * 100);
+              const width = Math.max(2.5, ((turn.end - turn.start) / clipSpan) * 100);
+              const active = selectedTurnId === turn.id;
+              return (
+                <button
+                  key={turn.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectTurn(turn.id);
+                    onSeek(turn.start);
+                  }}
+                  style={{ left: `${left}%`, width: `${Math.min(100 - left, width)}%` }}
+                  className={`absolute top-0.5 bottom-0.5 rounded px-1.5 text-[10px] truncate text-left cursor-pointer border ${
+                    active
+                      ? 'bg-amber-500/75 border-amber-200 text-slate-950 font-semibold z-10'
+                      : 'bg-amber-500/20 border-amber-400/40 text-amber-100 hover:bg-amber-500/35'
+                  }`}
+                >
+                  {turn.text}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Track 4: Audio Waveform */}
+          <div
+            onClick={handleRulerClick}
+            className="relative h-10 rounded-lg bg-[#141126] border border-[#211D3C] px-1 flex items-end gap-[2px] cursor-pointer overflow-hidden"
+          >
+            {sampledPeaks.map((amp, i) => (
+              <div
+                key={i}
+                style={{ height: `${Math.round(amp * 88)}%` }}
+                className={`flex-1 rounded-t-sm ${
+                  short.fx.audioMuted ? 'bg-slate-600/40' : 'bg-violet-500/65'
+                }`}
+              />
+            ))}
+          </div>
+
+          {/* Vertical Playhead */}
+          <div
+            style={{ left: `${playheadPct}%` }}
+            className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.9)] z-20"
+          >
+            <div className="w-2.5 h-2.5 -ml-[4px] rounded-full bg-violet-300 border border-white" />
           </div>
         </div>
       </div>
-    </div>
+
+      {/* Quick Shot / B-Roll Status Footer */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1">
+        <span>
+          {short.shots.length} camera shots · {short.broll.filter((b) => b.enabled).length} active B-roll ·{' '}
+          {short.dialogue.length} dialogue turns
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            const firstSpeaker = speakers[0]?.id || 'spk_1';
+            const segEnd = Math.min(clipEnd, currentTime + 3);
+            const newShot: PodcastShotSegment = {
+              id: `shot_${Date.now()}`,
+              start: Number(Math.max(clipStart, currentTime).toFixed(2)),
+              end: Number(Math.max(clipStart + 0.5, segEnd).toFixed(2)),
+              shotType: 'single-closeup',
+              primarySpeakerId: firstSpeaker,
+              transition: 'cut',
+              transitionDuration: 0,
+            };
+            onUpdateShots([...short.shots, newShot].sort((a, b) => a.start - b.start));
+            onSelectShot(newShot.id);
+          }}
+          className="inline-flex items-center gap-1 text-violet-300 hover:text-white font-medium cursor-pointer"
+        >
+          <Plus className="w-3 h-3" aria-hidden="true" />
+          Add Shot at Playhead
+        </button>
+      </div>
+    </section>
   );
 };

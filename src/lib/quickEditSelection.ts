@@ -1,4 +1,4 @@
-import type { VideoProject } from '../types';
+import type { VideoProject } from '../types.ts';
 
 /**
  * Uploaded, reused, and sample videos open in Studio (or stay out of Quick Edit)

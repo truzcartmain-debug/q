@@ -3,7 +3,7 @@ import type {
   PodcastShotSegment,
   PodcastSpeaker,
   PodcastSpeakerCutoutConfig,
-} from '../types';
+} from '../types.ts';
 import {
   clampNum,
   computeSingleSpeakerPlacement,
@@ -11,8 +11,8 @@ import {
   findActiveBrollAtTime,
   findActiveShotAtTime,
   type PodcastDrawInstruction,
-} from './podcastStudio';
-import type { PodcastBrollItem } from '../types';
+} from './podcastStudio.ts';
+import type { PodcastBrollItem } from '../types.ts';
 
 let filesetPromise: Promise<Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>> | null = null;
 let segmenterPromise: Promise<ImageSegmenter> | null = null;

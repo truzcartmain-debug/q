@@ -84,15 +84,23 @@ import {
   saveLocalSkullLibrary,
 } from './lib/skullEnding';
 import {
+  clearUnpinnedLocalVaultEntries,
   computeBrowserFileSignature,
-  getLocalVaultBlob,
+  getLocalVaultFile,
+  getLocalVaultStorageStatus,
+  getProjectSnapshotFromVault,
   listLocalVaultEntries,
+  type LocalVaultStorageStatus,
   removeLocalVaultEntry,
   removeLocalVaultForProject,
+  requestPersistentVaultStorage,
+  saveProjectSnapshotToVault,
   saveVideoToLocalVault,
+  setLocalVaultEntryPinned,
 } from './lib/localVideoVault';
 import {
   type CachedLocalVideoMeta,
+  findMatchingVaultEntry,
   getRestorableVaultEntries,
 } from './lib/videoReuse';
 
@@ -298,6 +306,15 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reuseNotice, setReuseNotice] = useState<{ text: string; projectId: string } | null>(null);
   const [localVaultEntries, setLocalVaultEntries] = useState<CachedLocalVideoMeta[]>([]);
+  const [localVaultStatus, setLocalVaultStatus] = useState<LocalVaultStorageStatus | null>(null);
+  const [vaultNotice, setVaultNotice] = useState<{
+    tone: 'success' | 'warning' | 'info';
+    text: string;
+  } | null>(null);
+  const [vaultSaveProgress, setVaultSaveProgress] = useState<{
+    fileName: string;
+    percent: number;
+  } | null>(null);
 
   const [currentTime, setCurrentTime] = useState(0);
   const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null);
@@ -316,6 +333,12 @@ export default function App() {
   );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const captionSyncSeqRef = useRef<number>(0);
+  const activeExportRef = useRef<{
+    projectId: string;
+    jobId: string | null;
+    cancelled: boolean;
+  } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const userDataSyncTimerRef = useRef<number | null>(null);
   const skipNextUserDataSyncRef = useRef(false);
@@ -582,9 +605,53 @@ export default function App() {
   }, []);
 
   const refreshLocalVault = useCallback(async () => {
-    const items = await listLocalVaultEntries();
+    const [items, status] = await Promise.all([
+      listLocalVaultEntries(),
+      getLocalVaultStorageStatus(),
+    ]);
     setLocalVaultEntries(items);
+    setLocalVaultStatus(status);
   }, []);
+
+  const persistVideoToVaultWithFeedback = useCallback(
+    async (file: File | Blob, project: VideoProject, contentSignature?: string) => {
+      const displayName =
+        (file instanceof File && file.name ? file.name : project.originalName) || 'video';
+      const showProgress = file.size >= 80 * 1024 * 1024;
+      if (showProgress) {
+        setVaultSaveProgress({ fileName: displayName, percent: 0 });
+      }
+      const res = await saveVideoToLocalVault(file, project, contentSignature, {
+        onProgress: showProgress
+          ? (loaded, total) => {
+              const pct = Math.min(100, Math.round((loaded / Math.max(1, total)) * 100));
+              setVaultSaveProgress({ fileName: displayName, percent: pct });
+            }
+          : undefined,
+      });
+      if (showProgress) {
+        setVaultSaveProgress(null);
+      }
+      await refreshLocalVault();
+      if (res.ok) {
+        const sizeLabel =
+          file.size >= 1024 * 1024 * 1024
+            ? `${(file.size / (1024 * 1024 * 1024)).toFixed(2)} GB`
+            : `${Math.max(1, Math.round(file.size / (1024 * 1024)))} MB`;
+        const engineLabel = res.backend === 'opfs' ? 'on-device OPFS vault' : 'browser vault';
+        setVaultNotice({
+          tone: 'success',
+          text: `"${displayName}" (${sizeLabel}) saved to ${engineLabel} — reusable anytime without re-uploading.`,
+        });
+      } else if (res.reason) {
+        setVaultNotice({
+          tone: 'warning',
+          text: `Not saved locally: ${res.reason}`,
+        });
+      }
+    },
+    [refreshLocalVault]
+  );
 
   useEffect(() => {
     void refreshLocalVault();
@@ -996,6 +1063,7 @@ export default function App() {
         setProjects((prev) =>
           prev.map((p) => (p.id === updatedProject!.id ? updatedProject! : p))
         );
+        void saveProjectSnapshotToVault(updatedProject).then(() => refreshLocalVault());
         setActiveProjectId(updatedProject.id);
         if (updatedProject.clips.length > 0) {
           setSelectedClipId(updatedProject.clips[0].id);
@@ -1016,7 +1084,7 @@ export default function App() {
 
   const handleUploadFile = async (
     file: File,
-    opts?: { allowAudio?: boolean; stayInPodcastStudio?: boolean }
+    opts?: { allowAudio?: boolean; stayInPodcastStudio?: boolean; skipAutoAnalyze?: boolean }
   ): Promise<VideoProject | null> => {
     setErrorMessage(null);
     setReuseNotice(null);
@@ -1063,15 +1131,16 @@ export default function App() {
         setUploadProgress(null);
         setProjects((prev) => [reusedProj, ...prev.filter((p) => p.id !== reusedProj.id)]);
         setActiveProjectId(reusedProj.id);
-        void saveVideoToLocalVault(file, reusedProj, contentSignature).then(() =>
-          refreshLocalVault()
-        );
+        void persistVideoToVaultWithFeedback(file, reusedProj, contentSignature);
         setReuseNotice({
           text: `"${file.name}" is already uploaded — reused from your Library (0 MB re-uploaded).`,
           projectId: reusedProj.id,
         });
         if (opts?.stayInPodcastStudio) {
           setActiveTab('podcast');
+          return reusedProj;
+        }
+        if (opts?.skipAutoAnalyze) {
           return reusedProj;
         }
         if (reusedProj.clips.length === 0 && autoAnalyze) {
@@ -1183,11 +1252,12 @@ export default function App() {
       setUploadProgress(null);
       setProjects((prev) => [project, ...prev]);
       setActiveProjectId(project.id);
-      void saveVideoToLocalVault(file, project, contentSignature).then(() =>
-        refreshLocalVault()
-      );
+      void persistVideoToVaultWithFeedback(file, project, contentSignature);
       if (opts?.stayInPodcastStudio) {
         setActiveTab('podcast');
+        return project;
+      }
+      if (opts?.skipAutoAnalyze) {
         return project;
       }
       if (autoAnalyze) {
@@ -1327,29 +1397,124 @@ export default function App() {
     action: 'studio' | 'new-clips' | 'podcast'
   ) => {
     setErrorMessage(null);
-    const record = await getLocalVaultBlob(entry.cacheKey);
-    if (!record || !record.blob) {
+    const [found, snapshot] = await Promise.all([
+      getLocalVaultFile(entry.cacheKey),
+      getProjectSnapshotFromVault(entry.cacheKey),
+    ]);
+    if (!found || !found.file) {
       setErrorMessage('Cached browser copy is no longer available.');
       await removeLocalVaultEntry(entry.cacheKey);
       await refreshLocalVault();
       return;
     }
-    const file = new File([record.blob], entry.originalName, {
-      type: entry.mimeType || 'video/mp4',
-    });
     const allowAudio = Boolean(entry.mimeType?.startsWith('audio/'));
-    const restored = await handleUploadFile(file, {
+    const hasSavedClips = Boolean(snapshot && Array.isArray(snapshot.clips) && snapshot.clips.length > 0);
+    const restored = await handleUploadFile(found.file, {
       allowAudio,
       stayInPodcastStudio: action === 'podcast',
+      skipAutoAnalyze: action === 'studio' && hasSavedClips,
     });
-    if (restored && action === 'new-clips' && restored.clips.length > 0) {
+    if (!restored) return;
+
+    if (action === 'new-clips') {
       await runAnalysis(restored.id);
+      return;
+    }
+
+    if (action === 'studio' && hasSavedClips && snapshot) {
+      try {
+        const res = await apiFetch(`/api/videos/${restored.id}/clips`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clips: snapshot.clips }),
+        });
+        if (snapshot.videoMode) {
+          await apiFetch(`/api/videos/${restored.id}/mode`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ videoMode: snapshot.videoMode }),
+          }).catch(() => undefined);
+        }
+        const data = await safeParseJson<{ project?: VideoProject }>(res);
+        const mergedProject: VideoProject = data.project || {
+          ...restored,
+          clips: snapshot.clips,
+          videoMode: snapshot.videoMode || restored.videoMode,
+        };
+        setProjects((prev) =>
+          prev.map((p) => (p.id === mergedProject.id ? mergedProject : p))
+        );
+        setActiveProjectId(mergedProject.id);
+        const firstClip = mergedProject.clips[0] || null;
+        setSelectedClipId(firstClip ? firstClip.id : null);
+        setCurrentTime(firstClip ? firstClip.startTime : 0);
+        setActiveTab('studio');
+        setVaultNotice({
+          tone: 'success',
+          text: `Restored "${entry.originalName}" with ${snapshot.clips.length} saved clip${snapshot.clips.length === 1 ? '' : 's'}.`,
+        });
+      } catch {
+        setActiveTab('studio');
+      }
     }
   };
 
   const handleRemoveVaultEntry = async (cacheKey: string) => {
     await removeLocalVaultEntry(cacheKey);
     await refreshLocalVault();
+    setVaultNotice({
+      tone: 'info',
+      text: 'Removed cached copy from this browser.',
+    });
+  };
+
+  const handleTogglePinVaultEntry = async (cacheKey: string, nextPinned: boolean) => {
+    const ok = await setLocalVaultEntryPinned(cacheKey, nextPinned);
+    if (ok) {
+      await refreshLocalVault();
+      setVaultNotice({
+        tone: 'info',
+        text: nextPinned
+          ? 'Pinned locally — protected from Clear Unused and project deletion.'
+          : 'Unpinned local copy.',
+      });
+    }
+  };
+
+  const handleProtectVaultStorage = async () => {
+    const granted = await requestPersistentVaultStorage();
+    await refreshLocalVault();
+    setVaultNotice(
+      granted
+        ? {
+            tone: 'success',
+            text: 'Browser persistent storage granted — your saved videos are protected from auto-cleanup.',
+          }
+        : {
+            tone: 'warning',
+            text: 'Browser kept storage in standard mode. Bookmarking this site or clearing browser tabs can help keep videos longer.',
+          }
+    );
+  };
+
+  const handleClearUnusedVaultEntries = async () => {
+    const { removedCount, freedBytes } = await clearUnpinnedLocalVaultEntries();
+    await refreshLocalVault();
+    if (removedCount === 0) {
+      setVaultNotice({
+        tone: 'info',
+        text: 'No unpinned cached videos to clear.',
+      });
+      return;
+    }
+    const freedLabel =
+      freedBytes >= 1024 * 1024 * 1024
+        ? `${(freedBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+        : `${Math.max(1, Math.round(freedBytes / (1024 * 1024)))} MB`;
+    setVaultNotice({
+      tone: 'success',
+      text: `Cleared ${removedCount} unpinned cached video${removedCount === 1 ? '' : 's'} (freed ${freedLabel}).`,
+    });
   };
 
   const handleDeleteProject = async (projectId: string) => {
@@ -1374,7 +1539,10 @@ export default function App() {
             (p.originalName === targetProj.originalName && p.sizeBytes === targetProj.sizeBytes)
         );
         if (!stillUsed) {
-          void removeLocalVaultForProject(targetProj).then(() => refreshLocalVault());
+          const matchedVault = findMatchingVaultEntry(targetProj, localVaultEntries);
+          if (!matchedVault?.pinned) {
+            void removeLocalVaultForProject(targetProj).then(() => refreshLocalVault());
+          }
         }
       }
     } catch {
@@ -1390,6 +1558,12 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ clips }),
       }).catch(() => undefined);
+      const proj = projectsRef.current.find((p) => p.id === projectId);
+      if (proj) {
+        void saveProjectSnapshotToVault({ ...proj, clips }).then(() =>
+          refreshLocalVault()
+        );
+      }
     }, 400);
   };
 
@@ -2071,7 +2245,16 @@ export default function App() {
   const handleSyncCaptions = async (clip: ClipCandidate, language?: SubtitleLanguage) => {
     if (!activeProject) return;
     setErrorMessage(null);
-    const chosenLang = language || clip.subtitleLanguage || 'auto';
+    const seq = ++captionSyncSeqRef.current;
+    const latestClipAtStart =
+      projectsRef.current
+        .find((p) => p.id === activeProject.id)
+        ?.clips.find((c) => c.id === clip.id) || clip;
+    const chosenLang = language || latestClipAtStart.subtitleLanguage || 'auto';
+    // Make sure the newly chosen language is immediately reflected in client state
+    if (language && latestClipAtStart.subtitleLanguage !== language) {
+      handleUpdateClip(clip.id, { subtitleLanguage: language });
+    }
     try {
       const res = await apiFetch(
         `/api/videos/${activeProject.id}/clips/${clip.id}/captions`,
@@ -2093,18 +2276,38 @@ export default function App() {
         error?: string;
       }>(res);
       if (!res.ok) throw new Error(data.error || 'Caption sync failed.');
+      // Drop stale responses if a newer caption sync started after this one
+      if (seq !== captionSyncSeqRef.current) return;
+      const nextCaptions = data.captions || [];
+      if (nextCaptions.length === 0) {
+        throw new Error('No speech or subtitles were detected in this clip.');
+      }
+      const currentClipNow = projectsRef.current
+        .find((p) => p.id === activeProject.id)
+        ?.clips.find((c) => c.id === clip.id);
+      // Never overwrite a newer language the user selected while this request was running
+      const resolvedLang =
+        currentClipNow?.subtitleLanguage && currentClipNow.subtitleLanguage !== chosenLang
+          ? currentClipNow.subtitleLanguage
+          : data.language || chosenLang;
+      if (currentClipNow?.subtitleLanguage && currentClipNow.subtitleLanguage !== chosenLang) {
+        return;
+      }
       handleUpdateClip(clip.id, {
-        captions: data.captions || [],
-        subtitleLanguage: data.language || chosenLang,
+        captions: nextCaptions,
+        subtitleLanguage: resolvedLang,
         captionStyle:
-          clip.captionStyle === 'none'
-            ? clip.cropMode === 'split'
+          (currentClipNow?.captionStyle ?? clip.captionStyle) === 'none'
+            ? (currentClipNow?.cropMode ?? clip.cropMode) === 'split'
               ? 'reaction-pop'
               : 'hormozi'
-            : clip.captionStyle,
+            : currentClipNow?.captionStyle ?? clip.captionStyle,
       });
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Caption sync failed.');
+      if (seq !== captionSyncSeqRef.current) return;
+      const msg = err instanceof Error ? err.message : 'Caption sync failed.';
+      setErrorMessage(msg);
+      throw new Error(msg);
     }
   };
 
@@ -2137,7 +2340,11 @@ export default function App() {
     clip: ClipCandidate,
     mode: OnScreenTextAiMode,
     customPrompt: string,
-    opts?: { preserveExistingOverlayStyle?: boolean; projectId?: string }
+    opts?: {
+      preserveExistingOverlayStyle?: boolean;
+      projectId?: string;
+      language?: SubtitleLanguage;
+    }
   ): Promise<OnScreenTextItem[] | null> => {
     const targetProject =
       (opts?.projectId ? projectsRef.current.find((p) => p.id === opts.projectId) : null) ||
@@ -2160,6 +2367,7 @@ export default function App() {
             category: clip.category,
             mode,
             customPrompt,
+            language: opts?.language || clip.subtitleLanguage || 'auto',
             captions: clip.captions,
           }),
         }
@@ -2179,9 +2387,8 @@ export default function App() {
         handleUpdateClip(clip.id, {
           onScreenTextEnabled: true,
           onScreenTextStyle: clip.onScreenTextStyle || 'white-box',
-          onScreenTextAnimation: clip.onScreenTextAnimation || (mode === 'relatable' ? 'fade-in' : 'none'),
-          onScreenTextPosition:
-            clip.onScreenTextPosition || (mode === 'relatable' ? 'upper-middle' : 'top'),
+          onScreenTextAnimation: clip.onScreenTextAnimation || 'none',
+          onScreenTextPosition: clip.onScreenTextPosition || 'top',
           onScreenTexts: nextTexts,
         });
       }
@@ -2237,6 +2444,7 @@ export default function App() {
   ) => {
     if (!activeProject) return;
     setErrorMessage(null);
+    const seq = ++captionSyncSeqRef.current;
     const chosenLang = opts?.language || clip.subtitleLanguage || 'auto';
     const chosenIntensity = opts?.intensity || 'balanced';
     try {
@@ -2269,9 +2477,20 @@ export default function App() {
         error?: string;
       }>(res);
       if (!res.ok) throw new Error(data.error || 'Failed to regenerate AI edits.');
+      if (seq !== captionSyncSeqRef.current) return;
+      const currentClipNow = projectsRef.current
+        .find((p) => p.id === activeProject.id)
+        ?.clips.find((c) => c.id === clip.id);
+      const languageChangedDuringRun =
+        Boolean(currentClipNow?.subtitleLanguage) &&
+        currentClipNow?.subtitleLanguage !== chosenLang;
       handleUpdateClip(clip.id, {
-        captions: data.captions || [],
-        subtitleLanguage: data.subtitleLanguage || chosenLang,
+        ...(languageChangedDuringRun
+          ? {}
+          : {
+              captions: data.captions || [],
+              subtitleLanguage: data.subtitleLanguage || chosenLang,
+            }),
         captionStyle:
           data.captionStyle ||
           (clip.captionStyle === 'none'
@@ -2288,6 +2507,7 @@ export default function App() {
         sfxCues: data.sfxCues || [],
       });
     } catch (err) {
+      if (seq !== captionSyncSeqRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : 'Failed to regenerate AI edits.');
     }
   };
@@ -2339,6 +2559,7 @@ export default function App() {
     tone: AiRewriteTone,
     options?: {
       platform?: 'all' | 'shorts' | 'reels' | 'tiktok';
+      language?: SubtitleLanguage;
       includeHashtags?: boolean;
       customFocus?: string;
     }
@@ -2356,6 +2577,7 @@ export default function App() {
             hook: clip.hook,
             tone,
             platform: options?.platform || 'all',
+            language: options?.language || clip.subtitleLanguage || 'auto',
             includeHashtags: options?.includeHashtags ?? true,
             customFocus: options?.customFocus || '',
             captions: clip.captions,
@@ -2526,6 +2748,20 @@ export default function App() {
     }
   };
 
+  const handleCancelExport = async () => {
+    const active = activeExportRef.current;
+    if (!active) return;
+    active.cancelled = true;
+    if (!active.jobId) return;
+    try {
+      await apiFetch(`/api/videos/${active.projectId}/export/${active.jobId}/cancel`, {
+        method: 'POST',
+      });
+    } catch {
+      // Polling/close will observe cancellation cleanly even if the cancel request drops.
+    }
+  };
+
   const handleExportClip = async (
     clip: ClipCandidate,
     quality: ExportQuality,
@@ -2534,6 +2770,12 @@ export default function App() {
     if (!activeProject) return null;
     setErrorMessage(null);
     onStage?.('Starting MP4 render...');
+    const exportSession = {
+      projectId: activeProject.id,
+      jobId: null as string | null,
+      cancelled: false,
+    };
+    activeExportRef.current = exportSession;
     try {
       const res = await apiFetch(`/api/videos/${activeProject.id}/export?async=1`, {
         method: 'POST',
@@ -2648,16 +2890,31 @@ export default function App() {
 
       let record: ExportRecord | null = startData.export || null;
       if (!record && startData.jobId) {
+        exportSession.jobId = startData.jobId;
+        if (exportSession.cancelled) {
+          try {
+            await apiFetch(
+              `/api/videos/${activeProject.id}/export/${startData.jobId}/cancel`,
+              { method: 'POST' }
+            );
+          } catch {
+            // ignore
+          }
+          return null;
+        }
         if (startData.stage) onStage?.(startData.stage);
         let transientPollErrors = 0;
         while (!record) {
+          if (exportSession.cancelled) return null;
           await new Promise((r) => setTimeout(r, 1400));
+          if (exportSession.cancelled) return null;
           let stRes: Response;
           try {
             stRes = await apiFetch(
               `/api/videos/${activeProject.id}/export/${startData.jobId}/status`
             );
           } catch (pollErr) {
+            if (exportSession.cancelled) return null;
             transientPollErrors += 1;
             if (transientPollErrors <= 6) {
               await new Promise((r) => setTimeout(r, Math.min(8000, 700 * transientPollErrors)));
@@ -2667,6 +2924,7 @@ export default function App() {
               ? pollErr
               : new Error('Lost connection while checking export status.');
           }
+          if (exportSession.cancelled) return null;
           if ((stRes.status === 429 || (stRes.status >= 500 && stRes.status < 600)) && transientPollErrors < 6) {
             transientPollErrors += 1;
             const waitMs = computeBackoffDelayMs({
@@ -2680,13 +2938,17 @@ export default function App() {
           }
           transientPollErrors = 0;
           const stData = await safeParseJson<{
-            status: 'running' | 'done' | 'error';
+            status: 'running' | 'done' | 'error' | 'cancelled';
             stage?: string;
             export?: ExportRecord;
             error?: string;
           }>(stRes);
           if (!stRes.ok) {
+            if (exportSession.cancelled) return null;
             throw new Error(stData.error || 'Failed to check export status.');
+          }
+          if (stData.status === 'cancelled' || exportSession.cancelled) {
+            return null;
           }
           if (stData.stage) onStage?.(stData.stage);
           if (stData.status === 'error') {
@@ -2698,12 +2960,18 @@ export default function App() {
         }
       }
 
+      if (exportSession.cancelled) return null;
       if (!record) throw new Error('Export did not return a video file.');
       setExportsList((prev) => [record!, ...prev]);
       return record;
     } catch (err) {
+      if (exportSession.cancelled) return null;
       setErrorMessage(err instanceof Error ? err.message : 'Export failed.');
       throw err;
+    } finally {
+      if (activeExportRef.current === exportSession) {
+        activeExportRef.current = null;
+      }
     }
   };
 
@@ -2895,9 +3163,16 @@ export default function App() {
             onReuseProject={handleReuseProject}
             onDeleteProject={handleDeleteProject}
             localVaultEntries={localVaultEntries}
+            localVaultStatus={localVaultStatus}
             restorableVaultEntries={getRestorableVaultEntries(projects, localVaultEntries)}
             onRestoreVaultEntry={handleRestoreVaultEntry}
             onRemoveVaultEntry={handleRemoveVaultEntry}
+            onTogglePinVaultEntry={handleTogglePinVaultEntry}
+            onProtectVaultStorage={handleProtectVaultStorage}
+            onClearUnusedVaultEntries={handleClearUnusedVaultEntries}
+            vaultNotice={vaultNotice}
+            onDismissVaultNotice={() => setVaultNotice(null)}
+            vaultSaveProgress={vaultSaveProgress}
             reuseNotice={reuseNotice}
             onDismissReuseNotice={() => setReuseNotice(null)}
             uploadProgress={uploadProgress}
@@ -2943,6 +3218,7 @@ export default function App() {
             }}
             onUpdateClip={handleUpdateClip}
             onGenerateOnScreenText={handleGenerateOnScreenText}
+            onAiRewriteClip={handleAiRewriteClip}
             canUndo={canUndoClip}
             onUndo={handleUndoClipEdit}
             currentTime={currentTime}
@@ -2953,6 +3229,7 @@ export default function App() {
               setSeekRequest({ time: t, seq: Date.now() });
             }}
             onExportClip={handleExportClip}
+            onCancelExport={handleCancelExport}
             exportsForProject={exportsList.filter((e) => e.projectId === quickEditProject.id)}
             onOpenAdvancedStudio={() => {
               setActiveProjectId(quickEditProject.id);
@@ -3092,6 +3369,7 @@ export default function App() {
             onDetectProjectHooks={handleDetectProjectHooks}
             onDetectClipHook={handleDetectClipHook}
             onExportClip={handleExportClip}
+            onCancelExport={handleCancelExport}
             onReanalyzeProject={handleReanalyze}
             onSwitchVideoMode={handleSwitchVideoMode}
             exportsForProject={exportsList.filter((e) => e.projectId === activeProject.id)}
@@ -3155,6 +3433,7 @@ export default function App() {
           <ExportsView
             exportsList={exportsList}
             activeProject={activeProject}
+            projects={projects}
             onBatchExportTop={handleBatchExportTop}
             onDeleteExport={handleDeleteExport}
           />

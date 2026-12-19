@@ -11,6 +11,7 @@ import {
   Eye,
   Film,
   Gamepad2,
+  Globe,
   Loader2,
   Mic2,
   Plus,
@@ -19,8 +20,10 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Subtitles,
   Trash2,
+  Type,
   Undo2,
   Upload,
   UserSquare2,
@@ -29,6 +32,9 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AiRewriteOption,
+  AiRewritePlatform,
+  AiRewriteTone,
   AspectRatio,
   CampaignAiCheckResult,
   CampaignProfile,
@@ -50,6 +56,7 @@ import type {
   SplitFacecamCandidate,
   SplitFacecamKeyframe,
   StudioContentType,
+  SubtitleLanguage,
   VideoMode,
   VideoProject,
 } from '../types';
@@ -58,6 +65,12 @@ import { StudioExportModal } from './studio/StudioExportModal';
 import { CampaignRulesPanel } from './CampaignRulesPanel';
 import { CampaignProfileModal } from './CampaignProfileModal';
 import { FacecamSelectorModal } from './FacecamSelectorModal';
+import {
+  formatHookLinesFromText,
+  resolveGamingHookBannerConfig,
+} from '../lib/gamingHookBanner';
+import { formatSocialCaptionWithHashtags } from '../lib/captionPhrase';
+import { InlineTitleDescriptionBox } from './InlineTitleDescriptionBox';
 import { apiFetch, safeParseJson } from '../lib/api';
 import {
   duplicateCampaignProfile,
@@ -111,8 +124,23 @@ interface QuickEditWorkspaceProps {
     clip: ClipCandidate,
     mode: OnScreenTextAiMode,
     customPrompt: string,
-    opts?: { preserveExistingOverlayStyle?: boolean; projectId?: string }
+    opts?: {
+      preserveExistingOverlayStyle?: boolean;
+      projectId?: string;
+      language?: SubtitleLanguage;
+    }
   ) => Promise<OnScreenTextItem[] | null>;
+  onAiRewriteClip?: (
+    clip: ClipCandidate,
+    tone: AiRewriteTone,
+    options?: {
+      platform?: AiRewritePlatform;
+      language?: SubtitleLanguage;
+      includeHashtags?: boolean;
+      customFocus?: string;
+      projectId?: string;
+    }
+  ) => Promise<AiRewriteOption[]>;
   canUndo: boolean;
   onUndo?: () => void;
   currentTime: number;
@@ -124,6 +152,7 @@ interface QuickEditWorkspaceProps {
     quality: ExportQuality,
     onStage?: (stage: string) => void
   ) => Promise<ExportRecord | null>;
+  onCancelExport?: () => Promise<void> | void;
   exportsForProject: ExportRecord[];
   onOpenAdvancedStudio: () => void;
   onBackToLibrary: () => void;
@@ -258,6 +287,7 @@ export function QuickEditWorkspace({
   onSelectClip,
   onUpdateClip,
   onGenerateOnScreenText,
+  onAiRewriteClip,
   canUndo,
   onUndo,
   currentTime,
@@ -265,6 +295,7 @@ export function QuickEditWorkspace({
   seekRequest,
   onSeekTo,
   onExportClip,
+  onCancelExport,
   exportsForProject,
   onOpenAdvancedStudio,
   onBackToLibrary,
@@ -289,13 +320,24 @@ export function QuickEditWorkspace({
   const [presetImportError, setPresetImportError] = useState<string | null>(null);
   const [isGeneratingRelatable, setIsGeneratingRelatable] = useState(false);
   const [relatableTonePrompt, setRelatableTonePrompt] = useState('');
+  const [relatableLanguage, setRelatableLanguage] = useState<SubtitleLanguage>(
+    activeClip?.subtitleLanguage || 'auto'
+  );
   const [relatableGenError, setRelatableGenError] = useState<string | null>(null);
+  const [alsoGenTitleDesc, setAlsoGenTitleDesc] = useState(false);
+  const [isGeneratingQeTitleDesc, setIsGeneratingQeTitleDesc] = useState(false);
+  const [qeTitleDescOptionsByClip, setQeTitleDescOptionsByClip] = useState<
+    Record<string, AiRewriteOption[]>
+  >({});
+  const [qeTitleDescError, setQeTitleDescError] = useState<string | null>(null);
   const presetFileInputRef = useRef<HTMLInputElement | null>(null);
   const campaignSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setRelatableGenError(null);
-  }, [activeClip?.id]);
+    setQeTitleDescError(null);
+    setRelatableLanguage(activeClip?.subtitleLanguage || 'auto');
+  }, [activeClip?.id, activeClip?.subtitleLanguage]);
 
   const [contentType, setContentType] = useState<StudioContentType>(
     activeClip?.contentType ||
@@ -315,6 +357,7 @@ export function QuickEditWorkspace({
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportQuality, setExportQuality] = useState<ExportQuality>('1080p');
   const [isExporting, setIsExporting] = useState(false);
+  const [isStoppingExport, setIsStoppingExport] = useState(false);
   const [exportStage, setExportStage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [lastExported, setLastExported] = useState<{
@@ -510,12 +553,60 @@ export function QuickEditWorkspace({
     if (!clipTarget || !onGenerateOnScreenText || isGeneratingRelatable) return;
     setIsGeneratingRelatable(true);
     setRelatableGenError(null);
+    const promptStr = (toneOverride ?? relatableTonePrompt).trim();
+    const shouldAlsoGenMeta = alsoGenTitleDesc && Boolean(onAiRewriteClip);
+    if (shouldAlsoGenMeta) {
+      setIsGeneratingQeTitleDesc(true);
+      setQeTitleDescError(null);
+    }
     try {
-      const promptStr = (toneOverride ?? relatableTonePrompt).trim();
-      const generated = await onGenerateOnScreenText(clipTarget, 'relatable', promptStr, {
-        preserveExistingOverlayStyle: true,
-        projectId: project.id,
-      });
+      const metaPromise =
+        shouldAlsoGenMeta && onAiRewriteClip
+          ? onAiRewriteClip(clipTarget, 'relatable', {
+              platform: 'all',
+              language: relatableLanguage,
+              includeHashtags: true,
+              customFocus: promptStr,
+              projectId: project.id,
+            })
+              .then((opts) => {
+                if (opts && opts.length > 0) {
+                  setQeTitleDescOptionsByClip((prev) => ({
+                    ...prev,
+                    [clipTarget.id]: opts,
+                  }));
+                  const first = opts[0];
+                  onUpdateClip(clipTarget.id, {
+                    title: first.title || clipTarget.title,
+                    hook: first.hook || clipTarget.hook,
+                    socialCaption: formatSocialCaptionWithHashtags(
+                      first.caption || first.hook || '',
+                      first.hashtags,
+                      true
+                    ),
+                  });
+                } else {
+                  setQeTitleDescError('Could not generate title & description right now.');
+                }
+              })
+              .catch((err) => {
+                setQeTitleDescError(
+                  err instanceof Error ? err.message : 'Could not generate title & description.'
+                );
+              })
+              .finally(() => {
+                setIsGeneratingQeTitleDesc(false);
+              })
+          : Promise.resolve();
+
+      const [generated] = await Promise.all([
+        onGenerateOnScreenText(clipTarget, 'relatable', promptStr, {
+          preserveExistingOverlayStyle: true,
+          projectId: project.id,
+          language: relatableLanguage,
+        }),
+        metaPromise,
+      ]);
       if (!generated) {
         setRelatableGenError('Could not generate relatable text right now. Try editing below.');
       }
@@ -626,9 +717,21 @@ export function QuickEditWorkspace({
     return found ? { record: found, isUpToDate: true } : null;
   }, [activeClip, exportsForProject, lastExported]);
 
+  const handleCancelExportClick = async () => {
+    if (!onCancelExport || !isExporting || isStoppingExport) return;
+    setIsStoppingExport(true);
+    setExportStage('Stopping export...');
+    try {
+      await onCancelExport();
+    } catch {
+      // ignore
+    }
+  };
+
   const handleStartExport = async () => {
     if (!activeClip || isExporting) return;
     setIsExporting(true);
+    setIsStoppingExport(false);
     setExportError(null);
     setExportStage('Preparing MP4 render...');
     try {
@@ -646,6 +749,7 @@ export function QuickEditWorkspace({
       setExportError(err instanceof Error ? err.message : 'Failed to export MP4.');
     } finally {
       setIsExporting(false);
+      setIsStoppingExport(false);
       setExportStage(null);
     }
   };
@@ -880,6 +984,19 @@ export function QuickEditWorkspace({
             )}
             <span>{isExporting ? exportStage || 'Exporting...' : 'Export MP4'}</span>
           </button>
+          {isExporting && onCancelExport && (
+            <button
+              type="button"
+              disabled={isStoppingExport}
+              onClick={() => void handleCancelExportClick()}
+              aria-label="Stop export"
+              title="Stop export mid-render"
+              className="h-8 px-2.5 rounded-lg border border-rose-500/60 bg-rose-950/60 hover:bg-rose-900/70 text-rose-100 inline-flex items-center gap-1 text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+              <span>{isStoppingExport ? 'Stopping...' : 'Stop'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -2398,7 +2515,7 @@ export function QuickEditWorkspace({
                             <label htmlFor="qe-hook-text" className="text-xs font-semibold text-white">
                               {hookBannerUsesGamingBar
                                 ? 'Opening Hook Text'
-                                : 'Relatable On-Screen Text'}
+                                : 'On-Screen Text Overlay'}
                             </label>
                             <button
                               type="button"
@@ -2444,34 +2561,74 @@ export function QuickEditWorkspace({
                           ) : (
                             <div className="space-y-2.5">
                               {onGenerateOnScreenText && (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <input
-                                    type="text"
-                                    aria-label="Relatable audience or vibe"
-                                    value={relatableTonePrompt}
-                                    onChange={(e) => setRelatableTonePrompt(e.target.value)}
-                                    placeholder="Audience or vibe (e.g. programmers, overthinking, gamer)..."
-                                    className="flex-1 min-w-[160px] rounded-lg border border-[#2E2A52] bg-[#16132B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={isGeneratingRelatable}
-                                    onClick={() => void handleGenerateRelatableOverlay()}
-                                    className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
-                                  >
-                                    {isGeneratingRelatable ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                                    ) : (
-                                      <Sparkles className="w-3 h-3" aria-hidden="true" />
-                                    )}
-                                    <span>
-                                      {isGeneratingRelatable
-                                        ? 'Generating...'
-                                        : (activeClip.onScreenTexts?.length || 0) > 0
-                                        ? 'Regenerate Relatable'
-                                        : 'Generate Relatable'}
-                                    </span>
-                                  </button>
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center gap-2 rounded-lg border border-[#2E2A52] bg-[#16132B] px-2.5 py-1.5">
+                                    <Globe className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                                    <label
+                                      htmlFor="qe-relatable-language-select"
+                                      className="text-[11px] font-medium text-slate-300 shrink-0"
+                                    >
+                                      Language
+                                    </label>
+                                    <select
+                                      id="qe-relatable-language-select"
+                                      value={relatableLanguage}
+                                      onChange={(e) => {
+                                        const nextLang = e.target.value as SubtitleLanguage;
+                                        setRelatableLanguage(nextLang);
+                                        onUpdateClip(activeClip.id, { subtitleLanguage: nextLang });
+                                      }}
+                                      className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
+                                    >
+                                      <option value="auto" className="bg-[#141226]">Auto (Match Video)</option>
+                                      <option value="en" className="bg-[#141226]">English</option>
+                                      <option value="hinglish" className="bg-[#141226]">Hinglish (Roman Hindi)</option>
+                                      <option value="hi" className="bg-[#141226]">Hindi (हिन्दी)</option>
+                                      <option value="es" className="bg-[#141226]">Spanish (Español)</option>
+                                      <option value="fr" className="bg-[#141226]">French (Français)</option>
+                                      <option value="de" className="bg-[#141226]">German (Deutsch)</option>
+                                    </select>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      aria-label="Relatable audience or vibe"
+                                      value={relatableTonePrompt}
+                                      onChange={(e) => setRelatableTonePrompt(e.target.value)}
+                                      placeholder="Audience or vibe (e.g. programmers, overthinking, gamer)..."
+                                      className="flex-1 min-w-[160px] rounded-lg border border-[#2E2A52] bg-[#16132B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={isGeneratingRelatable}
+                                      onClick={() => void handleGenerateRelatableOverlay()}
+                                      className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+                                    >
+                                      {isGeneratingRelatable ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                                      ) : (
+                                        <Sparkles className="w-3 h-3" aria-hidden="true" />
+                                      )}
+                                      <span>
+                                        {isGeneratingRelatable
+                                          ? 'Generating...'
+                                          : (activeClip.onScreenTexts?.length || 0) > 0
+                                          ? 'Regenerate Relatable'
+                                          : 'Generate Relatable'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                  {onAiRewriteClip && (
+                                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                                      <input
+                                        type="checkbox"
+                                        checked={alsoGenTitleDesc}
+                                        onChange={(e) => setAlsoGenTitleDesc(e.target.checked)}
+                                        className="w-3.5 h-3.5 rounded border-[#2E2A52] bg-[#16132B] accent-sky-500 cursor-pointer"
+                                      />
+                                      <span>Also generate video title &amp; description</span>
+                                    </label>
+                                  )}
                                 </div>
                               )}
 
@@ -2479,15 +2636,19 @@ export function QuickEditWorkspace({
                                 <p className="text-[11px] text-amber-300">{relatableGenError}</p>
                               )}
 
-                              {/* Style & Placement quick options */}
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1">
+                              {/* Style & Placement (same as Studio On-Screen Text Overlay) */}
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-2 gap-1.5">
                                   {(
                                     [
-                                      { id: 'white-box', label: 'White Card' },
-                                      { id: 'minimal', label: 'Minimal' },
+                                      { id: 'ae-crimson-halo', label: 'AE Crimson Halo' },
+                                      { id: 'ae-white-halo', label: 'AE Soft White' },
+                                      { id: 'ae-ember-red', label: 'AE Crimson Neon' },
+                                      { id: 'white-box', label: 'White Label' },
+                                      { id: 'banner', label: 'Dark Banner' },
                                       { id: 'bold-white', label: 'Bold White' },
-                                      { id: 'banner', label: 'Dark Card' },
+                                      { id: 'lime-box', label: 'Lime Box' },
+                                      { id: 'minimal', label: 'Minimal' },
                                     ] as Array<{ id: OnScreenTextStyle; label: string }>
                                   ).map((st) => (
                                     <button
@@ -2496,7 +2657,7 @@ export function QuickEditWorkspace({
                                       onClick={() =>
                                         onUpdateClip(activeClip.id, { onScreenTextStyle: st.id })
                                       }
-                                      className={`px-2 py-1 rounded-md border text-[10px] font-medium cursor-pointer ${
+                                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium text-left cursor-pointer ${
                                         (activeClip.onScreenTextStyle || 'white-box') === st.id
                                           ? 'bg-violet-600 border-violet-500 text-white font-semibold'
                                           : 'bg-[#17142C] border-[#2A2648] text-slate-300 hover:border-violet-400/50'
@@ -2506,11 +2667,12 @@ export function QuickEditWorkspace({
                                     </button>
                                   ))}
                                 </div>
-                                <div className="flex items-center gap-1">
+                                <div className="grid grid-cols-3 gap-1.5">
                                   {(
                                     [
                                       { id: 'top', label: 'Top', y: 12 },
-                                      { id: 'upper-middle', label: 'Upper Mid', y: 20 },
+                                      { id: 'upper-middle', label: 'Upper Mid', y: 25 },
+                                      { id: 'lower-middle', label: 'Lower Mid', y: 72 },
                                     ] as Array<{ id: OnScreenTextPosition; label: string; y: number }>
                                   ).map((pos) => (
                                     <button
@@ -2523,9 +2685,9 @@ export function QuickEditWorkspace({
                                           onScreenTextY: pos.y,
                                         })
                                       }
-                                      className={`px-2 py-1 rounded-md border text-[10px] font-medium cursor-pointer ${
-                                        (activeClip.onScreenTextPosition || 'upper-middle') === pos.id
-                                          ? 'bg-sky-600 border-sky-500 text-white font-semibold'
+                                      className={`px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
+                                        (activeClip.onScreenTextPosition || 'top') === pos.id
+                                          ? 'bg-violet-600 border-violet-500 text-white font-semibold'
                                           : 'bg-[#17142C] border-[#2A2648] text-slate-300'
                                       }`}
                                     >
@@ -2538,38 +2700,128 @@ export function QuickEditWorkspace({
                               {/* Timed On-Screen Text Moments */}
                               {(activeClip.onScreenTexts?.length || 0) > 0 ? (
                                 <div className="space-y-1.5">
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const first = (activeClip.onScreenTexts || []).find((t) =>
+                                          t.text.trim()
+                                        );
+                                        if (!first) return;
+                                        onUpdateClip(activeClip.id, {
+                                          onScreenTextEnabled: true,
+                                          onScreenTexts: (activeClip.onScreenTexts || []).map((t) =>
+                                            t.id === first.id ? { ...t, text: first.text.trim() } : t
+                                          ),
+                                        });
+                                        onSeekTo?.(first.start);
+                                      }}
+                                      className="py-1.5 px-2 rounded-lg border border-[#312C56] bg-[#17142C] hover:border-emerald-400/50 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-emerald-200 hover:text-white cursor-pointer"
+                                      title="Show this relatable text in On-Screen Text overlay"
+                                    >
+                                      <Type className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                                      <span className="truncate">Push to On-Screen</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const firstText = (activeClip.onScreenTexts || [])[0]?.text?.trim();
+                                        if (!firstText) return;
+                                        const baseBanner = resolveGamingHookBannerConfig(
+                                          activeClip.gamingHookBanner
+                                        );
+                                        onUpdateClip(activeClip.id, {
+                                          gamingHookBanner: {
+                                            ...baseBanner,
+                                            enabled: true,
+                                            text: formatHookLinesFromText(firstText),
+                                          },
+                                        });
+                                      }}
+                                      className="py-1.5 px-2 rounded-lg border border-[#312C56] bg-[#17142C] hover:border-violet-400/50 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-violet-200 hover:text-white cursor-pointer"
+                                      title="Push the first relatable text into the Top Hook Banner"
+                                    >
+                                      <Gamepad2 className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                                      <span className="truncate">Push to Hook Banner</span>
+                                    </button>
+                                  </div>
                                   {(activeClip.onScreenTexts || []).map((item, idx) => (
                                     <div
                                       key={item.id}
                                       className="rounded-lg border border-[#262344] bg-[#141226] p-2 space-y-1"
                                     >
-                                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                                        <button
-                                          type="button"
-                                          onClick={() => onSeekTo?.(item.start)}
-                                          className="hover:text-violet-300 cursor-pointer tabular-nums"
-                                          title="Seek preview to this moment"
-                                        >
-                                          Moment {idx + 1} · {formatTimecode(item.start, true)} →{' '}
-                                          {formatTimecode(item.end, true)}
-                                        </button>
-                                        {(activeClip.onScreenTexts?.length || 0) > 1 && (
+                                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
                                           <button
                                             type="button"
-                                            aria-label={`Remove on-screen text ${idx + 1}`}
-                                            onClick={() =>
-                                              onUpdateClip(activeClip.id, {
-                                                onScreenTexts: (activeClip.onScreenTexts || []).filter(
-                                                  (t) => t.id !== item.id
-                                                ),
-                                              })
-                                            }
-                                            className="text-slate-500 hover:text-red-400 cursor-pointer"
+                                            onClick={() => onSeekTo?.(item.start)}
+                                            className="hover:text-violet-300 cursor-pointer tabular-nums"
+                                            title="Seek preview to this moment"
                                           >
-                                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                            Moment {idx + 1} · {formatTimecode(item.start, true)} →{' '}
+                                            {formatTimecode(item.end, true)}
                                           </button>
-                                        )}
-                                      </div>
+                                          <div className="flex items-center gap-2 font-sans">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const txt = item.text.trim();
+                                                if (!txt) return;
+                                                onUpdateClip(activeClip.id, {
+                                                  onScreenTextEnabled: true,
+                                                  onScreenTexts: (
+                                                    activeClip.onScreenTexts || []
+                                                  ).map((t) =>
+                                                    t.id === item.id ? { ...t, text: txt } : t
+                                                  ),
+                                                });
+                                                onSeekTo?.(item.start);
+                                              }}
+                                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+                                              title="Show this relatable text in On-Screen Text overlay"
+                                            >
+                                              <Type className="w-2.5 h-2.5" aria-hidden="true" />
+                                              <span>On-Screen</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const txt = item.text.trim();
+                                                if (!txt) return;
+                                                const baseBanner = resolveGamingHookBannerConfig(
+                                                  activeClip.gamingHookBanner
+                                                );
+                                                onUpdateClip(activeClip.id, {
+                                                  gamingHookBanner: {
+                                                    ...baseBanner,
+                                                    enabled: true,
+                                                    text: formatHookLinesFromText(txt),
+                                                  },
+                                                });
+                                              }}
+                                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-300 hover:text-white cursor-pointer"
+                                              title="Push this relatable text to Hook Banner"
+                                            >
+                                              <Gamepad2 className="w-2.5 h-2.5" aria-hidden="true" />
+                                              <span>Hook Banner</span>
+                                            </button>
+                                            {(activeClip.onScreenTexts?.length || 0) > 1 && (
+                                              <button
+                                                type="button"
+                                                aria-label={`Remove on-screen text ${idx + 1}`}
+                                                onClick={() =>
+                                                  onUpdateClip(activeClip.id, {
+                                                    onScreenTexts: (
+                                                      activeClip.onScreenTexts || []
+                                                    ).filter((t) => t.id !== item.id),
+                                                  })
+                                                }
+                                                className="text-slate-500 hover:text-red-400 cursor-pointer"
+                                              >
+                                                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
                                       <input
                                         id={idx === 0 ? 'qe-hook-text' : undefined}
                                         type="text"
@@ -2628,6 +2880,24 @@ export function QuickEditWorkspace({
                                 <Plus className="w-3 h-3" aria-hidden="true" />
                                 <span>Add Timed Moment</span>
                               </button>
+
+                              {onAiRewriteClip && (
+                                <div className="pt-1 border-t border-[#221E3D]">
+                                  <InlineTitleDescriptionBox
+                                    clip={activeClip}
+                                    projectId={project.id}
+                                    language={relatableLanguage}
+                                    tone="relatable"
+                                    customFocus={relatableTonePrompt}
+                                    idPrefix="qe-relatable"
+                                    isExternalGenerating={isGeneratingQeTitleDesc}
+                                    externalOptions={qeTitleDescOptionsByClip[activeClip.id]}
+                                    externalError={qeTitleDescError}
+                                    onUpdateClip={onUpdateClip}
+                                    onGenerateTitleAndDescription={onAiRewriteClip}
+                                  />
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -2825,9 +3095,11 @@ export function QuickEditWorkspace({
         onExportQualityChange={setExportQuality}
         onUpdateClip={onUpdateClip}
         isExporting={isExporting}
+        isStoppingExport={isStoppingExport}
         exportStage={exportStage}
         exportError={exportError}
         onStartExport={handleStartExport}
+        onCancelExport={onCancelExport ? () => void handleCancelExportClick() : undefined}
         onDownloadSrt={handleDownloadSrt}
         latestExportForActive={latestExportForActive}
         isDownloadingExport={isDownloadingExport}

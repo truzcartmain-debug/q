@@ -325,7 +325,7 @@ export function applyQuickEditPresetToClip(
     );
     nextOnScreenTexts =
       existingNonClickbait.length > 0
-        ? existingNonClickbait
+        ? existingNonClickbait.slice(0, 1)
         : buildContextAwareRelatableFallback({
             startTime: clip.startTime,
             endTime: clip.endTime,

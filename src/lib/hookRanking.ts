@@ -1,4 +1,4 @@
-import type { ClipCandidate, HookAnalysis, HookType } from '../types';
+import type { ClipCandidate, HookAnalysis, HookType } from '../types.ts';
 
 export const HOOK_PRIORITY_THRESHOLD = 80;
 
