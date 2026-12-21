@@ -48,6 +48,8 @@ import {
   OnScreenTextItem,
   OnScreenTextStyle,
   SavedClipPreset,
+  SavedSignatureAsset,
+  SignatureConfig,
   SfxId,
   SkullFramingMode,
   SplitRegionConfig,
@@ -60,6 +62,7 @@ import {
   WatermarkConfig,
   WatermarkPosition,
 } from '../../types';
+import { SignaturePanel } from '../SignaturePanel';
 import { apiFetch, apiUrl } from '../../lib/api';
 import { AI_EDIT_STYLES } from '../../lib/autoEditTimeline';
 import { computeBackgroundMusicPlan, formatMusicClock } from '../../lib/backgroundMusic';
@@ -162,6 +165,11 @@ export interface StudioLeftSidebarProps {
   authUser: AuthUser | null;
   onOpenAuth?: () => void;
   onApplyWatermarkToAll?: (watermark: WatermarkConfig | undefined) => void;
+  onApplySignatureToAll?: (signature: SignatureConfig | undefined) => void;
+  savedSignatures?: SavedSignatureAsset[];
+  onSaveSignature?: (asset: SavedSignatureAsset) => void;
+  onDeleteSavedSignature?: (id: string) => void;
+  onOpenBatchExport?: (clipIds: string[]) => void;
   resizeWatermarkImageToPng: (file: File) => Promise<string>;
   savedPresets: SavedClipPreset[];
   onSavePreset?: (
@@ -235,6 +243,11 @@ export function StudioLeftSidebar({
   authUser,
   onOpenAuth,
   onApplyWatermarkToAll,
+  onApplySignatureToAll,
+  savedSignatures = [],
+  onSaveSignature,
+  onDeleteSavedSignature,
+  onOpenBatchExport,
   resizeWatermarkImageToPng,
   savedPresets,
   onSavePreset,
@@ -263,6 +276,7 @@ export function StudioLeftSidebar({
   const [watermarkDragOver, setWatermarkDragOver] = useState(false);
   const [watermarkAppliedNote, setWatermarkAppliedNote] = useState(false);
   const [watermarkError, setWatermarkError] = useState<string | null>(null);
+  const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
   const [presetNameInput, setPresetNameInput] = useState('');
   const [isSavingPreset, setIsSavingPreset] = useState(false);
   const [presetFeedback, setPresetFeedback] = useState<string | null>(null);
@@ -945,6 +959,39 @@ export function StudioLeftSidebar({
               </div>
             ) : (
               <div className="space-y-2">
+                {onOpenBatchExport && sortedClips.length > 0 && (
+                  <div className="flex items-center justify-between gap-1.5 rounded-lg border border-[#232040] bg-[#0B0A17] px-2 py-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setBatchSelectedIds(project.clips.map((c) => c.id))}
+                        className="text-[10px] font-medium text-slate-300 hover:text-white cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      {batchSelectedIds.length > 0 && (
+                        <>
+                          <span className="text-slate-600">·</span>
+                          <button
+                            type="button"
+                            onClick={() => setBatchSelectedIds([])}
+                            className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={batchSelectedIds.length === 0}
+                      onClick={() => onOpenBatchExport(batchSelectedIds)}
+                      className="px-2 py-1 rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-[10px] font-semibold text-white cursor-pointer"
+                    >
+                      Export ({batchSelectedIds.length})
+                    </button>
+                  </div>
+                )}
                 {sortedClips.map((clip, index) => {
                   const isActive = clip.id === activeClip.id;
                   const hookScore = getEffectiveHookScore(clip);
@@ -970,16 +1017,29 @@ export function StudioLeftSidebar({
                           : 'bg-[#131124] border-[#232040] hover:border-violet-400/50 hover:bg-[#17142E]'
                       }`}
                     >
-                      <span
-                        aria-hidden="true"
-                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
-                          isActive
-                            ? 'bg-violet-600 border-violet-400 text-white'
+                      <button
+                        type="button"
+                        aria-label={`Select ${clip.title} for batch export`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setBatchSelectedIds((prev) =>
+                            prev.includes(clip.id)
+                              ? prev.filter((id) => id !== clip.id)
+                              : [...prev, clip.id]
+                          );
+                        }}
+                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border cursor-pointer ${
+                          batchSelectedIds.includes(clip.id) || isActive
+                            ? batchSelectedIds.includes(clip.id)
+                              ? 'bg-emerald-600 border-emerald-400 text-white'
+                              : 'bg-violet-600/40 border-violet-400 text-white'
                             : 'border-[#393363] bg-[#0B0A17]'
                         }`}
                       >
-                        {isActive && <Check className="w-3 h-3" />}
-                      </span>
+                        {(batchSelectedIds.includes(clip.id) || isActive) && (
+                          <Check className="w-3 h-3" />
+                        )}
+                      </button>
 
                       <div className="w-14 h-11 rounded-lg overflow-hidden bg-[#080712] border border-[#2D2850] shrink-0 relative flex items-center justify-center">
                         <Film className="w-4 h-4 text-slate-600" aria-hidden="true" />
@@ -2171,6 +2231,19 @@ export function StudioLeftSidebar({
                     : `Apply Watermark to All ${project.clips.length} Clips`}
                 </button>
               )}
+            </div>
+
+            {/* Independent Creator Signature / Sign Overlay */}
+            <div className="rounded-xl border border-[#242042] bg-[#0F0D1F] p-3">
+              <SignaturePanel
+                signature={activeClip.signature}
+                clipDuration={Math.max(1, activeClip.endTime - activeClip.startTime)}
+                savedSignatures={savedSignatures}
+                onChange={(nextSig) => onUpdateClip(activeClip.id, { signature: nextSig })}
+                onSaveSignature={onSaveSignature || (() => undefined)}
+                onDeleteSavedSignature={onDeleteSavedSignature || (() => undefined)}
+                onApplyToAll={onApplySignatureToAll}
+              />
             </div>
 
             {/* Saved Branding Presets */}

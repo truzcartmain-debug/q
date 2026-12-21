@@ -33,6 +33,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { EffectLayersPanel } from '../EffectLayersPanel';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -3569,6 +3570,22 @@ export function StudioRightInspector({
 
     return (
       <div className="space-y-3 animate-ui-enter">
+        {/* Stackable Timeline Effect Layers */}
+        <CollapsibleToolGroup
+          title="Stacked Effect Layers"
+          summary={`${(activeClip.effectLayers || []).filter((l) => l.enabled).length} active`}
+          icon={Wand2}
+          defaultOpen={(activeClip.effectLayers?.length || 0) > 0}
+        >
+          <EffectLayersPanel
+            layers={activeClip.effectLayers || []}
+            clipDuration={Math.max(1, activeClip.endTime - activeClip.startTime)}
+            onChange={(nextLayers) =>
+              onUpdateClip(activeClip.id, { effectLayers: nextLayers })
+            }
+          />
+        </CollapsibleToolGroup>
+
         {/* Color Grading & 4K CC */}
         <CollapsibleToolGroup
           title="Color Grading & Filters"

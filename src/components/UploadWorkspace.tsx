@@ -62,6 +62,11 @@ import {
   downloadPresetJsonFile,
   makePresetExportFilename,
 } from '../lib/presets';
+import {
+  detectPresetRequirements,
+  listAllAvailablePresets,
+  resolveUnifiedPresetById,
+} from '../lib/presetWorkflow';
 import { CompactNumberInput } from './CompactNumberInput';
 import { AI_EDIT_STYLES } from '../lib/autoEditTimeline';
 import {
@@ -1761,13 +1766,10 @@ export function UploadWorkspace({
                   <CollapsibleToolGroup
                     title="Studio Preset & Auto-Layers"
                     summary={
-                      selectedPresetId && savedPresets.some((p) => p.id === selectedPresetId)
-                        ? savedPresets.find((p) => p.id === selectedPresetId)?.name
-                        : autoAnalyze
-                        ? 'Auto-Analyze ON'
-                        : 'Manual Clip'
+                      resolveUnifiedPresetById(selectedPresetId, savedPresets)?.name ||
+                      (autoAnalyze ? 'Auto-Analyze ON' : 'Manual Clip')
                     }
-                    subtitle="Reusable JSON presets, auto-subtitles, hook text & AI SFX toggles"
+                    subtitle="Built-in & JSON presets, auto-subtitles, hook text & AI SFX toggles"
                     tooltip="Apply a portable Studio preset and configure automatic clip detection, captions, and SFX"
                     icon={Layers}
                     defaultOpen={true}
@@ -1838,21 +1840,82 @@ export function UploadWorkspace({
                         </div>
                       </div>
 
-                      {onSelectPresetId && (
-                        <select
-                          id="upload-saved-preset"
-                          value={selectedPresetId}
-                          onChange={(e) => onSelectPresetId(e.target.value)}
-                          className="w-full rounded-lg border border-[#312C56] bg-[#1B1833] px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
-                        >
-                          <option value="">Default — No preset override</option>
-                          {savedPresets.map((preset) => (
-                            <option key={preset.id} value={preset.id}>
-                              {preset.name} ({describePresetSettings(preset.settings)})
-                            </option>
-                          ))}
-                        </select>
-                      )}
+                      {onSelectPresetId && (() => {
+                        const allPresets = listAllAvailablePresets(savedPresets);
+                        const builtIns = allPresets.filter((p) => p.isBuiltIn);
+                        const customs = allPresets.filter((p) => !p.isBuiltIn);
+                        return (
+                          <select
+                            id="upload-saved-preset"
+                            value={selectedPresetId}
+                            onChange={(e) => onSelectPresetId(e.target.value)}
+                            className="w-full rounded-lg border border-[#312C56] bg-[#1B1833] px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
+                          >
+                            <option value="">Default — No preset override</option>
+                            {builtIns.length > 0 && (
+                              <optgroup label="Built-In Presets">
+                                {builtIns.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name} ({p.tags.join(' · ')})
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {customs.length > 0 && (
+                              <optgroup label="Saved Custom Presets">
+                                {customs.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name} ({describePresetSettings(p.settings)})
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                          </select>
+                        );
+                      })()}
+
+                      {(() => {
+                        const activeUnified = resolveUnifiedPresetById(selectedPresetId, savedPresets);
+                        if (!activeUnified) return null;
+                        const reqs = detectPresetRequirements(activeUnified);
+                        return (
+                          <div className="flex flex-wrap gap-1 pt-0.5 text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 font-medium">
+                              {activeUnified.settings.aspectRatio}
+                            </span>
+                            {reqs.requiresSplitScreen && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 font-medium">
+                                Split-Screen
+                              </span>
+                            )}
+                            {reqs.requiresFacecamDetection && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 font-medium">
+                                Auto Facecam Detect
+                              </span>
+                            )}
+                            {reqs.requiresContinuousOnScreenText && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-medium">
+                                Continuous Text
+                              </span>
+                            )}
+                            {reqs.hasEffects && (
+                              <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-200 font-medium">
+                                Effects
+                              </span>
+                            )}
+                            {reqs.hasSfx && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-medium">
+                                SFX
+                              </span>
+                            )}
+                            {reqs.hasSignature && (
+                              <span className="px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-200 font-medium">
+                                Signature
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {presetNotice && (
                         <p
@@ -1866,8 +1929,8 @@ export function UploadWorkspace({
                       )}
 
                       <p className="text-[11px] text-slate-400">
-                        {selectedPresetId && savedPresets.some((p) => p.id === selectedPresetId)
-                          ? 'New clips created from this video will automatically use this preset.'
+                        {resolveUnifiedPresetById(selectedPresetId, savedPresets)
+                          ? 'AI clip detection and generated clips will automatically follow this preset configuration.'
                           : 'Upload an exported .klipcut-preset.json file to apply your Studio setup on any device.'}
                       </p>
                     </div>

@@ -32,6 +32,8 @@ import {
   OnScreenTextAiMode,
   OnScreenTextItem,
   SavedClipPreset,
+  SavedSignatureAsset,
+  SignatureConfig,
   SfxIntensity,
   SubtitleLanguage,
   UserSavedData,
@@ -69,6 +71,17 @@ import {
   saveLocalPresets,
   saveSelectedUploadPresetId,
 } from './lib/presets';
+import {
+  applyUnifiedPresetToClip,
+  computePresetUserOverrides,
+  detectPresetRequirements,
+  resolveUnifiedPresetById,
+} from './lib/presetWorkflow';
+import {
+  loadLocalSignatures,
+  mergeSignatureLists,
+  saveLocalSignatures,
+} from './lib/signatures';
 import {
   loadLocalCampaigns,
   saveLocalCampaigns,
@@ -331,6 +344,9 @@ export default function App() {
   const [activeCustomSkullId, setActiveCustomSkullId] = useState<string>(() =>
     loadActiveSkullId()
   );
+  const [savedSignatures, setSavedSignatures] = useState<SavedSignatureAsset[]>(() =>
+    loadLocalSignatures()
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const captionSyncSeqRef = useRef<number>(0);
@@ -397,6 +413,7 @@ export default function App() {
       selectedUploadPresetId?: string;
       customSkulls?: CustomSkullAsset[];
       activeCustomSkullId?: string;
+      savedSignatures?: SavedSignatureAsset[];
     }) => {
       if (!authUser) return;
       if (userDataSyncTimerRef.current) {
@@ -821,6 +838,14 @@ export default function App() {
             } else {
               setSelectedUploadPresetId(loadSelectedUploadPresetId(signedInUser.id));
             }
+            if (Array.isArray(userDataRes.data?.savedSignatures)) {
+              const mergedSigs = mergeSignatureLists(
+                userDataRes.data.savedSignatures,
+                loadLocalSignatures(signedInUser.id)
+              );
+              setSavedSignatures(mergedSigs);
+              saveLocalSignatures(mergedSigs, signedInUser.id);
+            }
           } catch {
             const localUserPresets = loadLocalPresets(signedInUser.id);
             setSavedPresets(localUserPresets);
@@ -829,6 +854,7 @@ export default function App() {
             setActiveCustomSkullId(
               loadActiveSkullId(signedInUser.id) || localUserSkulls[0]?.id || ''
             );
+            setSavedSignatures(loadLocalSignatures(signedInUser.id));
           } finally {
             skipNextUserDataSyncRef.current = false;
           }
@@ -917,6 +943,15 @@ export default function App() {
       setSelectedUploadPresetId(nextUploadPresetId);
       saveSelectedUploadPresetId(nextUploadPresetId, user.id);
 
+      if (Array.isArray(data.savedSignatures)) {
+        const mergedSigs = mergeSignatureLists(
+          data.savedSignatures,
+          [...savedSignatures, ...loadLocalSignatures(user.id)]
+        );
+        setSavedSignatures(mergedSigs);
+        saveLocalSignatures(mergedSigs, user.id);
+      }
+
       if (
         merged.length > serverPresets.length ||
         mergedSkulls.length > serverSkulls.length ||
@@ -932,6 +967,9 @@ export default function App() {
             selectedUploadPresetId: nextUploadPresetId,
             customSkulls: mergedSkulls,
             activeCustomSkullId: nextActiveSkullId,
+            savedSignatures: Array.isArray(data.savedSignatures)
+              ? mergeSignatureLists(data.savedSignatures, savedSignatures)
+              : savedSignatures,
           }),
         }).catch(() => undefined);
       }
@@ -970,13 +1008,30 @@ export default function App() {
   const runAnalysis = useCallback(
     async (projectId: string, customSettings?: AnalysisSettings) => {
       const cfg = customSettings || settings;
-      setAnalyzingStage('Starting AI viral clip analysis...');
+      const unifiedPreset = resolveUnifiedPresetById(selectedUploadPresetId, savedPresets);
+      const presetReqs = detectPresetRequirements(unifiedPreset);
+      const analysisPayload: AnalysisSettings = unifiedPreset
+        ? {
+            ...cfg,
+            videoMode: presetReqs.recommendedVideoMode || cfg.videoMode,
+            aspectRatio: unifiedPreset.settings.aspectRatio || cfg.aspectRatio,
+            autoSfx: unifiedPreset.settings.sfxEnabled ?? cfg.autoSfx,
+            presetId: unifiedPreset.id,
+            presetName: unifiedPreset.name,
+            presetConfig: unifiedPreset.settings,
+          }
+        : cfg;
+      setAnalyzingStage(
+        unifiedPreset
+          ? `Starting AI analysis with "${unifiedPreset.name}" preset...`
+          : 'Starting AI viral clip analysis...'
+      );
       setErrorMessage(null);
       try {
         const startRes = await apiFetch(`/api/videos/${projectId}/analyze`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cfg),
+          body: JSON.stringify(analysisPayload),
         });
         const startData = await safeParseJson<{ error?: string; stage?: string }>(startRes);
         if (!startRes.ok) {
@@ -1035,15 +1090,124 @@ export default function App() {
           }
         }
 
-        const activePreset = savedPresets.find((p) => p.id === selectedUploadPresetId);
-        if (activePreset && updatedProject.clips.length > 0) {
-          const styledClips = updatedProject.clips.map((c) =>
-            applyPresetSettingsToClip(c, activePreset.settings)
+        if (unifiedPreset && updatedProject.clips.length > 0) {
+          let styledClips = updatedProject.clips.map((c) =>
+            applyUnifiedPresetToClip(c, unifiedPreset)
           );
-          const nextMode: VideoMode =
-            activePreset.settings.cropMode === 'split'
-              ? 'streamer'
-              : activePreset.settings.videoMode || updatedProject.videoMode || 'standard';
+          const nextMode: VideoMode = presetReqs.recommendedVideoMode;
+
+          // Auto-detect streamer facecam for split-screen presets (and flag low confidence for manual selection)
+          if (presetReqs.requiresFacecamDetection) {
+            setAnalyzingStage('Detecting streamer facecam for split-screen...');
+            const updatedForFacecam: ClipCandidate[] = [];
+            for (const c of styledClips) {
+              try {
+                const detRes = await apiFetch(
+                  `/api/videos/${updatedProject.id}/clips/${c.id}/detect-facecam`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ startTime: c.startTime, endTime: c.endTime }),
+                  }
+                );
+                const detData = await safeParseJson<{
+                  detected?: boolean;
+                  status?: 'detected' | 'uncertain' | 'failed';
+                  confidence?: number;
+                  warning?: string;
+                  splitTopCrop?: ClipCandidate['splitTopCrop'];
+                  candidates?: ClipCandidate['facecamCandidates'];
+                }>(detRes);
+                if (detRes.ok && detData.detected && detData.splitTopCrop) {
+                  const rawConf = detData.confidence ?? 0;
+                  const lowConfidence = detData.status === 'uncertain' || rawConf < 0.6;
+                  const confTier: ClipCandidate['facecamDetectionConfidence'] =
+                    rawConf >= 0.8 ? 'high' : rawConf >= 0.55 ? 'medium' : 'low';
+                  updatedForFacecam.push({
+                    ...c,
+                    splitTopCrop: detData.splitTopCrop,
+                    facecamAutoDetected: !lowConfidence,
+                    facecamDetectionStatus: lowConfidence ? 'uncertain' : 'detected',
+                    facecamDetectionConfidence: confTier,
+                    facecamDetectionWarning:
+                      detData.warning ||
+                      (lowConfidence
+                        ? 'Low confidence facecam detection — please verify or draw the facecam box manually.'
+                        : undefined),
+                    facecamCandidates: detData.candidates,
+                  });
+                } else {
+                  const rawConf = detData.confidence ?? 0;
+                  const confTier: ClipCandidate['facecamDetectionConfidence'] =
+                    rawConf >= 0.8 ? 'high' : rawConf >= 0.55 ? 'medium' : 'low';
+                  updatedForFacecam.push({
+                    ...c,
+                    facecamAutoDetected: false,
+                    facecamDetectionStatus: detData.status || 'failed',
+                    facecamDetectionConfidence: confTier,
+                    facecamDetectionWarning:
+                      detData.warning ||
+                      'Could not confidently locate streamer facecam — please select it manually.',
+                    facecamCandidates: detData.candidates,
+                  });
+                }
+              } catch {
+                updatedForFacecam.push({
+                  ...c,
+                  facecamAutoDetected: false,
+                  facecamDetectionStatus: 'failed',
+                  facecamDetectionConfidence: 'low',
+                  facecamDetectionWarning: 'Facecam auto-detection unavailable — please select manually.',
+                });
+              }
+            }
+            styledClips = updatedForFacecam;
+          }
+
+          // Auto-generate continuous relatable on-screen text when preset enables it
+          if (presetReqs.requiresContinuousOnScreenText) {
+            setAnalyzingStage('Generating continuous relatable on-screen text...');
+            const updatedForText: ClipCandidate[] = [];
+            for (const c of styledClips) {
+              try {
+                const ostRes = await apiFetch(
+                  `/api/videos/${updatedProject.id}/clips/${c.id}/onscreen-text`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      startTime: c.startTime,
+                      endTime: c.endTime,
+                      mode: 'relatable',
+                      continuous: true,
+                      title: c.title,
+                      hook: c.hook,
+                      reason: c.reason,
+                      category: c.category,
+                      language: c.subtitleLanguage || 'auto',
+                      captions: c.captions,
+                    }),
+                  }
+                );
+                const ostData = await safeParseJson<{
+                  onScreenTexts?: OnScreenTextItem[];
+                }>(ostRes);
+                if (ostRes.ok && Array.isArray(ostData.onScreenTexts) && ostData.onScreenTexts.length > 0) {
+                  updatedForText.push({
+                    ...c,
+                    onScreenTextEnabled: true,
+                    onScreenTexts: ostData.onScreenTexts,
+                  });
+                } else {
+                  updatedForText.push(c);
+                }
+              } catch {
+                updatedForText.push(c);
+              }
+            }
+            styledClips = updatedForText;
+          }
+
           updatedProject = {
             ...updatedProject,
             videoMode: nextMode,
@@ -1701,6 +1865,14 @@ export default function App() {
         prevClips.map((c) => {
           if (c.id !== clipId) return c;
           const nextClip: ClipCandidate = { ...c, ...patch };
+          // Track manual user overrides against preset origin so user edits are never silently lost
+          if (
+            nextClip.presetOrigin &&
+            patch.presetOrigin === undefined &&
+            patch.userOverrides === undefined
+          ) {
+            nextClip.userOverrides = computePresetUserOverrides(nextClip, nextClip.presetOrigin);
+          }
           if (
             nextClip.endingEffect === 'skull' &&
             !nextClip.skullConfig?.customImageDataUrl &&
@@ -1834,6 +2006,41 @@ export default function App() {
         })),
       { coalesceKey: 'watermark-all' }
     );
+  };
+
+  const handleApplySignatureToAll = (signature: SignatureConfig | undefined) => {
+    if (!activeProject) return;
+    commitClipsWithHistory(
+      activeProject.id,
+      (prevClips) =>
+        prevClips.map((c) => ({
+          ...c,
+          signature: signature ? { ...signature } : undefined,
+        })),
+      { coalesceKey: 'signature-all' }
+    );
+  };
+
+  const handleSaveSignature = (asset: SavedSignatureAsset) => {
+    setSavedSignatures((prev) => {
+      const next = [asset, ...prev.filter((s) => s.id !== asset.id)].slice(0, 25);
+      saveLocalSignatures(next, authUser?.id);
+      if (authUser) {
+        queueUserDataSync({ savedSignatures: next });
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteSavedSignature = (id: string) => {
+    setSavedSignatures((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      saveLocalSignatures(next, authUser?.id);
+      if (authUser) {
+        queueUserDataSync({ savedSignatures: next });
+      }
+      return next;
+    });
   };
 
   const handleSavePreset = async (
@@ -2880,6 +3087,8 @@ export default function App() {
           censorProfanity: Boolean(clip.censorProfanity),
           pinnedTag: clip.pinnedTag || '',
           watermark: clip.watermark,
+          signature: clip.signature,
+          effectLayers: clip.effectLayers,
           captionStyle: clip.captionStyle,
           captionAnimation: clip.captionAnimation || 'word-pop',
           neonOutlineConfig: clip.neonOutlineConfig,
@@ -3181,6 +3390,8 @@ export default function App() {
           <HomeLandingPage
             user={authUser}
             savedPresets={savedPresets}
+            selectedUploadPresetId={selectedUploadPresetId}
+            onSelectUploadPresetId={handleSelectUploadPresetId}
             projectCount={projects.length}
             sampleLoading={sampleLoading}
             onStartEditingFree={() => setActiveTab('library')}
@@ -3284,6 +3495,10 @@ export default function App() {
             onDeleteCampaign={handleDeleteCampaign}
             onSelectProjectCampaign={handleSelectProjectCampaign}
             savedPresets={savedPresets}
+            savedSignatures={savedSignatures}
+            onSaveSignature={handleSaveSignature}
+            onDeleteSavedSignature={handleDeleteSavedSignature}
+            onApplySignatureToAll={handleApplySignatureToAll}
             onSavePreset={handleSavePreset}
             onImportPresets={handleImportPresets}
             onApplySavedPresetToClip={handleApplyPresetToClip}
@@ -3421,6 +3636,10 @@ export default function App() {
             onUndo={handleUndoClipEdit}
             onRedo={handleRedoClipEdit}
             onApplyWatermarkToAll={handleApplyWatermarkToAll}
+            onApplySignatureToAll={handleApplySignatureToAll}
+            savedSignatures={savedSignatures}
+            onSaveSignature={handleSaveSignature}
+            onDeleteSavedSignature={handleDeleteSavedSignature}
             authUser={authUser}
             onOpenAuth={() => setAuthModalOpen(true)}
             savedPresets={savedPresets}

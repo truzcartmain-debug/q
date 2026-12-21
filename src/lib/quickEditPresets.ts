@@ -6,8 +6,9 @@ import type {
 } from '../types.ts';
 import { applyPresetSettingsToClip } from './presets.ts';
 import {
-  buildContextAwareRelatableFallback,
+  buildContinuousRelatableOnScreenTexts,
   isGenericClickbaitText,
+  sanitizeRelatableOnScreenTexts,
 } from './relatableOnScreenText.ts';
 
 export type QuickEditPresetCategory = 'All' | 'Streamer' | 'Custom';
@@ -320,21 +321,22 @@ export function applyQuickEditPresetToClip(
 
   let nextOnScreenTexts: OnScreenTextItem[] | undefined = clip.onScreenTexts;
   if (preset.id === RELATABLE_ON_SCREEN_TEXT_PRESET_ID) {
+    const relCtx = {
+      startTime: clip.startTime,
+      endTime: clip.endTime,
+      title: clip.title,
+      hook: clip.hook,
+      reason: clip.reason,
+      category: clip.category,
+      captions: clip.captions,
+    };
     const existingNonClickbait = (clip.onScreenTexts || []).filter(
       (item) => item?.text?.trim() && !isGenericClickbaitText(item.text)
     );
     nextOnScreenTexts =
       existingNonClickbait.length > 0
-        ? existingNonClickbait.slice(0, 1)
-        : buildContextAwareRelatableFallback({
-            startTime: clip.startTime,
-            endTime: clip.endTime,
-            title: clip.title,
-            hook: clip.hook,
-            reason: clip.reason,
-            category: clip.category,
-            captions: clip.captions,
-          });
+        ? sanitizeRelatableOnScreenTexts(existingNonClickbait, relCtx, { continuous: true })
+        : buildContinuousRelatableOnScreenTexts(relCtx);
   } else if (preset.settings.onScreenTextEnabled) {
     if (!Array.isArray(clip.onScreenTexts) || clip.onScreenTexts.length === 0) {
       nextOnScreenTexts = [
@@ -373,7 +375,7 @@ export function resetClipToPresetDefaults(
 ): ClipCandidate {
   const defaultRelatableTexts =
     preset.id === RELATABLE_ON_SCREEN_TEXT_PRESET_ID
-      ? buildContextAwareRelatableFallback({
+      ? buildContinuousRelatableOnScreenTexts({
           startTime: clip.startTime,
           endTime: clip.endTime,
           title: clip.title,

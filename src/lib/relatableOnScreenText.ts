@@ -511,7 +511,156 @@ function buildLocalizedRelatableLine(
   return null;
 }
 
-export function buildContextAwareRelatableFallback(context: RelatableTextContext): OnScreenTextItem[] {
+const CONTINUOUS_RELATABLE_POOL: Record<RelatableMomentWindow['tone'], string[]> = {
+  reaction: [
+    'Me trying to act normal on camera',
+    'Wait why did that just happen',
+    'That split second of pure disbelief',
+    'My honest reaction watching this back',
+    'Nobody was ready for that switch',
+    'The silence right after said everything',
+  ],
+  struggle: [
+    'Me pretending everything is under control',
+    'My brain buffering at the worst moment',
+    'When confidence leaves the chat immediately',
+    'Me thinking this would be easy',
+    'Trying to stay calm while panicking inside',
+    'One tiny mistake turning into chaos',
+  ],
+  humor: [
+    'Trying so hard not to laugh right here',
+    'Why is this actually so accurate',
+    'Unserious energy at maximum level',
+    'Bro really thought nobody noticed',
+    'This deserves a replay honestly',
+    'My last two brain cells working overtime',
+  ],
+  realization: [
+    'Wait why does this make so much sense',
+    'The exact second reality kicked in',
+    'Oh now everything clicks together',
+    'When the plot twist catches up late',
+    'Suddenly rethinking every life choice',
+    'That look when you realize it too late',
+  ],
+  social: [
+    'Why do we all share one brain cell',
+    'Nobody admits it until someone says this',
+    'Literally every group chat ever',
+    'Sending this to the friend who does this',
+    'We have all been in this exact spot',
+    'Saying what everyone else was thinking',
+  ],
+};
+
+function pickUniqueContinuousLine(
+  tone: RelatableMomentWindow['tone'],
+  fullContext: string,
+  cueText: string,
+  category: string,
+  slotIdx: number,
+  usedComparable: Set<string>,
+  language?: SubtitleLanguage
+): string {
+  const candidates: string[] = [];
+  const localized = buildLocalizedRelatableLine(language, tone, slotIdx);
+  if (localized) candidates.push(localized);
+
+  const primary = buildRelatableLineForTone(tone, fullContext, cueText, category, slotIdx);
+  if (primary) candidates.push(primary);
+
+  const pool = CONTINUOUS_RELATABLE_POOL[tone] || CONTINUOUS_RELATABLE_POOL.reaction;
+  for (let offset = 0; offset < pool.length; offset++) {
+    candidates.push(pool[(slotIdx + offset) % pool.length]);
+  }
+  // Cross-tone fallback so long clips never repeat
+  for (const altTone of ['reaction', 'humor', 'realization', 'social', 'struggle'] as const) {
+    for (const line of CONTINUOUS_RELATABLE_POOL[altTone]) {
+      candidates.push(line);
+    }
+  }
+
+  for (const raw of candidates) {
+    const clean = normalizeRelatableOverlayText(raw);
+    const comp = normalizeComparable(clean);
+    if (clean && comp && !usedComparable.has(comp) && !isGenericClickbaitText(clean)) {
+      usedComparable.add(comp);
+      return clean;
+    }
+  }
+  return 'Me watching this moment unfold';
+}
+
+/**
+ * Generates varied, relatable on-screen text segments that cover the ENTIRE clip
+ * from startTime to endTime with zero blank gaps and zero repeated lines.
+ */
+export function buildContinuousRelatableOnScreenTexts(
+  context: RelatableTextContext
+): OnScreenTextItem[] {
+  const clipStart = Number.isFinite(context.startTime) ? context.startTime : 0;
+  const clipEnd = Math.max(
+    clipStart + 1.5,
+    Number.isFinite(context.endTime) ? context.endTime : clipStart + 12
+  );
+  const clipDur = clipEnd - clipStart;
+  const targetSegDur = clampNum(clipDur / Math.max(2, Math.round(clipDur / 3.8)), 2.8, 4.8);
+  const segCount = Math.max(1, Math.min(12, Math.round(clipDur / targetSegDur)));
+
+  const validCaptions = (context.captions || [])
+    .filter((c) => c && c.text?.trim() && c.end > clipStart && c.start < clipEnd)
+    .sort((a, b) => a.start - b.start);
+
+  const combinedContext = [context.customPrompt, context.reason, context.title, context.hook]
+    .filter(Boolean)
+    .join(' ');
+  const category = context.category || '';
+  const usedComparable = new Set<string>();
+  const out: OnScreenTextItem[] = [];
+
+  for (let i = 0; i < segCount; i++) {
+    const segStart = Number((clipStart + (clipDur * i) / segCount).toFixed(2));
+    const segEnd = Number(
+      (i === segCount - 1 ? clipEnd : clipStart + (clipDur * (i + 1)) / segCount).toFixed(2)
+    );
+    const overlapping = validCaptions.filter((c) => c.end > segStart && c.start < segEnd);
+    const cueText = overlapping.map((c) => c.text.trim()).join(' ').slice(0, 140);
+    const toneCycle: RelatableMomentWindow['tone'][] = [
+      'humor',
+      'reaction',
+      'realization',
+      'struggle',
+      'social',
+    ];
+    const tone = cueText ? classifyMomentTone(cueText) : toneCycle[i % toneCycle.length];
+    const text = pickUniqueContinuousLine(
+      tone,
+      combinedContext,
+      cueText,
+      category,
+      i,
+      usedComparable,
+      context.language
+    );
+    out.push({
+      id: `ost_rel_c_${i}`,
+      text,
+      start: segStart,
+      end: Math.max(Number((segStart + 0.8).toFixed(2)), segEnd),
+    });
+  }
+
+  return out;
+}
+
+export function buildContextAwareRelatableFallback(
+  context: RelatableTextContext,
+  options?: { continuous?: boolean }
+): OnScreenTextItem[] {
+  if (options?.continuous) {
+    return buildContinuousRelatableOnScreenTexts(context);
+  }
   const preferredCount = 1;
   const windows = pickBestMomentWindows({
     startTime: context.startTime,
@@ -545,7 +694,7 @@ export function buildContextAwareRelatableFallback(context: RelatableTextContext
       id: `ost_rel_${idx}`,
       text: line,
       start: win.start,
-      end: win.end,
+      end: Number(Math.max(win.start + 1.0, win.end).toFixed(2)),
     };
   });
 }
@@ -553,12 +702,14 @@ export function buildContextAwareRelatableFallback(context: RelatableTextContext
 export function sanitizeRelatableOnScreenTexts(
   rawItems: Array<{ id?: string; text: string; start: number; end: number }>,
   context: RelatableTextContext,
-  options?: { timestampsAreRelativeToZero?: boolean }
+  options?: { timestampsAreRelativeToZero?: boolean; continuous?: boolean }
 ): OnScreenTextItem[] {
   const clipStart = Number.isFinite(context.startTime) ? context.startTime : 0;
   const clipEnd = Math.max(clipStart + 1, Number.isFinite(context.endTime) ? context.endTime : clipStart + 10);
   const clipDur = Math.max(1, clipEnd - clipStart);
   const relativeMode = Boolean(options?.timestampsAreRelativeToZero);
+  const continuousMode = Boolean(options?.continuous);
+  const maxItems = continuousMode ? Math.max(2, Math.min(12, Math.ceil(clipDur / 2.6))) : 1;
 
   const spokenSet = new Set(
     (context.captions || [])
@@ -594,16 +745,28 @@ export function sanitizeRelatableOnScreenTexts(
       : absStart + Math.min(clipDur, 3.8);
 
     absStart = clampNum(absStart, clipStart, Math.max(clipStart, clipEnd - 1.0));
-    if (normalized.length === 0 && absStart - clipStart <= 0.85) {
+    if (normalized.length === 0 && (continuousMode || absStart - clipStart <= 0.85)) {
       absStart = clipStart;
     }
     const minDur = Math.min(clipDur, 1.8);
-    const maxDur = Math.min(clipDur, 5.5);
+    const maxDur = Math.min(clipDur, continuousMode ? 6.5 : 5.5);
     absEnd = clampNum(absEnd, Math.min(clipEnd, absStart + minDur), Math.min(clipEnd, absStart + maxDur));
 
     if (normalized.length > 0) {
       const prev = normalized[normalized.length - 1];
-      if (absStart < prev.end + 0.2) {
+      if (continuousMode) {
+        // Close gaps cleanly so continuous mode covers start-to-end without blank flashes
+        if (absStart < prev.end) {
+          absStart = prev.end;
+        } else if (absStart > prev.end + 0.05) {
+          prev.end = Number(absStart.toFixed(2));
+        }
+        absEnd = clampNum(
+          absEnd,
+          Math.min(clipEnd, absStart + Math.min(1.5, Math.max(0.5, clipEnd - absStart))),
+          clipEnd
+        );
+      } else if (absStart < prev.end + 0.2) {
         if (prev.end - prev.start >= 2.2 && absStart - prev.start >= 1.8) {
           prev.end = Number(Math.max(prev.start + 1.5, absStart - 0.2).toFixed(2));
         } else {
@@ -613,7 +776,7 @@ export function sanitizeRelatableOnScreenTexts(
       }
     }
 
-    if (absEnd - absStart < 1.0) continue;
+    if (absEnd - absStart < 0.9) continue;
 
     seenText.add(comp);
     normalized.push({
@@ -623,11 +786,32 @@ export function sanitizeRelatableOnScreenTexts(
       end: Number(absEnd.toFixed(2)),
     });
 
-    if (normalized.length >= 1) break;
+    if (normalized.length >= maxItems) break;
   }
 
   if (normalized.length === 0) {
-    return buildContextAwareRelatableFallback(context);
+    return buildContextAwareRelatableFallback(context, { continuous: continuousMode });
+  }
+
+  // In continuous mode, stretch final segment to clip end and fill any remaining large gap
+  if (continuousMode) {
+    const gapTail = clipEnd - normalized[normalized.length - 1].end;
+    if (gapTail > 4.2) {
+      const filler = buildContinuousRelatableOnScreenTexts({
+        ...context,
+        startTime: normalized[normalized.length - 1].end,
+        endTime: clipEnd,
+      });
+      for (const f of filler) {
+        const comp = normalizeComparable(f.text);
+        if (!seenText.has(comp)) {
+          seenText.add(comp);
+          normalized.push({ ...f, id: `ost_rel_fill_${normalized.length}` });
+        }
+      }
+    }
+    normalized[0].start = Number(clipStart.toFixed(2));
+    normalized[normalized.length - 1].end = Number(clipEnd.toFixed(2));
   }
 
   return normalized;

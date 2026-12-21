@@ -52,6 +52,8 @@ import {
   VideoMode,
   VideoProject,
   WatermarkConfig,
+  SavedSignatureAsset,
+  SignatureConfig,
 } from '../types';
 import {
   DEFAULT_CINEMATIC_NEON_CONFIG,
@@ -105,6 +107,7 @@ import {
 import { UnifiedStudioTimeline } from './studio/UnifiedStudioTimeline';
 import { StudioExportModal } from './studio/StudioExportModal';
 import { StudioSettingsModal } from './studio/StudioSettingsModal';
+import { BatchExportModal } from './BatchExportModal';
 
 interface StudioWorkspaceProps {
   project: VideoProject;
@@ -118,6 +121,10 @@ interface StudioWorkspaceProps {
   onUndo?: () => void;
   onRedo?: () => void;
   onApplyWatermarkToAll?: (watermark: WatermarkConfig | undefined) => void;
+  onApplySignatureToAll?: (signature: SignatureConfig | undefined) => void;
+  savedSignatures?: SavedSignatureAsset[];
+  onSaveSignature?: (asset: SavedSignatureAsset) => void;
+  onDeleteSavedSignature?: (id: string) => void;
   authUser?: AuthUser | null;
   onOpenAuth?: () => void;
   savedPresets?: SavedClipPreset[];
@@ -272,6 +279,10 @@ export function StudioWorkspace({
   onUndo,
   onRedo,
   onApplyWatermarkToAll,
+  onApplySignatureToAll,
+  savedSignatures = [],
+  onSaveSignature,
+  onDeleteSavedSignature,
   authUser = null,
   onOpenAuth,
   savedPresets = [],
@@ -322,6 +333,9 @@ export function StudioWorkspace({
   onOpenAiUsage,
   campaigns = [],
 }: StudioWorkspaceProps) {
+  const [batchExportClipIds, setBatchExportClipIds] = useState<string[]>([]);
+  const [batchExportOpen, setBatchExportOpen] = useState(false);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -2650,6 +2664,14 @@ export function StudioWorkspace({
                   authUser={authUser}
                   onOpenAuth={onOpenAuth}
                   onApplyWatermarkToAll={onApplyWatermarkToAll}
+                  onApplySignatureToAll={onApplySignatureToAll}
+                  savedSignatures={savedSignatures}
+                  onSaveSignature={onSaveSignature}
+                  onDeleteSavedSignature={onDeleteSavedSignature}
+                  onOpenBatchExport={(ids) => {
+                    setBatchExportClipIds(ids);
+                    setBatchExportOpen(true);
+                  }}
                   resizeWatermarkImageToPng={resizeWatermarkImageToPng}
                   savedPresets={savedPresets}
                   onSavePreset={onSavePreset}
@@ -2880,6 +2902,14 @@ export function StudioWorkspace({
           onClose={() => setCropModalTarget(null)}
         />
       )}
+
+      <BatchExportModal
+        isOpen={batchExportOpen}
+        clips={project.clips.filter((c) => batchExportClipIds.includes(c.id))}
+        projectName={project.originalName}
+        onClose={() => setBatchExportOpen(false)}
+        onExportSingleClip={(clip) => onExportClip(clip, exportQuality)}
+      />
     </>
   );
 }

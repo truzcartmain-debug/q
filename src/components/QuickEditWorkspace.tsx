@@ -52,6 +52,8 @@ import type {
   OnScreenTextPosition,
   OnScreenTextStyle,
   SavedClipPreset,
+  SavedSignatureAsset,
+  SignatureConfig,
   SplitDirection,
   SplitFacecamCandidate,
   SplitFacecamKeyframe,
@@ -65,6 +67,9 @@ import { StudioExportModal } from './studio/StudioExportModal';
 import { CampaignRulesPanel } from './CampaignRulesPanel';
 import { CampaignProfileModal } from './CampaignProfileModal';
 import { FacecamSelectorModal } from './FacecamSelectorModal';
+import { EffectLayersPanel } from './EffectLayersPanel';
+import { SignaturePanel } from './SignaturePanel';
+import { BatchExportModal } from './BatchExportModal';
 import {
   formatHookLinesFromText,
   resolveGamingHookBannerConfig,
@@ -105,6 +110,10 @@ interface QuickEditWorkspaceProps {
   onDeleteCampaign?: (campaignId: string) => Promise<void> | void;
   onSelectProjectCampaign?: (projectId: string, campaignProfileId: string | null) => Promise<void> | void;
   savedPresets?: SavedClipPreset[];
+  savedSignatures?: SavedSignatureAsset[];
+  onSaveSignature?: (asset: SavedSignatureAsset) => void;
+  onDeleteSavedSignature?: (id: string) => void;
+  onApplySignatureToAll?: (sig: SignatureConfig) => void;
   onSavePreset?: (
     name: string,
     clip: ClipCandidate,
@@ -280,6 +289,10 @@ export function QuickEditWorkspace({
   onDeleteCampaign,
   onSelectProjectCampaign,
   savedPresets = [],
+  savedSignatures = [],
+  onSaveSignature,
+  onDeleteSavedSignature,
+  onApplySignatureToAll,
   onSavePreset,
   onImportPresets,
   onApplySavedPresetToClip,
@@ -313,6 +326,8 @@ export function QuickEditWorkspace({
 
   const [facecamModalOpen, setFacecamModalOpen] = useState(false);
   const [detectingFacecam, setDetectingFacecam] = useState(false);
+  const [selectedBatchClipIds, setSelectedBatchClipIds] = useState<string[]>([]);
+  const [batchExportOpen, setBatchExportOpen] = useState(false);
   const [facecamDetectError, setFacecamDetectError] = useState<string | null>(null);
 
   const [savePresetOpen, setSavePresetOpen] = useState(false);
@@ -1022,44 +1037,126 @@ export function QuickEditWorkspace({
 
       {/* AI Clip Results Strip */}
       {project.clips.length > 0 && (
-        <div className="border-b border-[#1E1A36] bg-[#0D0B19] px-3 sm:px-5 py-2 flex items-center gap-2 overflow-x-auto">
-          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
-            AI Clips ({project.clips.length})
-          </span>
-          <div className="flex items-center gap-1.5 min-w-0">
+        <div className="border-b border-[#1E1A36] bg-[#0D0B19] px-3 sm:px-5 py-2 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
+                AI Clips ({project.clips.length})
+              </span>
+              {activeClip?.presetOrigin && (
+                <span className="text-[10px] px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-violet-200 font-medium">
+                  Preset: {activeClip.presetOrigin.presetName}
+                  {(activeClip.userOverrides?.length || 0) > 0
+                    ? ` · ${activeClip.userOverrides!.length} edited`
+                    : ''}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSelectedBatchClipIds(project.clips.map((c) => c.id))}
+                className="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-[10px] font-medium text-slate-300 cursor-pointer"
+              >
+                Select All
+              </button>
+              {selectedBatchClipIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedBatchClipIds([])}
+                  className="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-[10px] font-medium text-slate-400 cursor-pointer"
+                >
+                  Deselect All
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={selectedBatchClipIds.length === 0}
+                onClick={() => setBatchExportOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-[10px] font-semibold text-white cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                Export Selected ({selectedBatchClipIds.length})
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {project.clips.map((clip, idx) => {
               const isSelected = clip.id === activeClip.id;
+              const isBatchChecked = selectedBatchClipIds.includes(clip.id);
               const clipPreset =
                 getQuickEditPresetById(clip.quickEditPresetId) ||
                 savedPresets.find((sp) => sp.id === clip.quickEditPresetId) ||
                 null;
               return (
-                <button
+                <div
                   key={clip.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectClip(clip.id);
-                    setPreviewPresetId(null);
-                    setPendingOverwritePreset(null);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer shrink-0 flex items-center gap-2 ${
+                  className={`px-2 py-1.5 rounded-lg border transition-colors shrink-0 flex items-center gap-2 ${
                     isSelected
                       ? 'border-violet-500 bg-violet-600/15 text-white'
                       : 'border-[#242042] bg-[#141226] text-slate-300 hover:border-violet-400/50 hover:text-white'
                   }`}
                 >
-                  <span className="text-[11px] font-mono tabular-nums text-violet-300 font-semibold">
-                    #{idx + 1}
-                  </span>
-                  <span className="text-xs font-medium truncate max-w-[160px]">{clip.title}</span>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                    {clip.viralityScore}% · {formatTimecode(clip.endTime - clip.startTime)}
-                    {clipPreset ? ` · ${clipPreset.name}` : ''}
-                  </span>
-                </button>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${clip.title} for batch export`}
+                    checked={isBatchChecked}
+                    onChange={(e) => {
+                      e.stopPropagation();
+                      setSelectedBatchClipIds((prev) =>
+                        e.target.checked
+                          ? [...prev, clip.id]
+                          : prev.filter((id) => id !== clip.id)
+                      );
+                    }}
+                    className="w-3.5 h-3.5 accent-violet-500 rounded cursor-pointer shrink-0"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectClip(clip.id);
+                      setPreviewPresetId(null);
+                      setPendingOverwritePreset(null);
+                    }}
+                    className="text-left flex items-center gap-2 cursor-pointer"
+                  >
+                    <span className="text-[11px] font-mono tabular-nums text-violet-300 font-semibold">
+                      #{idx + 1}
+                    </span>
+                    <span className="text-xs font-medium truncate max-w-[160px]">{clip.title}</span>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                      {clip.viralityScore}% · {formatTimecode(clip.endTime - clip.startTime)}
+                      {clipPreset ? ` · ${clipPreset.name}` : ''}
+                    </span>
+                  </button>
+                </div>
               );
             })}
           </div>
+
+          {activeClip &&
+            activeClip.cropMode === 'split' &&
+            !activeClip.facecamManualOverride &&
+            (activeClip.facecamDetectionStatus === 'uncertain' ||
+              activeClip.facecamDetectionStatus === 'failed') && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="truncate">
+                    {activeClip.facecamDetectionWarning ||
+                      'Streamer facecam confidence is low — please verify or draw the facecam box manually.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFacecamModalOpen(true)}
+                  className="shrink-0 px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-[#120e24] font-semibold text-[11px] cursor-pointer"
+                >
+                  Select Facecam Box
+                </button>
+              </div>
+            )}
         </div>
       )}
 
@@ -2735,6 +2832,32 @@ export function QuickEditWorkspace({
                         </div>
                       )}
 
+                      {/* Stackable Effect Layers */}
+                      <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3">
+                        <EffectLayersPanel
+                          layers={activeClip.effectLayers || []}
+                          clipDuration={Math.max(1, activeClip.endTime - activeClip.startTime)}
+                          onChange={(nextLayers) =>
+                            onUpdateClip(activeClip.id, { effectLayers: nextLayers })
+                          }
+                        />
+                      </div>
+
+                      {/* Independent Creator Signature / Sign Overlay */}
+                      <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3">
+                        <SignaturePanel
+                          signature={activeClip.signature}
+                          clipDuration={Math.max(1, activeClip.endTime - activeClip.startTime)}
+                          savedSignatures={savedSignatures}
+                          onChange={(nextSig) =>
+                            onUpdateClip(activeClip.id, { signature: nextSig })
+                          }
+                          onSaveSignature={onSaveSignature || (() => undefined)}
+                          onDeleteSavedSignature={onDeleteSavedSignature || (() => undefined)}
+                          onApplyToAll={onApplySignatureToAll}
+                        />
+                      </div>
+
                       {activeControls.has('effectIntensity') && (
                         <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3 space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
@@ -3405,6 +3528,14 @@ export function QuickEditWorkspace({
         }}
         selectedPlatform={activeClip.targetPlatform}
         onSelectPlatform={(platform) => onUpdateClip(activeClip.id, { targetPlatform: platform })}
+      />
+
+      <BatchExportModal
+        isOpen={batchExportOpen}
+        clips={project.clips.filter((c) => selectedBatchClipIds.includes(c.id))}
+        projectName={project.originalName}
+        onClose={() => setBatchExportOpen(false)}
+        onExportSingleClip={(clip) => onExportClip(clip, exportQuality)}
       />
     </div>
   );

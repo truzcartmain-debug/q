@@ -136,3 +136,27 @@ test('buildContextAwareRelatableFallback derives distinct context-relevant lines
   assert.equal(isGenericClickbaitText(emptyCapItems[0].text), false);
   assert.ok(emptyCapItems[0].start >= 5 && emptyCapItems[0].end <= 15);
 });
+
+test('continuous relatable mode covers the entire clip with varied lines and no blank gaps', () => {
+  const continuous = buildContextAwareRelatableFallback(
+    {
+      startTime: 10,
+      endTime: 26,
+      title: 'Late Night Ranked Panic',
+      category: 'Gaming',
+      captions: SAMPLE_CAPTIONS,
+    },
+    { continuous: true }
+  );
+  assert.ok(continuous.length >= 3);
+  assert.equal(continuous[0].start, 10);
+  assert.equal(continuous[continuous.length - 1].end, 26);
+
+  const uniqueTexts = new Set(continuous.map((i) => i.text.toLowerCase()));
+  assert.equal(uniqueTexts.size, continuous.length);
+
+  for (let i = 1; i < continuous.length; i++) {
+    assert.ok(Math.abs(continuous[i].start - continuous[i - 1].end) <= 0.05);
+  }
+});
+

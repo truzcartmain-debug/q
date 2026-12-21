@@ -1,4 +1,6 @@
 import type { ClipCandidate, ClipPresetSettings, SavedClipPreset, VideoMode } from '../types.ts';
+import { sanitizeEffectLayers } from './effectLayers.ts';
+import { sanitizeSignatureConfig } from './signatures.ts';
 
 const PRESETS_STORAGE_KEY = 'klipcut_saved_presets_v1';
 const UPLOAD_PRESET_STORAGE_KEY = 'klipcut_upload_preset_id_v1';
@@ -54,6 +56,10 @@ export function extractPresetSettingsFromClip(
     censorProfanity: clip.censorProfanity,
     pinnedTag: clip.pinnedTag,
     watermark: clip.watermark ? { ...clip.watermark } : undefined,
+    signature: clip.signature ? { ...clip.signature } : undefined,
+    effectLayers: Array.isArray(clip.effectLayers)
+      ? clip.effectLayers.map((l) => ({ ...l, params: l.params ? { ...l.params } : undefined }))
+      : undefined,
     captionStyle: clip.captionStyle,
     captionAnimation: clip.captionAnimation,
     neonOutlineConfig: clip.neonOutlineConfig ? { ...clip.neonOutlineConfig } : undefined,
@@ -184,6 +190,10 @@ export function applyPresetSettingsToClip(
     censorProfanity: settings.censorProfanity,
     pinnedTag: settings.pinnedTag,
     watermark: settings.watermark ? { ...settings.watermark } : undefined,
+    signature: settings.signature ? { ...settings.signature } : clip.signature,
+    effectLayers: Array.isArray(settings.effectLayers)
+      ? settings.effectLayers.map((l) => ({ ...l, params: l.params ? { ...l.params } : undefined }))
+      : clip.effectLayers,
     captionStyle: settings.captionStyle,
     captionAnimation: settings.captionAnimation,
     neonOutlineConfig: settings.neonOutlineConfig ? { ...settings.neonOutlineConfig } : undefined,
@@ -273,6 +283,13 @@ export function describePresetSettings(settings: ClipPresetSettings): string {
   }
   if (settings.watermark?.enabled) {
     parts.push('Watermark');
+  }
+  if (settings.signature?.enabled) {
+    parts.push('Signature');
+  }
+  if (Array.isArray(settings.effectLayers) && settings.effectLayers.some((l) => l.enabled)) {
+    const activeCount = settings.effectLayers.filter((l) => l.enabled).length;
+    parts.push(`${activeCount} FX ${activeCount === 1 ? 'Layer' : 'Layers'}`);
   }
   if (settings.pinnedTag) {
     parts.push('Tag');
@@ -426,6 +443,8 @@ const KNOWN_PRESET_SETTING_KEYS = [
   'cinematicGlowConfig',
   'skullConfig',
   'watermark',
+  'signature',
+  'effectLayers',
   'sfxEnabled',
   'backgroundMusicEnabled',
   'videoMode',
@@ -625,6 +644,10 @@ export function sanitizeImportedPresetSettings(raw: unknown): ClipPresetSettings
     censorProfanity: typeof obj.censorProfanity === 'boolean' ? obj.censorProfanity : undefined,
     pinnedTag: typeof obj.pinnedTag === 'string' ? obj.pinnedTag.slice(0, 80) : undefined,
     watermark: rawWatermark,
+    signature: sanitizeSignatureConfig(obj.signature),
+    effectLayers: Array.isArray(obj.effectLayers)
+      ? sanitizeEffectLayers(obj.effectLayers)
+      : undefined,
     captionStyle,
     captionAnimation:
       typeof obj.captionAnimation === 'string'

@@ -57,6 +57,14 @@ import {
   sanitizeRelatableOnScreenTexts,
 } from "./src/lib/relatableOnScreenText.ts";
 import {
+  buildEffectLayersFfmpegFilters,
+  sanitizeEffectLayers,
+} from "./src/lib/effectLayers.ts";
+import {
+  resolveSignatureCoordsPct,
+  sanitizeSignatureConfig,
+} from "./src/lib/signatures.ts";
+import {
   computeNeonOutlineMetrics,
   getCinematicNeonWordTimeline,
   getNeonOutlineTimeline,
@@ -149,6 +157,10 @@ import type {
   CampaignRuleConfidence,
   CampaignRuleGroup,
   CampaignRuleStatus,
+  ClipPresetSettings,
+  EffectLayer,
+  SavedSignatureAsset,
+  SignatureConfig,
   SplitDirection,
   SplitFacecamCandidate,
   SplitFacecamKeyframe,
@@ -922,6 +934,9 @@ interface ProjectInternal {
     aiModel?: string;
     autoApplyAiEdits?: boolean;
     autoSfx?: boolean;
+    presetId?: string;
+    presetName?: string;
+    presetConfig?: Partial<ClipPresetSettings>;
   };
   clips: ClipCandidate[];
   transcript: TranscriptLine[];
@@ -986,6 +1001,7 @@ interface UserSavedDataRecord {
   selectedUploadPresetId?: string;
   customSkulls?: CustomSkullAsset[];
   activeCustomSkullId?: string;
+  savedSignatures?: SavedSignatureAsset[];
   updatedAt: string;
 }
 
@@ -2548,6 +2564,7 @@ export function buildAssContent(opts: {
   censorProfanity?: boolean;
   pinnedTag?: string;
   watermark?: WatermarkConfig;
+  signature?: SignatureConfig;
   aiEditDecisions?: AiEditDecision[];
 }) {
   const normalizeServerAeStyle = (s?: string): string => {
@@ -2903,6 +2920,7 @@ Style: ViralStamp,Liberation Serif,${stampFontSize},&H00C87AF4,&H000000FF,&H0012
 Style: ViralStampTbc,Liberation Serif,${tbcStampFontSize},&H004DD3FC,&H000000FF,&H40000000,&H40000000,-1,0,0,0,100,100,3,0,3,${tbcStampOutline},0,5,32,32,20,1
 Style: PinnedTag,Noto Sans,${tagFontSize},&H00C87AF4,&H000000FF,&H00090D11,&H80000000,-1,0,0,0,100,100,1,0,1,${Math.max(3, Math.round(4 * scaleFactor))},2,2,32,32,${Math.round(outH * 0.055)},1
 Style: Watermark,Noto Sans,${wmFontSize},&H${wmAlphaHex}FFFFFF,&H000000FF,&H${wmAlphaHex}090D11,&H00000000,-1,0,0,0,100,100,0.5,0,1,${Math.max(2, Math.round(2.5 * scaleFactor))},${Math.max(1, Math.round(2 * scaleFactor))},${wmAlign},${wmMargin},${wmMargin},${wmMargin},1
+Style: Signature,Noto Sans,${Math.max(14, Math.round(30 * scaleFactor))},&H00FFFFFF,&H000000FF,&H80000000,&H00000000,-1,0,0,0,100,100,0.4,0,1,${Math.max(1, Math.round(2 * scaleFactor))},${Math.max(1, Math.round(2 * scaleFactor))},5,0,0,0,1
 Style: NeonBase,Liberation Sans,${fontSize},&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,32,32,20,1
 Style: GamingHook,Barlow Condensed,42,&H00000000,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
 
@@ -3677,6 +3695,43 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const cy = (outH - estH) * (yPct / 100) + estH / 2;
       lines.push(
         `Dialogue: 4,${formatAssTime(0)},${formatAssTime(totalClipDur)},Watermark,,0,0,0,,{\\an5\\pos(${cx.toFixed(1)},${cy.toFixed(1)})}${escapeAssText(wmText)}`
+      );
+    }
+  }
+
+  // Independent creator signature text overlay (separate from captions & watermark)
+  const sigArg = opts.signature;
+  if (sigArg?.enabled && sigArg.type === "text" && sigArg.text?.trim()) {
+    const sigText = sigArg.text.trim();
+    const sigCoords = resolveSignatureCoordsPct(sigArg);
+    const sigScale = clamp(Number(sigArg.scale ?? 1), 0.2, 3.0);
+    const sigOpacity = clamp(Number(sigArg.opacity ?? 0.85), 0.1, 1.0);
+    const sigAlpha = Math.round((1 - sigOpacity) * 255)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+    const sigColorBgr = hexToAssBgr(sigArg.color || "#FFFFFF");
+    const sigFontName =
+      sigArg.fontStyle === "serif" || sigArg.fontStyle === "script"
+        ? "Liberation Serif"
+        : sigArg.fontStyle === "mono"
+        ? "Liberation Mono"
+        : "Noto Sans";
+    const sigItalic = sigArg.fontStyle === "script" || sigArg.fontStyle === "serif" ? "\\i1" : "\\i0";
+    const sigBold = sigArg.fontStyle === "bold" || sigArg.fontStyle === "script" ? "\\b1" : "\\b0";
+    const sigFs = Math.max(12, Math.round(outW * 0.056 * sigScale));
+    const sigStartSec = clamp(Number(sigArg.startTime ?? 0), 0, Math.max(0, totalClipDur - 0.1));
+    const sigEndSec =
+      !sigArg.duration || sigArg.duration <= 0
+        ? totalClipDur
+        : Math.min(totalClipDur, sigStartSec + Math.max(0.2, sigArg.duration));
+    if (sigEndSec > sigStartSec + 0.05) {
+      const estW = Math.min(outW * 0.94, Math.max(sigFs, sigText.length * sigFs * 0.56));
+      const estH = sigFs * 1.15;
+      const scx = (outW - estW) * (sigCoords.xPct / 100) + estW / 2;
+      const scy = (outH - estH) * (sigCoords.yPct / 100) + estH / 2;
+      lines.push(
+        `Dialogue: 5,${formatAssTime(sigStartSec)},${formatAssTime(sigEndSec)},Signature,,0,0,0,,{\\an5\\pos(${scx.toFixed(1)},${scy.toFixed(1)})\\fn${sigFontName}\\fs${sigFs}${sigItalic}${sigBold}\\1c${sigColorBgr}\\1a&H${sigAlpha}&\\3a&H${sigAlpha}&}${escapeAssText(sigText)}`
       );
     }
   }
@@ -6436,6 +6491,9 @@ async function analyzeWithGemini(
     aiModel?: string;
     autoApplyAiEdits?: boolean;
     autoSfx?: boolean;
+    presetId?: string;
+    presetName?: string;
+    presetConfig?: Partial<ClipPresetSettings>;
   },
   onStage?: (stage: string) => void
 ) {
@@ -6487,6 +6545,9 @@ async function analyzeWithGeminiInner(
     aiModel?: string;
     autoApplyAiEdits?: boolean;
     autoSfx?: boolean;
+    presetId?: string;
+    presetName?: string;
+    presetConfig?: Partial<ClipPresetSettings>;
   },
   onStage?: (stage: string) => void
 ) {
@@ -6744,6 +6805,18 @@ Analyze the provided video (${project.duration.toFixed(2)} seconds total, resolu
 ${project.hasAudio ? "Use the full audio track for exact speech timing, hooks, punchlines, and verbatim captions." : "This video has no audio track; use the visual keyframes to identify engaging scenes and create descriptive visual captions."}
 ${verbatimFullTranscript ? `Verbatim ASR Reference Transcript:\n"""\n${verbatimFullTranscript.slice(0, 12000)}\n"""\nUse this exact spoken wording as ground truth when aligning transcript timestamps and clip captions.` : ""}
 ${settings.focusTopic ? `Prioritize moments related to: "${settings.focusTopic}".` : ""}
+${settings.presetName || settings.presetConfig ? (() => {
+  const pc = settings.presetConfig || {};
+  const directives: string[] = [];
+  if (settings.presetName) directives.push(`Selected Preset: "${settings.presetName}"`);
+  if (pc.cropMode === "split") directives.push("Layout: Split-screen (prioritize streamer/reaction moments with clear facecam + gameplay action).");
+  if (pc.aspectRatio) directives.push(`Target Aspect Ratio: ${pc.aspectRatio}`);
+  if (pc.sfxEnabled) directives.push(`SFX Enabled (volume ${pc.sfxVolume ?? 0.9}) — select moments with sharp punches, reactions, and timing beats.`);
+  if (pc.beatPulse || pc.impactShake || pc.impactFlash) directives.push("High-energy FX active — pick high-impact, dynamic moments with clear peaks.");
+  if (pc.onScreenTextEnabled) directives.push("Continuous relatable on-screen text is active — pick moments with strong emotional, comedic, or POV storytelling arcs.");
+  if (pc.captionStyle && pc.captionStyle !== "none") directives.push(`Caption Style: ${pc.captionStyle}`);
+  return directives.length > 0 ? `\nActive Preset Configuration:\n- ${directives.join("\n- ")}\n` : "";
+})() : ""}
 
 Instructions:
 1. Identify between ${effectiveMinClips} and ${settings.maxClips} of the highest-retention, standalone clip moments (return at least ${effectiveMinClips} distinct clips whenever the video duration allows), prioritizing moments whose VERY FIRST 1–2 SECONDS contain a powerful attention-grabbing hook (Shocking Statement, Curiosity, Strong Emotion, Question, Unexpected Moment, Bold Claim, or Visual Contrast). ${durationRule} ${shortVideoNote}
@@ -8331,6 +8404,7 @@ async function generateOnScreenTextForClip(
     category?: string;
     language?: SubtitleLanguage;
     captions?: CaptionBeat[];
+    continuous?: boolean;
   }
 ): Promise<OnScreenTextItem[]> {
   const startTime = clamp(Number(params.startTime) || 0, 0, project.duration);
@@ -8375,9 +8449,12 @@ async function generateOnScreenTextForClip(
     captions,
   };
 
+  const continuousRelatable = mode === "relatable" && params.continuous !== false;
   const buildLocalOnScreenTextItems = (): OnScreenTextItem[] => {
     if (mode === "relatable") {
-      return buildContextAwareRelatableFallback(relatableContext);
+      return buildContextAwareRelatableFallback(relatableContext, {
+        continuous: continuousRelatable,
+      });
     }
     const cleanedHook = hook.replace(/·.*$/, "").trim();
     const rawText = cleanedHook
@@ -8414,7 +8491,8 @@ async function generateOnScreenTextForClip(
     .join(" | ");
 
   const ai = getAiClientOrNull();
-  const idealRelatableCount = "1";
+  const targetContinuousCount = Math.max(2, Math.min(10, Math.round(dur / 3.8)));
+  const idealRelatableCount = continuousRelatable ? String(targetContinuousCount) : "1";
   const visualUnderstandingNotes = matchedClip?.aiVideoUnderstanding
     ? [
         matchedClip.aiVideoUnderstanding.summary,
@@ -8469,17 +8547,26 @@ Timestamped Spoken Captions (0.0s to ${dur.toFixed(2)}s): ${
 ${customPrompt ? `Audience / Tone Direction: "${customPrompt}"` : ""}
 Output Language Rule: ${languageRule}
 
-Task: Create EXACTLY ${idealRelatableCount} single unified relatable, catchy, natural on-screen text overlay (NOT 2 separate texts) timed cleanly in [0.0, ${dur.toFixed(
-          2
-        )}].
+Task: ${
+        continuousRelatable
+          ? `Create ${idealRelatableCount} DIFFERENT, varied relatable on-screen text segments that cover the ENTIRE clip from 0.0s to ${dur.toFixed(
+              2
+            )}s with NO blank gaps and NO repeated lines.`
+          : `Create EXACTLY 1 single unified relatable, catchy, natural on-screen text overlay (NOT 2 separate texts) timed cleanly in [0.0, ${dur.toFixed(
+              2
+            )}].`
+      }
 
 Strict Rules:
-- Return an array with EXACTLY 1 object. Never split into 2 different separate texts.
+${
+  continuousRelatable
+    ? `- Return ${idealRelatableCount} consecutive objects where segment[0].start = 0.0, each segment starts right where the previous ended (no blank gaps!), and segment[last].end = ${dur.toFixed(
+        2
+      )}.\n- NEVER repeat the same sentence twice — write a fresh, relatable reaction or inner thought matching each moment's dialogue, scene, or emotion.`
+    : "- Return an array with EXACTLY 1 object. Never split into 2 different separate texts."
+}
 - Make the viewer think "that's literally me" or smile at the shared human experience, emotion, awkwardness, struggle, or humor in this exact clip.
-- Keep the line short, natural, and effortless to read on mobile (3 to 9 words max; natural sentence/POV casing — NOT all-caps shouting).
-- Anchor [start, end] cleanly to the strongest spoken beat, reaction, or opening hook (hold ~2.6s to 5.5s, within 0.0 to ${dur.toFixed(
-          2
-        )}).
+- Keep each line short, natural, and effortless to read on mobile (3 to 9 words max; natural sentence/POV casing — NOT all-caps shouting).
 - STRICTLY FORBIDDEN: generic clickbait ("WAIT FOR IT", "WATCH TILL THE END", "SHOCKING", "YOU WON'T BELIEVE", "THIS IS CRAZY", "KEY MOMENT"), generic filler, or copying the spoken subtitles verbatim.`
       : (() => {
           const modeInstruction =
@@ -8549,6 +8636,7 @@ Rules:
   if (mode === "relatable") {
     return sanitizeRelatableOnScreenTexts(items, relatableContext, {
       timestampsAreRelativeToZero: true,
+      continuous: continuousRelatable,
     });
   }
 
@@ -10771,6 +10859,11 @@ async function startServer() {
     if (typeof req.body?.activeCustomSkullId === "string") {
       data.activeCustomSkullId = req.body.activeCustomSkullId.slice(0, 64);
     }
+    if (Array.isArray(req.body?.savedSignatures)) {
+      data.savedSignatures = (req.body.savedSignatures as unknown[])
+        .filter((s): s is SavedSignatureAsset => Boolean(s && typeof s === "object" && typeof (s as SavedSignatureAsset).id === "string"))
+        .slice(0, 25);
+    }
     data.updatedAt = new Date().toISOString();
     saveUserData();
     res.json({ ok: true, data });
@@ -12684,6 +12777,15 @@ CRITICAL ACCURACY RULES:
         ? req.body.censorProfanity
         : project.analysisSettings?.censorProfanity;
 
+    const presetId =
+      typeof req.body?.presetId === "string" ? req.body.presetId.slice(0, 80) : undefined;
+    const presetName =
+      typeof req.body?.presetName === "string" ? req.body.presetName.slice(0, 80) : undefined;
+    const presetConfig =
+      req.body?.presetConfig && typeof req.body.presetConfig === "object" && !Array.isArray(req.body.presetConfig)
+        ? (req.body.presetConfig as Partial<ClipPresetSettings>)
+        : undefined;
+
     const settings = {
       videoMode,
       autoEditStyle,
@@ -12701,6 +12803,9 @@ CRITICAL ACCURACY RULES:
       aiModel,
       autoApplyAiEdits,
       autoSfx,
+      presetId,
+      presetName,
+      presetConfig,
     };
     const reqUsageCtx = getActiveUsageContext();
     if (aiMode !== "offline") {
@@ -13074,6 +13179,7 @@ CRITICAL ACCURACY RULES:
         category,
         language,
         captions,
+        continuous: req.body?.continuous !== false,
       });
 
       const existing = project.clips.find((c) => c.id === req.params.clipId);
@@ -14260,6 +14366,8 @@ Rules:
       censorProfanity = false,
       pinnedTag = "",
       watermark,
+      signature,
+      effectLayers,
       captionStyle = "hormozi",
       captionAnimation = "word-pop",
       captionMode = "phrase",
@@ -14357,6 +14465,8 @@ Rules:
       censorProfanity?: boolean;
       pinnedTag?: string;
       watermark?: WatermarkConfig;
+      signature?: SignatureConfig;
+      effectLayers?: EffectLayer[];
       captionStyle?:
         | "hormozi"
         | "speed-viral"
@@ -14550,8 +14660,13 @@ Rules:
       resolvedHookBanner.enabled && Boolean(resolvedHookBanner.text.trim());
     const hasEndingStamp = endingEffect && endingEffect !== "none" && clipDur >= 2.2;
     const hasPinnedTag = Boolean(pinnedTag && pinnedTag.trim());
+    const safeSignature = sanitizeSignatureConfig(signature);
+    const safeEffectLayers = sanitizeEffectLayers(effectLayers);
     const hasTextWatermark = Boolean(
       safeWatermark?.enabled && safeWatermark.type === "text" && safeWatermark.text
+    );
+    const hasTextSignature = Boolean(
+      safeSignature?.enabled && safeSignature.type === "text" && safeSignature.text?.trim()
     );
 
     const masterSfxVolume = clamp(Number(sfxVolume ?? 1), 0, 1.5);
@@ -14583,9 +14698,10 @@ Rules:
     onStage?.("Building captions, graphics & timeline filters...");
     let assPath: string | null = null;
     let wmPath: string | null = null;
+    let sigPath: string | null = null;
     let customSkullTempPath: string | null = null;
     try {
-      if (hasCaptions || hasOnScreen || hasHookBanner || hasEndingStamp || hasPinnedTag || hasTextWatermark) {
+      if (hasCaptions || hasOnScreen || hasHookBanner || hasEndingStamp || hasPinnedTag || hasTextWatermark || hasTextSignature) {
         const assContent = buildAssContent({
           outW,
           outH,
@@ -14628,6 +14744,7 @@ Rules:
           censorProfanity: Boolean(censorProfanity),
           pinnedTag,
           watermark: safeWatermark,
+          signature: safeSignature,
           aiEditDecisions,
         });
         assPath = path.join(EXPORT_DIR, `${exportId}.ass`);
@@ -14644,6 +14761,20 @@ Rules:
             const ext = m[1].toLowerCase() === "jpeg" ? "jpg" : m[1].toLowerCase();
             wmPath = path.join(EXPORT_DIR, `wm_${exportId}.${ext}`);
             fs.writeFileSync(wmPath, imgBuf);
+          }
+        }
+      }
+
+      if (safeSignature?.enabled && safeSignature.type === "image" && safeSignature.imageDataUrl) {
+        const sm = safeSignature.imageDataUrl.match(
+          /^data:image\/(png|jpeg|jpg|webp)(?:;[^;,]+)*;base64,([A-Za-z0-9+/=\s]+)$/i
+        );
+        if (sm) {
+          const sigBuf = Buffer.from(sm[2].replace(/\s+/g, ""), "base64");
+          if (sigBuf.length > 0 && sigBuf.length <= 3 * 1024 * 1024) {
+            const ext = sm[1].toLowerCase() === "jpeg" ? "jpg" : sm[1].toLowerCase();
+            sigPath = path.join(EXPORT_DIR, `sig_${exportId}.${ext}`);
+            fs.writeFileSync(sigPath, sigBuf);
           }
         }
       }
@@ -14837,12 +14968,18 @@ Rules:
       if (wmPath) {
         args.push("-i", wmPath);
       }
-      const hammerInputIdx = useHammerOverlay ? baseInputCount + (wmPath ? 1 : 0) : -1;
+      const sigInputIdx = sigPath ? baseInputCount + (wmPath ? 1 : 0) : -1;
+      if (sigPath) {
+        args.push("-i", sigPath);
+      }
+      const hammerInputIdx = useHammerOverlay
+        ? baseInputCount + (wmPath ? 1 : 0) + (sigPath ? 1 : 0)
+        : -1;
       if (useHammerOverlay) {
         args.push("-loop", "1", "-t", (clipDur + 0.5).toFixed(3), "-i", hammerAssetPath);
       }
       const skullInputIdx = useSkullOverlay
-        ? baseInputCount + (wmPath ? 1 : 0) + (useHammerOverlay ? 1 : 0)
+        ? baseInputCount + (wmPath ? 1 : 0) + (sigPath ? 1 : 0) + (useHammerOverlay ? 1 : 0)
         : -1;
       if (useSkullOverlay) {
         // Single-frame image input: shadow + glow composite runs once before looping
@@ -14851,6 +14988,7 @@ Rules:
       const sfxInputStart =
         baseInputCount +
         (wmPath ? 1 : 0) +
+        (sigPath ? 1 : 0) +
         (useHammerOverlay ? 1 : 0) +
         (useSkullOverlay ? 1 : 0);
       for (const sfx of activeSfxCues) {
@@ -14958,7 +15096,8 @@ Rules:
         outW,
         outH,
       });
-      const allVideoLayerFilters = [...fxFilters, ...videoTransformFilters];
+      const effectLayerFilters = buildEffectLayersFfmpegFilters(safeEffectLayers, clipDur);
+      const allVideoLayerFilters = [...fxFilters, ...effectLayerFilters, ...videoTransformFilters];
       const fxChain = allVideoLayerFilters.length > 0 ? `,${allVideoLayerFilters.join(",")}` : "";
       const hookDrawboxSuffix = (() => {
         if (!hasHookBanner || resolvedHookBanner.animation !== "none") return "";
@@ -15195,6 +15334,7 @@ Rules:
         endingEffect === "skull" && Boolean(skullTimingExport?.active);
       const hasAnyVideoOverlay = Boolean(
         (wmPath && wmInputIdx >= 0 && safeWatermark) ||
+          (sigPath && sigInputIdx >= 0 && safeSignature) ||
           useHammerOverlay ||
           useSkullOverlay ||
           useSkullStage2Filters
@@ -15215,6 +15355,27 @@ Rules:
               : ",format=rgba";
           chain = `${chain};[${wmInputIdx}:v]scale=${wmW}:-1${alphaFilter}[wm];[${curLabel}][wm]overlay=${overlayCoords},format=yuv420p[vwm]`;
           curLabel = "vwm";
+        }
+        if (sigPath && sigInputIdx >= 0 && safeSignature) {
+          const sigW = even(clamp(Math.round(outW * 0.22 * (safeSignature.scale ?? 1)), 24, Math.round(outW * 0.72)));
+          const { xPct, yPct } = resolveSignatureCoordsPct(safeSignature);
+          const sigStart = clamp(Number(safeSignature.startTime ?? 0), 0, Math.max(0, clipDur - 0.1));
+          const sigEnd =
+            !safeSignature.duration || safeSignature.duration <= 0
+              ? clipDur
+              : Math.min(clipDur, sigStart + Math.max(0.2, safeSignature.duration));
+          const enableExpr =
+            sigStart > 0.01 || (safeSignature.duration && safeSignature.duration > 0)
+              ? `:enable='between(t\\,${sigStart.toFixed(2)}\\,${sigEnd.toFixed(2)})'`
+              : "";
+          const overlayCoords = `x=(W-w)*${(xPct / 100).toFixed(4)}:y=(H-h)*${(yPct / 100).toFixed(4)}${enableExpr}`;
+          const sigOpacity = clamp(Number(safeSignature.opacity ?? 0.85), 0.1, 1.0);
+          const alphaFilter =
+            sigOpacity < 0.99
+              ? `,format=rgba,colorchannelmixer=aa=${sigOpacity.toFixed(2)}`
+              : ",format=rgba";
+          chain = `${chain};[${sigInputIdx}:v]scale=${sigW}:-1${alphaFilter}[sig];[${curLabel}][sig]overlay=${overlayCoords},format=yuv420p[vsig]`;
+          curLabel = "vsig";
         }
         if (useHammerOverlay) {
           chain = `${chain}${buildHammerOverlayStage(curLabel, "vhm")}`;
@@ -15940,6 +16101,13 @@ Rules:
       if (wmPath && fs.existsSync(wmPath)) {
         try {
           fs.unlinkSync(wmPath);
+        } catch {
+          // ignore
+        }
+      }
+      if (sigPath && fs.existsSync(sigPath)) {
+        try {
+          fs.unlinkSync(sigPath);
         } catch {
           // ignore
         }

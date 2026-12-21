@@ -87,6 +87,12 @@ import {
   resolveGamingHookBannerConfig,
 } from '../lib/gamingHookBanner';
 import { computeFillZoomOutFrame } from '../lib/videoFraming';
+import { evaluateEffectLayersAtTime } from '../lib/effectLayers';
+import {
+  isSignatureVisibleAt,
+  resolveSignatureCoordsPct,
+  signatureFontClass,
+} from '../lib/signatures';
 import {
   computeAspectSafeCropRect,
   computeSplitLayoutGeometry,
@@ -389,6 +395,8 @@ export function ClipPlayer({
   const osDidDragRef = useRef(false);
   const [wmDragPos, setWmDragPos] = useState<{ x: number; y: number } | null>(null);
   const wmDidDragRef = useRef(false);
+  const [sigDragPos, setSigDragPos] = useState<{ x: number; y: number } | null>(null);
+  const sigDidDragRef = useRef(false);
   const [capDragPos, setCapDragPos] = useState<{ x: number; y: number } | null>(null);
   const capDidDragRef = useRef(false);
   const [liveTime, setLiveTime] = useState(currentTime);
@@ -2966,8 +2974,17 @@ export function ClipPlayer({
     autoEditFrame.transitionBlurPx > 0.05
       ? `blur(${autoEditFrame.transitionBlurPx.toFixed(1)}px)`
       : '';
+  const effectLayerStack = useMemo(
+    () =>
+      evaluateEffectLayersAtTime(
+        clip.effectLayers,
+        Math.max(0, relCurrent),
+        Math.max(0.5, clip.endTime - clip.startTime)
+      ),
+    [clip.effectLayers, relCurrent, clip.startTime, clip.endTime]
+  );
   const combinedNormalFilter =
-    [ccMath.previewFilterCss, impactFlashCss, transitionBlurCss]
+    [ccMath.previewFilterCss, effectLayerStack.filterCss, impactFlashCss, transitionBlurCss]
       .filter(Boolean)
       .join(' ') || 'none';
 
@@ -3014,7 +3031,7 @@ export function ClipPlayer({
       : 1;
   const fxStageScale = autoEditFrame.unchangedHold
     ? 1
-    : Number((pulseScale * autoEditFrame.stageZoom).toFixed(4));
+    : Number((pulseScale * autoEditFrame.stageZoom * effectLayerStack.zoomScale).toFixed(4));
   const combinedStageScale =
     effectiveCropMode === 'fill' && baseVideoZoom >= 0.999
       ? Number((baseVideoZoom * fxStageScale).toFixed(4))
@@ -3058,8 +3075,12 @@ export function ClipPlayer({
   };
   const videoOpacityVal = normalizeVideoOpacity(clip.videoOpacity);
   const stageTransformParts: string[] = [];
-  if (Math.abs(autoEditFrame.transitionGlitchX) > 0.2) {
-    stageTransformParts.push(`translateX(${autoEditFrame.transitionGlitchX.toFixed(1)}px)`);
+  const combinedTranslateX = autoEditFrame.transitionGlitchX + effectLayerStack.shakeX;
+  const combinedTranslateY = effectLayerStack.shakeY;
+  if (Math.abs(combinedTranslateX) > 0.2 || Math.abs(combinedTranslateY) > 0.2) {
+    stageTransformParts.push(
+      `translate(${combinedTranslateX.toFixed(1)}px, ${combinedTranslateY.toFixed(1)}px)`
+    );
   }
   if (Math.abs(combinedStageScale - 1) > 0.002) {
     stageTransformParts.push(`scale(${combinedStageScale})`);
@@ -3682,6 +3703,20 @@ export function ClipPlayer({
             />
           )}
 
+          {/* Stacked Effect Layer Overlays (independent, non-overwriting) */}
+          {effectLayerStack.overlays.map((ov) => (
+            <div
+              key={ov.id}
+              aria-hidden="true"
+              style={{
+                opacity: ov.opacity,
+                background: ov.background,
+                mixBlendMode: ov.mixBlendMode || 'normal',
+              }}
+              className="absolute inset-0 z-14 pointer-events-none"
+            />
+          ))}
+
           {/* Ending tint wash + vignette + flash + vertical motion blur streaks */}
           {isEndingFxActive && (
             <>
@@ -4040,6 +4075,113 @@ export function ClipPlayer({
                       className="font-['Noto_Sans',sans-serif] font-bold tracking-tight text-white whitespace-nowrap [text-shadow:0_1px_4px_rgba(0,0,0,0.9),0_0_2px_rgba(0,0,0,0.95)]"
                     >
                       {wm.text?.trim()}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
+
+          {/* Independent Creator Signature / Sign Overlay (separate from captions & watermark) */}
+          {effectiveTrackVis.overlay &&
+            clip.signature?.enabled &&
+            isSignatureVisibleAt(
+              clip.signature,
+              Math.max(0, relCurrent),
+              Math.max(0.5, clip.endTime - clip.startTime)
+            ) && (() => {
+              const sig = clip.signature!;
+              const sigCoords = resolveSignatureCoordsPct(sig);
+              const sigX = sigDragPos?.x ?? sigCoords.xPct;
+              const sigY = sigDragPos?.y ?? sigCoords.yPct;
+              const sigOpacity = Math.max(0.1, Math.min(1, sig.opacity ?? 0.85));
+              const sigScale = Math.max(0.2, Math.min(3, sig.scale ?? 1));
+
+              const handleSigPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+                e.stopPropagation();
+                if (effectiveTrackLocks.overlay) return;
+                const stageEl = stageBoxRef.current;
+                if (!stageEl) return;
+                const stageRect = stageEl.getBoundingClientRect();
+                const elRect = e.currentTarget.getBoundingClientRect();
+                const travelX = Math.max(16, stageRect.width - elRect.width);
+                const travelY = Math.max(16, stageRect.height - elRect.height);
+                const startClientX = e.clientX;
+                const startClientY = e.clientY;
+                const origX = sigX;
+                const origY = sigY;
+                sigDidDragRef.current = false;
+                let latestX = sigX;
+                let latestY = sigY;
+
+                const onMove = (ev: PointerEvent) => {
+                  const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
+                  if (dist > 3) sigDidDragRef.current = true;
+                  const dxPct = ((ev.clientX - startClientX) / travelX) * 100;
+                  const dyPct = ((ev.clientY - startClientY) / travelY) * 100;
+                  latestX = Number(Math.max(0, Math.min(100, origX + dxPct)).toFixed(1));
+                  latestY = Number(Math.max(0, Math.min(100, origY + dyPct)).toFixed(1));
+                  setSigDragPos({ x: latestX, y: latestY });
+                };
+
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                  setSigDragPos(null);
+                  if (sigDidDragRef.current) {
+                    onUpdateClip({
+                      signature: {
+                        ...sig,
+                        position: 'custom',
+                        x: latestX,
+                        y: latestY,
+                      },
+                    });
+                  }
+                };
+
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+              };
+
+              return (
+                <div
+                  onPointerDown={handleSigPointerDown}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!sigDidDragRef.current) {
+                      togglePlay();
+                    }
+                  }}
+                  title="Drag to move creator signature"
+                  style={{
+                    opacity: sigOpacity,
+                    left: `${sigX}%`,
+                    top: `${sigY}%`,
+                    transform: `translate(-${sigX}%, -${sigY}%)`,
+                    ...(sig.type === 'image'
+                      ? { width: `${Math.min(72, Math.max(6, 22 * sigScale))}%` }
+                      : {}),
+                  }}
+                  className={`absolute z-26 select-none touch-none cursor-grab active:cursor-grabbing ${
+                    sigDragPos ? 'ring-1 ring-fuchsia-400/80 rounded' : ''
+                  }`}
+                >
+                  {sig.type === 'image' && sig.imageDataUrl ? (
+                    <img
+                      src={sig.imageDataUrl}
+                      alt=""
+                      draggable={false}
+                      className="w-full h-auto object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] pointer-events-none"
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: `${Math.max(10, 18 * sigScale * (stageSize.width / 320)).toFixed(1)}px`,
+                        color: sig.color || '#FFFFFF',
+                      }}
+                      className={`${signatureFontClass(sig.fontStyle)} whitespace-nowrap drop-shadow-[0_2px_5px_rgba(0,0,0,0.75)] pointer-events-none`}
+                    >
+                      {sig.text?.trim()}
                     </span>
                   )}
                 </div>

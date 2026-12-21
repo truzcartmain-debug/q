@@ -422,6 +422,82 @@ export interface WatermarkConfig {
   scale: number; // 0.2 to 3.5
 }
 
+export type SignatureFontStyle = 'script' | 'serif' | 'mono' | 'bold';
+
+export interface SignatureConfig {
+  enabled: boolean;
+  type: 'text' | 'image';
+  text?: string;
+  fontStyle?: SignatureFontStyle;
+  color?: string;
+  imageDataUrl?: string; // supports transparent PNG
+  position: WatermarkPosition;
+  x?: number; // 0 to 100 horizontal %
+  y?: number; // 0 to 100 vertical %
+  opacity: number; // 0.1 to 1.0
+  scale: number; // 0.2 to 3.0
+  startTime?: number; // clip-relative seconds (default 0)
+  duration?: number; // seconds (<= 0 or undefined = full clip)
+  savedId?: string;
+}
+
+export interface SavedSignatureAsset {
+  id: string;
+  name: string;
+  type: 'text' | 'image';
+  text?: string;
+  fontStyle?: SignatureFontStyle;
+  color?: string;
+  imageDataUrl?: string;
+  defaultPosition?: WatermarkPosition;
+  defaultX?: number;
+  defaultY?: number;
+  defaultOpacity?: number;
+  defaultScale?: number;
+  createdAt: string;
+}
+
+export type EffectLayerType =
+  | 'color-grade'
+  | 'glow-pulse'
+  | 'zoom-punch'
+  | 'camera-shake'
+  | 'impact-flash'
+  | 'vignette'
+  | 'blur-focus'
+  | 'sharpen'
+  | 'warm-cinematic'
+  | 'cool-neon';
+
+export type EffectLayerPosition = 'full' | 'center' | 'top' | 'bottom';
+
+export interface EffectLayer {
+  id: string;
+  type: EffectLayerType;
+  label: string;
+  enabled: boolean;
+  startTime: number; // clip-relative seconds
+  duration: number; // seconds (<= 0 means full clip)
+  intensity: number; // 0 to 100
+  position: EffectLayerPosition;
+  params?: {
+    color?: string;
+    grade?: ColorGrade;
+    zoomScale?: number;
+    pulseHz?: number;
+    flashColor?: FlashColor;
+    blurPx?: number;
+  };
+}
+
+export interface PresetOriginMeta {
+  presetId: string;
+  presetName: string;
+  isBuiltIn: boolean;
+  appliedAt: string;
+  defaults: Partial<ClipPresetSettings>;
+}
+
 export type AiEditStyle =
   | 'streamer-reaction'
   | 'viral-podcast'
@@ -584,6 +660,10 @@ export interface ClipCandidate {
   censorProfanity?: boolean;
   pinnedTag?: string;
   watermark?: WatermarkConfig;
+  signature?: SignatureConfig;
+  effectLayers?: EffectLayer[];
+  presetOrigin?: PresetOriginMeta;
+  userOverrides?: string[];
   captionStyle: CaptionStyle;
   captionAnimation?: CaptionAnimation;
   neonOutlineConfig?: NeonOutlineConfig;
@@ -780,6 +860,9 @@ export interface AnalysisSettings {
   aiModel?: string;
   autoApplyAiEdits?: boolean;
   autoSfx?: boolean;
+  presetId?: string;
+  presetName?: string;
+  presetConfig?: Partial<ClipPresetSettings>;
 }
 
 export interface VideoProject {
@@ -872,6 +955,8 @@ export interface ClipPresetSettings {
   censorProfanity?: boolean;
   pinnedTag?: string;
   watermark?: WatermarkConfig;
+  signature?: SignatureConfig;
+  effectLayers?: EffectLayer[];
   captionStyle: CaptionStyle;
   captionAnimation?: CaptionAnimation;
   neonOutlineConfig?: NeonOutlineConfig;
@@ -935,6 +1020,7 @@ export interface UserSavedData {
   selectedUploadPresetId?: string;
   customSkulls?: CustomSkullAsset[];
   activeCustomSkullId?: string;
+  savedSignatures?: SavedSignatureAsset[];
   updatedAt?: string;
 }
 

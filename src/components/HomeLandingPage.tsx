@@ -27,6 +27,10 @@ import {
 } from 'lucide-react';
 import alpineLakePreview from '../assets/images/alpine_lake_player_preview_1797412723128.jpg';
 import { AiEditStyle, AuthUser, SavedClipPreset, VideoMode } from '../types';
+import {
+  detectPresetRequirements,
+  listAllAvailablePresets,
+} from '../lib/presetWorkflow';
 
 export type LandingSectionModal = 'demo' | 'templates' | 'pricing' | 'blog' | null;
 
@@ -40,6 +44,8 @@ export interface LandingTemplateSelection {
 interface HomeLandingPageProps {
   user: AuthUser | null;
   savedPresets: SavedClipPreset[];
+  selectedUploadPresetId?: string;
+  onSelectUploadPresetId?: (presetId: string) => void;
   projectCount: number;
   sampleLoading: boolean;
   onStartEditingFree: () => void;
@@ -177,6 +183,8 @@ function formatClock(seconds: number): string {
 export function HomeLandingPage({
   user,
   savedPresets,
+  selectedUploadPresetId = '',
+  onSelectUploadPresetId,
   projectCount,
   sampleLoading,
   onStartEditingFree,
@@ -185,6 +193,9 @@ export function HomeLandingPage({
   onOpenAuth,
   onSignOut,
 }: HomeLandingPageProps) {
+  const allPresets = listAllAvailablePresets(savedPresets);
+  const activeHomePreset = allPresets.find((p) => p.id === selectedUploadPresetId) || null;
+  const activeHomeReqs = detectPresetRequirements(activeHomePreset);
   const [activeModal, setActiveModal] = useState<LandingSectionModal>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -538,6 +549,68 @@ export function HomeLandingPage({
                 <span>Watch Demo</span>
               </button>
             </div>
+
+            {onSelectUploadPresetId && (
+              <div className="max-w-[465px] rounded-2xl border border-white/[0.1] bg-[#120f24]/80 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-violet-200 uppercase tracking-wide">
+                    AI Clipping Preset
+                  </span>
+                  {activeHomePreset && (
+                    <span className="text-[10px] text-emerald-300 font-medium">
+                      Active for next upload
+                    </span>
+                  )}
+                </div>
+                <select
+                  aria-label="Choose preset before uploading"
+                  value={selectedUploadPresetId}
+                  onChange={(e) => onSelectUploadPresetId(e.target.value)}
+                  className="w-full rounded-xl border border-white/[0.12] bg-[#1B1733] px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 cursor-pointer"
+                >
+                  <option value="">Auto Default — No preset locked</option>
+                  {allPresets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.isBuiltIn ? `★ ${p.name}` : p.name} ({p.tags.join(' · ')})
+                    </option>
+                  ))}
+                </select>
+                {activeHomePreset && (
+                  <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-300">
+                    {activeHomeReqs.requiresSplitScreen && (
+                      <span className="px-2 py-0.5 rounded bg-violet-500/20 text-violet-200">
+                        Split-Screen
+                      </span>
+                    )}
+                    {activeHomeReqs.requiresFacecamDetection && (
+                      <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200">
+                        Auto Facecam Detect
+                      </span>
+                    )}
+                    {activeHomeReqs.requiresContinuousOnScreenText && (
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200">
+                        Continuous Text
+                      </span>
+                    )}
+                    {activeHomeReqs.hasEffects && (
+                      <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-200">
+                        FX Preset
+                      </span>
+                    )}
+                    {activeHomeReqs.hasSfx && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">
+                        SFX
+                      </span>
+                    )}
+                    {activeHomeReqs.hasSignature && (
+                      <span className="px-2 py-0.5 rounded bg-pink-500/20 text-pink-200">
+                        Signature
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Right Column: Floating 3D Perspective Video Player */}
