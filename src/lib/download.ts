@@ -24,30 +24,86 @@ async function readErrorMessage(res: Response): Promise<string> {
   return msg;
 }
 
+const DOWNLOAD_CHUNK_TIMEOUT_MS = 25_000;
+
+export function isAbortError(err: unknown): boolean {
+  return (
+    err instanceof DOMException
+      ? err.name === 'AbortError'
+      : err instanceof Error && err.name === 'AbortError'
+  );
+}
+
+function createAbortError(): DOMException {
+  return new DOMException('Download aborted.', 'AbortError');
+}
+
+function waitMsWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+  if (signal.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function fetchChunkWithRetry(
   targetUrl: string,
   headers: Record<string, string>,
-  maxAttempts = 3
+  maxAttempts = 3,
+  callerSignal?: AbortSignal
 ): Promise<Response> {
   let lastErr: unknown = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (callerSignal?.aborted) {
+      throw createAbortError();
+    }
+    const attemptController = new AbortController();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      attemptController.abort();
+    }, DOWNLOAD_CHUNK_TIMEOUT_MS);
+    const onCallerAbort = () => attemptController.abort();
+    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+
     try {
       const res = await fetch(targetUrl, {
         method: 'GET',
         credentials: 'include',
         cache: 'no-store',
         headers,
+        signal: attemptController.signal,
       });
       if (res.status >= 500 && res.status < 600 && attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 600 * attempt));
+        await waitMsWithSignal(600 * attempt, callerSignal);
         continue;
       }
       return res;
     } catch (err) {
-      lastErr = err;
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 600 * attempt));
+      if (callerSignal?.aborted) {
+        throw createAbortError();
       }
+      lastErr = timedOut
+        ? new Error('Download timed out while fetching MP4 chunk. Please try downloading again.')
+        : err;
+      if (attempt < maxAttempts) {
+        await waitMsWithSignal(600 * attempt, callerSignal);
+      }
+    } finally {
+      clearTimeout(timeoutId);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('Network error while downloading MP4.');
@@ -99,13 +155,19 @@ export function triggerAnchorDownload(href: string, filename: string): void {
 export async function fetchBinaryInChunks(
   url: string,
   fallbackMime = 'video/mp4',
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal
 ): Promise<Blob> {
   const targetUrl = mediaUrl(url);
-  const firstRes = await fetchChunkWithRetry(targetUrl, {
-    ...getAuthHeaders(),
-    Range: `bytes=0-${DOWNLOAD_CHUNK_BYTES - 1}`,
-  });
+  const firstRes = await fetchChunkWithRetry(
+    targetUrl,
+    {
+      ...getAuthHeaders(),
+      Range: `bytes=0-${DOWNLOAD_CHUNK_BYTES - 1}`,
+    },
+    3,
+    signal
+  );
 
   if (!firstRes.ok && firstRes.status !== 206) {
     throw new Error(await readErrorMessage(firstRes));
@@ -118,6 +180,7 @@ export async function fetchBinaryInChunks(
 
   if (firstRes.status !== 206) {
     const buf = await firstRes.arrayBuffer();
+    if (signal?.aborted) throw createAbortError();
     assertValidBinaryBuffer(buf, resolvedMime);
     onProgress?.(100);
     return new Blob([buf], { type: resolvedMime });
@@ -126,6 +189,7 @@ export async function fetchBinaryInChunks(
   const contentRange = firstRes.headers.get('content-range') || '';
   const match = contentRange.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
   const firstBuf = await firstRes.arrayBuffer();
+  if (signal?.aborted) throw createAbortError();
   assertValidBinaryBuffer(firstBuf, resolvedMime);
   if (!match || match[3] === '*') {
     onProgress?.(100);
@@ -158,16 +222,23 @@ export async function fetchBinaryInChunks(
   let nextTask = 0;
   const worker = async () => {
     while (nextTask < ranges.length) {
+      if (signal?.aborted) throw createAbortError();
       const task = ranges[nextTask++];
-      const res = await fetchChunkWithRetry(targetUrl, {
-        ...getAuthHeaders(),
-        Range: `bytes=${task.start}-${task.end}`,
-      });
+      const res = await fetchChunkWithRetry(
+        targetUrl,
+        {
+          ...getAuthHeaders(),
+          Range: `bytes=${task.start}-${task.end}`,
+        },
+        3,
+        signal
+      );
       if (!res.ok && res.status !== 206) {
         throw new Error(await readErrorMessage(res));
       }
       assertNotHtmlResponse(res);
       const buf = await res.arrayBuffer();
+      if (signal?.aborted) throw createAbortError();
       chunks[task.idx] = buf;
       loadedBytes += buf.byteLength;
       onProgress?.(Math.min(99, Math.round((loadedBytes / totalBytes) * 100)));
@@ -188,21 +259,23 @@ export async function fetchBinaryInChunks(
 
 export async function createExportBlobUrl(
   url: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal
 ): Promise<string> {
   const cleanUrl = url.replace(/([?&])download=1(&?)/, (_m, sep, trailing) =>
     sep === '?' && trailing ? '?' : trailing ? sep : ''
   );
-  const typedBlob = await fetchBinaryInChunks(cleanUrl, 'video/mp4', onProgress);
+  const typedBlob = await fetchBinaryInChunks(cleanUrl, 'video/mp4', onProgress, signal);
   return URL.createObjectURL(typedBlob);
 }
 
 export async function downloadExportFile(
   url: string,
   filename: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal
 ): Promise<string> {
-  const blobUrl = await createExportBlobUrl(url, onProgress);
+  const blobUrl = await createExportBlobUrl(url, onProgress, signal);
   triggerAnchorDownload(blobUrl, filename);
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5 * 60 * 1000);
   return blobUrl;

@@ -129,6 +129,8 @@ export function buildSharedColorCorrectionFilters(opts: {
   ccBrightness?: number;
   ccContrast?: number;
   ccSaturation?: number;
+  ccTemperature?: number;
+  ccTint?: number;
   enableExpr?: string;
 }): string[] {
   const ccMath = resolveColorCorrectionMath({
@@ -138,6 +140,8 @@ export function buildSharedColorCorrectionFilters(opts: {
     ccBrightness: opts.ccBrightness,
     ccContrast: opts.ccContrast,
     ccSaturation: opts.ccSaturation,
+    ccTemperature: opts.ccTemperature,
+    ccTint: opts.ccTint,
   });
 
   const filters: string[] = [];

@@ -6,6 +6,8 @@ import {
   Crosshair,
   FileText,
   Film,
+  FlipHorizontal2,
+  FlipVertical2,
   Gamepad2,
   Gauge,
   Globe,
@@ -522,12 +524,7 @@ export function StudioRightInspector({
     contentType === 'talking-head' ||
     contentType === 'general' ||
     showAllSpecialtyTools;
-  const showSplitControls =
-    activeClip.cropMode === 'split' ||
-    contentType === 'gaming' ||
-    contentType === 'podcast' ||
-    videoMode === 'streamer' ||
-    showAllSpecialtyTools;
+  const showSplitControls = true;
 
   // TAB 1: VIDEO (Aspect ratio, Crop & reframe, Position/Scale/Rotation, Pan & zoom, Split facecam, Speed, Opacity, Trim)
   const renderVideoTab = () => {
@@ -535,12 +532,16 @@ export function StudioRightInspector({
     const focusY = Number(activeClip.focusY ?? 0.5);
     const vidRotation = Number(activeClip.videoRotation ?? 0);
     const vidOpacity = typeof activeClip.videoOpacity === 'number' ? activeClip.videoOpacity : 1;
+    const vidFlipH = Boolean(activeClip.videoFlipH);
+    const vidFlipV = Boolean(activeClip.videoFlipV);
     const isTransformModified =
       Math.abs(vidZoom - 1) > 0.01 ||
       Math.abs(activeClip.focusX - 0.5) > 0.01 ||
       Math.abs(focusY - 0.5) > 0.01 ||
       Math.abs(vidRotation) > 0.1 ||
-      Math.abs(vidOpacity - 1) > 0.01;
+      Math.abs(vidOpacity - 1) > 0.01 ||
+      vidFlipH ||
+      vidFlipV;
 
     return (
       <div className="space-y-3 animate-ui-enter">
@@ -564,6 +565,8 @@ export function StudioRightInspector({
                     focusY: 0.5,
                     videoRotation: 0,
                     videoOpacity: 1,
+                    videoFlipH: false,
+                    videoFlipV: false,
                   })
                 }
                 className="text-[10px] font-semibold text-violet-300 hover:text-white underline cursor-pointer"
@@ -595,42 +598,79 @@ export function StudioRightInspector({
 
           <div className="space-y-1.5 pt-2 border-t border-[#262344]">
             <label className="block text-[11px] font-medium text-slate-300">Crop &amp; Reframe</label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {cropChoices.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    if (opt.id === 'split') {
-                      onUpdateClip(activeClip.id, {
-                        cropMode: 'split',
-                        splitSource: activeClip.splitSource || 'self',
-                        splitRatio: activeClip.splitRatio ?? 0.42,
-                        splitDivider: activeClip.splitDivider ?? true,
-                        splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
-                        splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 },
-                      });
-                    } else if (opt.id === 'fit') {
-                      const curZ = Number(activeClip.videoZoom ?? 1);
-                      onUpdateClip(
-                        activeClip.id,
-                        curZ > 1.02
-                          ? { cropMode: 'fit', videoZoom: 1, focusX: 0.5, focusY: 0.5 }
-                          : { cropMode: 'fit' }
-                      );
-                    } else {
-                      onUpdateClip(activeClip.id, { cropMode: opt.id });
-                    }
-                  }}
-                  className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
-                    activeClip.cropMode === opt.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+            <div className="grid grid-cols-4 gap-1.5">
+              {cropChoices.map((opt) => {
+                const isSelected =
+                  opt.id === 'split'
+                    ? activeClip.cropMode === 'split' && activeClip.splitDirection !== 'circle'
+                    : activeClip.cropMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      if (opt.id === 'split') {
+                        onUpdateClip(activeClip.id, {
+                          cropMode: 'split',
+                          splitDirection:
+                            activeClip.splitDirection === 'circle'
+                              ? 'top-bottom'
+                              : activeClip.splitDirection || 'top-bottom',
+                          splitSource: activeClip.splitSource || 'self',
+                          splitRatio: activeClip.splitRatio ?? 0.42,
+                          splitDivider: activeClip.splitDivider ?? true,
+                          splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
+                          splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.72, zoom: 1 },
+                        });
+                      } else if (opt.id === 'fit') {
+                        const curZ = Number(activeClip.videoZoom ?? 1);
+                        onUpdateClip(
+                          activeClip.id,
+                          curZ > 1.02
+                            ? { cropMode: 'fit', videoZoom: 1, focusX: 0.5, focusY: 0.5 }
+                            : { cropMode: 'fit' }
+                        );
+                      } else {
+                        onUpdateClip(activeClip.id, { cropMode: opt.id });
+                      }
+                    }}
+                    className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
+                      isSelected
+                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                        : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateClip(activeClip.id, {
+                    cropMode: 'split',
+                    splitDirection: 'circle',
+                    splitSource: activeClip.splitSource || 'self',
+                    splitTopCrop: activeClip.splitTopCrop || { x: 0.5, y: 0.25, zoom: 1 },
+                    splitBottomCrop: activeClip.splitBottomCrop || { x: 0.5, y: 0.5, zoom: 1 },
+                    facecamCircleX: activeClip.facecamCircleX ?? 50,
+                    facecamCircleY: activeClip.facecamCircleY ?? 18,
+                    facecamCircleSize: activeClip.facecamCircleSize ?? 38,
+                    facecamBorderWidth:
+                      (activeClip.facecamBorderWidth ?? 0) > 0
+                        ? activeClip.facecamBorderWidth
+                        : 4,
+                    facecamBorderColor: activeClip.facecamBorderColor || '#ffffff',
+                  })
+                }
+                className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
+                  activeClip.cropMode === 'split' && activeClip.splitDirection === 'circle'
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                    : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                }`}
+              >
+                Circle
+              </button>
             </div>
           </div>
 
@@ -848,6 +888,34 @@ export function StudioRightInspector({
                 </button>
               ))}
             </div>
+            <div className="grid grid-cols-2 gap-1.5 pt-1.5">
+              <button
+                type="button"
+                aria-pressed={vidFlipH}
+                onClick={() => onUpdateClip(activeClip.id, { videoFlipH: !vidFlipH })}
+                className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  vidFlipH
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                    : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50 hover:text-white'
+                }`}
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Flip H</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={vidFlipV}
+                onClick={() => onUpdateClip(activeClip.id, { videoFlipV: !vidFlipV })}
+                className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  vidFlipV
+                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
+                    : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50 hover:text-white'
+                }`}
+              >
+                <FlipVertical2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Flip V</span>
+              </button>
+            </div>
           </div>
         </CollapsibleToolGroup>
 
@@ -857,7 +925,9 @@ export function StudioRightInspector({
             title="Split Screen & Facecam"
             summary={
               activeClip.cropMode === 'split'
-                ? `${Math.round(splitRatio * 100)}/${Math.round((1 - splitRatio) * 100)}`
+                ? activeClip.splitDirection === 'circle'
+                  ? `Circle ${Math.round(activeClip.facecamCircleSize ?? 38)}%`
+                  : `${Math.round(splitRatio * 100)}/${Math.round((1 - splitRatio) * 100)}`
                 : 'Off'
             }
             icon={Tv}
@@ -948,20 +1018,39 @@ export function StudioRightInspector({
             )}
 
             <div className="space-y-1">
-              <span className="block text-[10px] text-slate-400">Split Direction</span>
-              <div className="grid grid-cols-4 gap-1">
+              <span className="block text-[10px] text-slate-400">Layout / Position</span>
+              <div className="grid grid-cols-5 gap-1">
                 {(
                   [
                     { id: 'top-bottom', label: 'Top' },
                     { id: 'bottom-top', label: 'Bottom' },
                     { id: 'left-right', label: 'Left' },
                     { id: 'right-left', label: 'Right' },
+                    { id: 'circle', label: 'Circle' },
                   ] as Array<{ id: SplitDirection; label: string }>
                 ).map((dir) => (
                   <button
                     key={dir.id}
                     type="button"
-                    onClick={() => onUpdateClip(activeClip.id, { splitDirection: dir.id })}
+                    onClick={() =>
+                      onUpdateClip(
+                        activeClip.id,
+                        dir.id === 'circle'
+                          ? {
+                              cropMode: 'split',
+                              splitDirection: 'circle',
+                              facecamCircleX: activeClip.facecamCircleX ?? 50,
+                              facecamCircleY: activeClip.facecamCircleY ?? 18,
+                              facecamCircleSize: activeClip.facecamCircleSize ?? 38,
+                              facecamBorderWidth:
+                                (activeClip.facecamBorderWidth ?? 0) > 0
+                                  ? activeClip.facecamBorderWidth
+                                  : 4,
+                              facecamBorderColor: activeClip.facecamBorderColor || '#ffffff',
+                            }
+                          : { splitDirection: dir.id }
+                      )
+                    }
                     className={`py-1 rounded text-[10px] font-semibold border cursor-pointer ${
                       (activeClip.splitDirection || 'top-bottom') === dir.id
                         ? 'bg-violet-600 border-violet-500 text-white'
@@ -1059,6 +1148,152 @@ export function StudioRightInspector({
               ))}
             </div>
 
+            {activeClip.splitDirection === 'circle' ? (
+              <div className="space-y-2.5 pt-1 border-t border-[#262344]">
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    { label: 'Top Center', x: 50, y: 18 },
+                    { label: 'Top Left', x: 24, y: 18 },
+                    { label: 'Top Right', x: 76, y: 18 },
+                    { label: 'Bot Left', x: 24, y: 80 },
+                    { label: 'Bot Right', x: 76, y: 80 },
+                  ].map((pos) => (
+                    <button
+                      key={pos.label}
+                      type="button"
+                      onClick={() =>
+                        onUpdateClip(activeClip.id, {
+                          facecamCircleX: pos.x,
+                          facecamCircleY: pos.y,
+                        })
+                      }
+                      className="px-2 py-0.5 rounded bg-[#1B1833] border border-[#312C56] hover:border-violet-400/50 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-300">Circle X</span>
+                      <span className="font-mono tabular-nums text-violet-300">
+                        {Math.round(activeClip.facecamCircleX ?? 50)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Facecam circle X position"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(activeClip.facecamCircleX ?? 50)}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { facecamCircleX: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-300">Circle Y</span>
+                      <span className="font-mono tabular-nums text-violet-300">
+                        {Math.round(activeClip.facecamCircleY ?? 18)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Facecam circle Y position"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(activeClip.facecamCircleY ?? 18)}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { facecamCircleY: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-300">Circle Size</span>
+                      <span className="font-mono tabular-nums text-violet-300">
+                        {Math.round(activeClip.facecamCircleSize ?? 38)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Facecam circle size"
+                      min={15}
+                      max={85}
+                      step={1}
+                      value={Math.round(activeClip.facecamCircleSize ?? 38)}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { facecamCircleSize: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-300">Stroke Width</span>
+                      <span className="font-mono tabular-nums text-violet-300">
+                        {Math.round(activeClip.facecamBorderWidth ?? 0)}px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Facecam circle stroke width"
+                      min={0}
+                      max={16}
+                      step={1}
+                      value={Math.round(activeClip.facecamBorderWidth ?? 0)}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.id, { facecamBorderWidth: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {(activeClip.facecamBorderWidth ?? 0) > 0 && (
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="text-slate-300">Stroke Color</span>
+                    <div className="flex items-center gap-1">
+                      {['#ffffff', '#facc15', '#22c55e', '#ef4444', '#3b82f6', '#8b5cf6'].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          aria-label={`Set stroke color ${hex}`}
+                          onClick={() =>
+                            onUpdateClip(activeClip.id, { facecamBorderColor: hex })
+                          }
+                          style={{ backgroundColor: hex }}
+                          className={`w-4 h-4 rounded-full border cursor-pointer ${
+                            (activeClip.facecamBorderColor || '#ffffff').toLowerCase() === hex
+                              ? 'ring-2 ring-violet-400 border-white'
+                              : 'border-white/25'
+                          }`}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        aria-label="Facecam stroke color"
+                        value={activeClip.facecamBorderColor || '#ffffff'}
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.id, { facecamBorderColor: e.target.value })
+                        }
+                        className="w-6 h-5 rounded border border-[#312C56] bg-transparent cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
             <div className="space-y-2 pt-1 border-t border-[#262344]">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-300">Split Ratio</span>
@@ -1155,7 +1390,7 @@ export function StudioRightInspector({
                   <input
                     type="range"
                     min={0}
-                    max={12}
+                    max={16}
                     step={1}
                     value={activeClip.facecamBorderWidth ?? 0}
                     onChange={(e) =>
@@ -1202,6 +1437,142 @@ export function StudioRightInspector({
                     }`}
                   />
                 </button>
+              </div>
+            </div>
+            )}
+
+            {/* Main Screen (Gameplay) Size, Fit, Position & Zoom */}
+            <div className="space-y-2 pt-2 border-t border-[#262344]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold text-slate-300 uppercase tracking-wide">
+                  Main Screen
+                </span>
+                <div className="inline-flex rounded border border-[#312C56] bg-[#141226] p-0.5 text-[10px]">
+                  {(
+                    [
+                      { id: 'cover', label: 'Full' },
+                      { id: 'contain', label: 'Fit' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateClip(activeClip.id, {
+                          mainScreenFit: opt.id,
+                          mainScreenSize: activeClip.mainScreenSize ?? 1,
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded cursor-pointer font-semibold ${
+                        (activeClip.mainScreenFit || 'cover') === opt.id
+                          ? 'bg-violet-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Main Size</span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {Math.round((activeClip.mainScreenSize ?? 1) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Main screen size"
+                    min={30}
+                    max={100}
+                    step={1}
+                    value={Math.round((activeClip.mainScreenSize ?? 1) * 100)}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, {
+                        mainScreenSize: Number(e.target.value) / 100,
+                      })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Main Zoom</span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {(activeClip.splitBottomCrop?.zoom ?? 1).toFixed(1)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Main screen zoom"
+                    min={100}
+                    max={300}
+                    step={5}
+                    value={Math.round((activeClip.splitBottomCrop?.zoom ?? 1) * 100)}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, {
+                        splitBottomCrop: {
+                          ...bottomCrop,
+                          zoom: Number(e.target.value) / 100,
+                        },
+                      })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Main X</span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {Math.round((activeClip.splitBottomCrop?.x ?? 0.5) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Main screen horizontal pan"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round((activeClip.splitBottomCrop?.x ?? 0.5) * 100)}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, {
+                        splitBottomCrop: {
+                          ...bottomCrop,
+                          x: Number(e.target.value) / 100,
+                        },
+                      })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Main Y</span>
+                    <span className="font-mono tabular-nums text-violet-300">
+                      {Math.round(activeClip.mainScreenY ?? 50)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Main screen vertical position"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(activeClip.mainScreenY ?? 50)}
+                    onChange={(e) =>
+                      onUpdateClip(activeClip.id, {
+                        mainScreenY: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1878,19 +2249,30 @@ export function StudioRightInspector({
                           +0.15s
                         </button>
                       </div>
-                      <div className="flex items-center gap-1">
-                        {(['none', 'white', 'green', 'red', 'police'] as FlashColor[]).map((fc) => (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(
+                          [
+                            { id: 'none', label: 'Off' },
+                            { id: 'yellow-green', label: 'Y/G' },
+                            { id: 'red-blue', label: 'R/B' },
+                            { id: 'yellow', label: 'Yel' },
+                            { id: 'green', label: 'Grn' },
+                            { id: 'red', label: 'Red' },
+                            { id: 'blue', label: 'Blu' },
+                            { id: 'white', label: 'Wht' },
+                          ] as Array<{ id: FlashColor; label: string }>
+                        ).map((fc) => (
                           <button
-                            key={fc}
+                            key={fc.id}
                             type="button"
-                            onClick={() => updateSfxCue(cue.id, { flashColor: fc })}
-                            className={`px-1 py-0.5 rounded text-[9px] font-semibold border cursor-pointer capitalize ${
-                              (cue.flashColor || 'none') === fc
+                            onClick={() => updateSfxCue(cue.id, { flashColor: fc.id })}
+                            className={`px-1 py-0.5 rounded text-[9px] font-semibold border cursor-pointer ${
+                              (cue.flashColor || 'none') === fc.id
                                 ? 'bg-violet-600 text-white border-violet-500'
                                 : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
                             }`}
                           >
-                            {fc}
+                            {fc.label}
                           </button>
                         ))}
                       </div>
@@ -3365,14 +3747,17 @@ export function StudioRightInspector({
           </div>
 
           {activeClip.impactFlash && (
-            <div className="grid grid-cols-5 gap-1">
+            <div className="grid grid-cols-4 gap-1">
               {(
                 [
                   { id: 'auto', label: 'Auto' },
-                  { id: 'white', label: 'White' },
+                  { id: 'yellow-green', label: 'Yel / Grn' },
+                  { id: 'red-blue', label: 'Red / Blue' },
+                  { id: 'yellow', label: 'Yellow' },
                   { id: 'green', label: 'Green' },
                   { id: 'red', label: 'Red' },
-                  { id: 'police', label: 'Police' },
+                  { id: 'blue', label: 'Blue' },
+                  { id: 'white', label: 'White' },
                 ] as Array<{ id: ImpactFlashMode; label: string }>
               ).map((fm) => (
                 <button
@@ -3384,7 +3769,7 @@ export function StudioRightInspector({
                       ...(fm.id === 'white' ? { impactShake: false } : {}),
                     })
                   }
-                  className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer ${
+                  className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap ${
                     (activeClip.impactFlashMode || 'auto') === fm.id
                       ? 'bg-violet-600 text-white border-violet-500'
                       : 'bg-[#1B1833] text-slate-300 border-[#262344]'

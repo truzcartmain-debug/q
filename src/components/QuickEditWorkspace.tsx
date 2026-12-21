@@ -77,7 +77,7 @@ import {
   evaluateCampaignCompliance,
 } from '../lib/campaignRules';
 import { downloadSrtFile, formatDurationLabel, formatTimecode } from '../utils/format';
-import { downloadExportFile, triggerAnchorDownload } from '../lib/download';
+import { downloadExportFile, isAbortError, triggerAnchorDownload } from '../lib/download';
 import {
   DEFAULT_QUICK_CONTROLS_SCHEMA,
   QUICK_EDIT_CAPTION_COLORS,
@@ -164,6 +164,7 @@ const SPLIT_DIRECTION_OPTIONS: Array<{ id: SplitDirection; label: string }> = [
   { id: 'bottom-top', label: 'Cam Bottom' },
   { id: 'left-right', label: 'Cam Left' },
   { id: 'right-left', label: 'Cam Right' },
+  { id: 'circle', label: 'Cam Circle' },
 ];
 
 const FACECAM_BORDER_SWATCHES = ['#ffffff', '#8b5cf6', '#facc15', '#38bdf8', '#f43f5e'];
@@ -369,6 +370,7 @@ export function QuickEditWorkspace({
 
   // Store last enabled caption style per clip so toggling Captions OFF/ON remembers the style
   const lastCaptionStyleRef = useRef<Record<string, CaptionStyle>>({});
+  const downloadAbortRef = useRef<AbortController | null>(null);
   if (activeClip && activeClip.captionStyle !== 'none') {
     lastCaptionStyleRef.current[activeClip.id] = activeClip.captionStyle;
   }
@@ -718,11 +720,12 @@ export function QuickEditWorkspace({
   }, [activeClip, exportsForProject, lastExported]);
 
   const handleCancelExportClick = async () => {
-    if (!onCancelExport || !isExporting || isStoppingExport) return;
+    if (!isExporting || isStoppingExport) return;
     setIsStoppingExport(true);
     setExportStage('Stopping export...');
+    downloadAbortRef.current?.abort();
     try {
-      await onCancelExport();
+      await onCancelExport?.();
     } catch {
       // ignore
     }
@@ -730,24 +733,32 @@ export function QuickEditWorkspace({
 
   const handleStartExport = async () => {
     if (!activeClip || isExporting) return;
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
     setIsExporting(true);
     setIsStoppingExport(false);
     setExportError(null);
     setExportStage('Preparing MP4 render...');
     try {
       const rec = await onExportClip(activeClip, exportQuality, (st) => setExportStage(st));
-      if (rec) {
+      if (rec && !controller.signal.aborted) {
         setLastExported({ record: rec, clipId: activeClip.id });
         setExportStage('Preparing download...');
         await downloadExportFile(
           rec.previewUrl || rec.downloadUrl,
           rec.filename,
-          (pct) => setExportStage(`Downloading (${pct}%)...`)
+          (pct) => setExportStage(`Downloading (${pct}%)...`),
+          controller.signal
         );
       }
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Failed to export MP4.');
+      if (!isAbortError(err)) {
+        setExportError(err instanceof Error ? err.message : 'Failed to export MP4.');
+      }
     } finally {
+      if (downloadAbortRef.current === controller) {
+        downloadAbortRef.current = null;
+      }
       setIsExporting(false);
       setIsStoppingExport(false);
       setExportStage(null);
@@ -756,6 +767,9 @@ export function QuickEditWorkspace({
 
   const handleDownloadExport = async (record: ExportRecord) => {
     if (isDownloadingExport) return;
+    downloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
     setIsDownloadingExport(true);
     setDownloadProgressPct(0);
     setExportError(null);
@@ -763,12 +777,18 @@ export function QuickEditWorkspace({
       const blobUrl = await downloadExportFile(
         record.previewUrl || record.downloadUrl,
         record.filename,
-        (pct) => setDownloadProgressPct(pct)
+        (pct) => setDownloadProgressPct(pct),
+        controller.signal
       );
       triggerAnchorDownload(blobUrl, record.filename);
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Download failed.');
+      if (!isAbortError(err)) {
+        setExportError(err instanceof Error ? err.message : 'Download failed.');
+      }
     } finally {
+      if (downloadAbortRef.current === controller) {
+        downloadAbortRef.current = null;
+      }
       setIsDownloadingExport(false);
       setDownloadProgressPct(null);
     }
@@ -1738,27 +1758,84 @@ export function QuickEditWorkspace({
                             <label className="block text-xs font-medium text-slate-300">
                               Framing Mode
                             </label>
-                            <div className="grid grid-cols-3 gap-1.5">
+                            <div className="grid grid-cols-4 gap-1.5">
                               {(
                                 [
                                   { id: 'fill', label: 'Fill' },
                                   { id: 'fit', label: 'Fit' },
                                   { id: 'split', label: 'Split' },
                                 ] as Array<{ id: CropMode; label: string }>
-                              ).map((mode) => (
-                                <button
-                                  key={mode.id}
-                                  type="button"
-                                  onClick={() => onUpdateClip(activeClip.id, { cropMode: mode.id })}
-                                  className={`py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                                    activeClip.cropMode === mode.id
-                                      ? 'bg-violet-600 border-violet-500 text-white'
-                                      : 'bg-[#17142C] border-[#2A2648] text-slate-300'
-                                  }`}
-                                >
-                                  {mode.label}
-                                </button>
-                              ))}
+                              ).map((mode) => {
+                                const isSelected =
+                                  mode.id === 'split'
+                                    ? activeClip.cropMode === 'split' &&
+                                      activeClip.splitDirection !== 'circle'
+                                    : activeClip.cropMode === mode.id;
+                                return (
+                                  <button
+                                    key={mode.id}
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdateClip(
+                                        activeClip.id,
+                                        mode.id === 'split'
+                                          ? {
+                                              cropMode: 'split',
+                                              splitDirection:
+                                                activeClip.splitDirection === 'circle'
+                                                  ? 'top-bottom'
+                                                  : activeClip.splitDirection || 'top-bottom',
+                                            }
+                                          : { cropMode: mode.id }
+                                      )
+                                    }
+                                    className={`py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-violet-600 border-violet-500 text-white'
+                                        : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                    }`}
+                                  >
+                                    {mode.label}
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateClip(activeClip.id, {
+                                    cropMode: 'split',
+                                    splitDirection: 'circle',
+                                    splitSource: activeClip.splitSource || 'self',
+                                    splitTopCrop: activeClip.splitTopCrop || {
+                                      x: 0.5,
+                                      y: 0.25,
+                                      zoom: 1,
+                                    },
+                                    splitBottomCrop: activeClip.splitBottomCrop || {
+                                      x: 0.5,
+                                      y: 0.5,
+                                      zoom: 1,
+                                    },
+                                    facecamCircleX: activeClip.facecamCircleX ?? 50,
+                                    facecamCircleY: activeClip.facecamCircleY ?? 18,
+                                    facecamCircleSize: activeClip.facecamCircleSize ?? 38,
+                                    facecamBorderWidth:
+                                      (activeClip.facecamBorderWidth ?? 0) > 0
+                                        ? activeClip.facecamBorderWidth
+                                        : 4,
+                                    facecamBorderColor:
+                                      activeClip.facecamBorderColor || '#ffffff',
+                                  })
+                                }
+                                className={`py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                                  activeClip.cropMode === 'split' &&
+                                  activeClip.splitDirection === 'circle'
+                                    ? 'bg-violet-600 border-violet-500 text-white'
+                                    : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                }`}
+                              >
+                                Circle
+                              </button>
                             </div>
                           </div>
                         )}
@@ -1913,13 +1990,29 @@ export function QuickEditWorkspace({
                             <span className="block text-[11px] font-medium text-slate-300">
                               Split Direction
                             </span>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                               {SPLIT_DIRECTION_OPTIONS.map((dir) => (
                                 <button
                                   key={dir.id}
                                   type="button"
                                   onClick={() =>
-                                    onUpdateClip(activeClip.id, { splitDirection: dir.id })
+                                    onUpdateClip(
+                                      activeClip.id,
+                                      dir.id === 'circle'
+                                        ? {
+                                            splitDirection: 'circle',
+                                            facecamCircleX: activeClip.facecamCircleX ?? 50,
+                                            facecamCircleY: activeClip.facecamCircleY ?? 18,
+                                            facecamCircleSize: activeClip.facecamCircleSize ?? 38,
+                                            facecamBorderWidth:
+                                              (activeClip.facecamBorderWidth ?? 0) > 0
+                                                ? activeClip.facecamBorderWidth
+                                                : 4,
+                                            facecamBorderColor:
+                                              activeClip.facecamBorderColor || '#ffffff',
+                                          }
+                                        : { splitDirection: dir.id }
+                                    )
                                   }
                                   className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer ${
                                     (activeClip.splitDirection || 'top-bottom') === dir.id
@@ -1933,7 +2026,85 @@ export function QuickEditWorkspace({
                             </div>
                           </div>
 
-                          {/* Split Ratio & Facecam Size */}
+                          {/* Circle Position & Size (when Cam Circle mode is active) OR Split Ratio & Size */}
+                          {activeClip.splitDirection === 'circle' ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <label htmlFor="qe-circle-x" className="text-slate-300 font-medium">
+                                    Circle X
+                                  </label>
+                                  <span className="font-mono tabular-nums text-violet-300">
+                                    {Math.round(activeClip.facecamCircleX ?? 50)}%
+                                  </span>
+                                </div>
+                                <input
+                                  id="qe-circle-x"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={1}
+                                  value={Math.round(activeClip.facecamCircleX ?? 50)}
+                                  onChange={(e) =>
+                                    onUpdateClip(activeClip.id, {
+                                      facecamCircleX: Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full accent-violet-500 cursor-pointer"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <label htmlFor="qe-circle-y" className="text-slate-300 font-medium">
+                                    Circle Y
+                                  </label>
+                                  <span className="font-mono tabular-nums text-violet-300">
+                                    {Math.round(activeClip.facecamCircleY ?? 18)}%
+                                  </span>
+                                </div>
+                                <input
+                                  id="qe-circle-y"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={1}
+                                  value={Math.round(activeClip.facecamCircleY ?? 18)}
+                                  onChange={(e) =>
+                                    onUpdateClip(activeClip.id, {
+                                      facecamCircleY: Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full accent-violet-500 cursor-pointer"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <label htmlFor="qe-circle-size" className="text-slate-300 font-medium">
+                                    Circle Size
+                                  </label>
+                                  <span className="font-mono tabular-nums text-violet-300">
+                                    {Math.round(activeClip.facecamCircleSize ?? 38)}%
+                                  </span>
+                                </div>
+                                <input
+                                  id="qe-circle-size"
+                                  type="range"
+                                  min={15}
+                                  max={85}
+                                  step={1}
+                                  value={Math.round(activeClip.facecamCircleSize ?? 38)}
+                                  onChange={(e) =>
+                                    onUpdateClip(activeClip.id, {
+                                      facecamCircleSize: Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full accent-violet-500 cursor-pointer"
+                                />
+                              </div>
+                            </div>
+                          ) : (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
@@ -1985,6 +2156,7 @@ export function QuickEditWorkspace({
                               />
                             </div>
                           </div>
+                          )}
 
                           {/* Facecam Position X / Y / Zoom */}
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -2073,62 +2245,148 @@ export function QuickEditWorkspace({
                             </div>
                           </div>
 
-                          {/* Gameplay Position X / Zoom */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-gp-x" className="text-slate-300">
-                                  Gameplay Pan X
-                                </label>
-                                <span className="font-mono tabular-nums text-violet-300">
-                                  {Math.round((activeClip.splitBottomCrop?.x ?? 0.5) * 100)}%
-                                </span>
+                          {/* Main Screen Size, Fit, Position & Zoom */}
+                          <div className="space-y-2 pt-1.5 border-t border-[#221E3D]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-slate-300">
+                                Main Screen
+                              </span>
+                              <div className="inline-flex rounded-md border border-[#2A2648] bg-[#141226] p-0.5 text-[10px]">
+                                {(
+                                  [
+                                    { id: 'cover', label: 'Full' },
+                                    { id: 'contain', label: 'Fit' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdateClip(activeClip.id, {
+                                        mainScreenFit: opt.id,
+                                        mainScreenSize: activeClip.mainScreenSize ?? 1,
+                                      })
+                                    }
+                                    className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                                      (activeClip.mainScreenFit || 'cover') === opt.id
+                                        ? 'bg-violet-600 text-white'
+                                        : 'text-slate-400 hover:text-white'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
                               </div>
-                              <input
-                                id="qe-gp-x"
-                                type="range"
-                                min={0}
-                                max={100}
-                                step={1}
-                                value={Math.round((activeClip.splitBottomCrop?.x ?? 0.5) * 100)}
-                                onChange={(e) =>
-                                  onUpdateClip(activeClip.id, {
-                                    splitBottomCrop: {
-                                      ...(activeClip.splitBottomCrop || { x: 0.5, y: 0.55, zoom: 1 }),
-                                      x: Number(e.target.value) / 100,
-                                    },
-                                  })
-                                }
-                                className="w-full accent-violet-500 cursor-pointer"
-                              />
                             </div>
 
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-gp-zoom" className="text-slate-300">
-                                  Gameplay Zoom
-                                </label>
-                                <span className="font-mono tabular-nums text-violet-300">
-                                  {(activeClip.splitBottomCrop?.zoom ?? 1).toFixed(1)}x
-                                </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <label htmlFor="qe-main-size" className="text-slate-300">
+                                    Main Size
+                                  </label>
+                                  <span className="font-mono tabular-nums text-violet-300">
+                                    {Math.round((activeClip.mainScreenSize ?? 1) * 100)}%
+                                  </span>
+                                </div>
+                                <input
+                                  id="qe-main-size"
+                                  type="range"
+                                  min={30}
+                                  max={100}
+                                  step={1}
+                                  value={Math.round((activeClip.mainScreenSize ?? 1) * 100)}
+                                  onChange={(e) =>
+                                    onUpdateClip(activeClip.id, {
+                                      mainScreenSize: Number(e.target.value) / 100,
+                                    })
+                                  }
+                                  className="w-full accent-violet-500 cursor-pointer"
+                                />
                               </div>
-                              <input
-                                id="qe-gp-zoom"
-                                type="range"
-                                min={100}
-                                max={300}
-                                step={5}
-                                value={Math.round((activeClip.splitBottomCrop?.zoom ?? 1) * 100)}
-                                onChange={(e) =>
-                                  onUpdateClip(activeClip.id, {
-                                    splitBottomCrop: {
-                                      ...(activeClip.splitBottomCrop || { x: 0.5, y: 0.55, zoom: 1 }),
-                                      zoom: Number(e.target.value) / 100,
-                                    },
-                                  })
-                                }
-                                className="w-full accent-violet-500 cursor-pointer"
-                              />
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <label htmlFor="qe-main-y" className="text-slate-300">
+                                    Main Y
+                                  </label>
+                                  <span className="font-mono tabular-nums text-violet-300">
+                                    {Math.round(activeClip.mainScreenY ?? 50)}%
+                                  </span>
+                                </div>
+                                <input
+                                  id="qe-main-y"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={1}
+                                  value={Math.round(activeClip.mainScreenY ?? 50)}
+                                  onChange={(e) =>
+                                    onUpdateClip(activeClip.id, {
+                                      mainScreenY: Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full accent-violet-500 cursor-pointer"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <label htmlFor="qe-gp-x" className="text-slate-300">
+                                    Gameplay Pan X
+                                  </label>
+                                  <span className="font-mono tabular-nums text-violet-300">
+                                    {Math.round((activeClip.splitBottomCrop?.x ?? 0.5) * 100)}%
+                                  </span>
+                                </div>
+                                <input
+                                  id="qe-gp-x"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={1}
+                                  value={Math.round((activeClip.splitBottomCrop?.x ?? 0.5) * 100)}
+                                  onChange={(e) =>
+                                    onUpdateClip(activeClip.id, {
+                                      splitBottomCrop: {
+                                        ...(activeClip.splitBottomCrop || { x: 0.5, y: 0.55, zoom: 1 }),
+                                        x: Number(e.target.value) / 100,
+                                      },
+                                    })
+                                  }
+                                  className="w-full accent-violet-500 cursor-pointer"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <label htmlFor="qe-gp-zoom" className="text-slate-300">
+                                    Gameplay Zoom
+                                  </label>
+                                  <span className="font-mono tabular-nums text-violet-300">
+                                    {(activeClip.splitBottomCrop?.zoom ?? 1).toFixed(1)}x
+                                  </span>
+                                </div>
+                                <input
+                                  id="qe-gp-zoom"
+                                  type="range"
+                                  min={100}
+                                  max={300}
+                                  step={5}
+                                  value={Math.round((activeClip.splitBottomCrop?.zoom ?? 1) * 100)}
+                                  onChange={(e) =>
+                                    onUpdateClip(activeClip.id, {
+                                      splitBottomCrop: {
+                                        ...(activeClip.splitBottomCrop || { x: 0.5, y: 0.55, zoom: 1 }),
+                                        zoom: Number(e.target.value) / 100,
+                                      },
+                                    })
+                                  }
+                                  className="w-full accent-violet-500 cursor-pointer"
+                                />
+                              </div>
                             </div>
                           </div>
 
@@ -2197,7 +2455,7 @@ export function QuickEditWorkspace({
                                 id="qe-fc-border"
                                 type="range"
                                 min={0}
-                                max={12}
+                                max={16}
                                 step={1}
                                 value={Math.round(activeClip.facecamBorderWidth ?? 0)}
                                 onChange={(e) =>
@@ -2953,6 +3211,38 @@ export function QuickEditWorkspace({
                               Impact Shake
                             </button>
                           </div>
+
+                          {activeClip.impactFlash && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {(
+                                [
+                                  { id: 'auto', label: 'Auto' },
+                                  { id: 'yellow-green', label: 'Yel / Grn' },
+                                  { id: 'red-blue', label: 'Red / Blue' },
+                                  { id: 'yellow', label: 'Yellow' },
+                                  { id: 'green', label: 'Green' },
+                                  { id: 'red', label: 'Red' },
+                                  { id: 'blue', label: 'Blue' },
+                                  { id: 'white', label: 'White' },
+                                ] as const
+                              ).map((fm) => (
+                                <button
+                                  key={fm.id}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateClip(activeClip.id, { impactFlashMode: fm.id })
+                                  }
+                                  className={`px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer ${
+                                    (activeClip.impactFlashMode || 'auto') === fm.id
+                                      ? 'bg-violet-600 border-violet-500 text-white'
+                                      : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                  }`}
+                                >
+                                  {fm.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
 
                           <div className="pt-1 flex flex-wrap gap-1.5">
                             {ENDING_TRANSITION_OPTIONS.map((opt) => (

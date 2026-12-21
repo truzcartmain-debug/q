@@ -82,7 +82,17 @@ export interface EvaluatedAutoEditFrame {
   topCrop: SplitRegionConfig;
   bottomCrop: SplitRegionConfig;
   transitionFadeOpacity: number; // 0..1 black fade
-  transitionFlashColor: 'gold' | 'green' | 'red' | 'white' | 'police' | null;
+  transitionFlashColor:
+    | 'gold'
+    | 'yellow-green'
+    | 'red-blue'
+    | 'yellow'
+    | 'green'
+    | 'red'
+    | 'blue'
+    | 'white'
+    | 'police'
+    | null;
   transitionFlashAlpha: number; // 0..1
   transitionGlitchX: number; // px offset preview / relative shift
   transitionBlurPx: number;
@@ -142,7 +152,17 @@ export function evaluateAutoEditFrame(
   let topCrop: SplitRegionConfig = { ...baseTop };
   let bottomCrop: SplitRegionConfig = { ...baseBottom };
   let transitionFadeOpacity = 0;
-  let transitionFlashColor: 'gold' | 'green' | 'red' | 'white' | 'police' | null = null;
+  let transitionFlashColor:
+    | 'gold'
+    | 'yellow-green'
+    | 'red-blue'
+    | 'yellow'
+    | 'green'
+    | 'red'
+    | 'blue'
+    | 'white'
+    | 'police'
+    | null = null;
   let transitionFlashAlpha = 0;
   let transitionGlitchX = 0;
   let transitionBlurPx = 0;
@@ -230,14 +250,18 @@ export function evaluateAutoEditFrame(
       if (d.impactShake && clip.aiEditStyle !== 'phonk-skull' && w > 0.35 && rel <= 0.36) {
         shakeActive = true;
       }
-      if (d.flashColor && rel <= 0.34) {
+      if (d.flashColor && rel <= 0.48) {
+        const isDualFlash =
+          d.flashColor === 'police' ||
+          d.flashColor === 'red-blue' ||
+          d.flashColor === 'yellow-green';
         transitionFlashColor =
           d.flashColor === 'auto'
             ? clip.aiEditStyle === 'phonk-skull'
-              ? 'white'
+              ? 'yellow-green'
               : 'gold'
             : d.flashColor;
-        const flashSpan = d.flashColor === 'police' ? 0.34 : 0.26;
+        const flashSpan = isDualFlash ? 0.48 : 0.24;
         if (rel <= flashSpan) {
           transitionFlashAlpha = Math.max(transitionFlashAlpha, (1 - rel / flashSpan) * 0.88);
         }
@@ -246,20 +270,35 @@ export function evaluateAutoEditFrame(
 
     if (d.type === 'transition') {
       const tType = d.transitionType || 'flash-cut';
-      const progress = clampVal(rel / Math.max(0.12, Math.min(dur, 0.36)), 0, 1);
+      const isDualFlash =
+        d.flashColor === 'police' ||
+        d.flashColor === 'red-blue' ||
+        d.flashColor === 'yellow-green';
+      const tSpan = Math.max(0.12, Math.min(dur, isDualFlash ? 0.56 : 0.34));
+      const progress = clampVal(rel / tSpan, 0, 1);
       if (tType === 'fade-black') {
         transitionFadeOpacity = Math.max(transitionFadeOpacity, Math.sin(progress * Math.PI) * 0.92);
       } else if (tType === 'flash-cut') {
         const decay = Math.max(0, 1 - progress);
         transitionFlashColor =
-          d.flashColor === 'police'
-            ? 'police'
+          d.flashColor === 'yellow-green'
+            ? 'yellow-green'
+            : d.flashColor === 'red-blue'
+            ? 'red-blue'
+            : d.flashColor === 'yellow'
+            ? 'yellow'
             : d.flashColor === 'green'
             ? 'green'
             : d.flashColor === 'red'
             ? 'red'
-            : d.flashColor === 'white' || clip.aiEditStyle === 'phonk-skull'
+            : d.flashColor === 'blue'
+            ? 'blue'
+            : d.flashColor === 'police'
+            ? 'police'
+            : d.flashColor === 'white'
             ? 'white'
+            : clip.aiEditStyle === 'phonk-skull'
+            ? 'yellow-green'
             : 'gold';
         transitionFlashAlpha = Math.max(transitionFlashAlpha, decay * 0.88);
         if (clip.aiEditStyle !== 'phonk-skull') {
@@ -273,12 +312,14 @@ export function evaluateAutoEditFrame(
         const jitter = Math.sin(rel * 95) * (1 - progress);
         transitionGlitchX = clip.aiEditStyle === 'phonk-skull' ? 0 : jitter * 7;
         transitionFlashColor =
-          d.flashColor === 'police'
-            ? 'police'
+          d.flashColor === 'police' || d.flashColor === 'red-blue'
+            ? 'red-blue'
+            : d.flashColor === 'yellow-green'
+            ? 'yellow-green'
             : clip.aiEditStyle === 'phonk-skull'
-            ? 'white'
+            ? 'red-blue'
             : 'red';
-        transitionFlashAlpha = Math.max(transitionFlashAlpha, (1 - progress) * 0.45);
+        transitionFlashAlpha = Math.max(transitionFlashAlpha, (1 - progress) * 0.55);
         if (clip.aiEditStyle !== 'phonk-skull') {
           shakeActive = true;
         }
@@ -299,7 +340,7 @@ export function evaluateAutoEditFrame(
         if (d.transitionType === 'whip-zoom') {
           stageZoom = Math.max(stageZoom, 1 + Math.sin(progress * Math.PI) * 0.16);
         } else if (d.transitionType === 'flash-cut') {
-          transitionFlashColor = clip.aiEditStyle === 'phonk-skull' ? 'white' : 'gold';
+          transitionFlashColor = clip.aiEditStyle === 'phonk-skull' ? 'yellow-green' : 'gold';
           transitionFlashAlpha = Math.max(transitionFlashAlpha, (1 - progress) * 0.65);
         }
       }

@@ -192,3 +192,83 @@ test('branding presets export and parse cleanly', () => {
   assert.equal(parsed.presets.length, 1);
   assert.equal(parsed.presets[0].watermark.podcastName, 'Pod');
 });
+
+test('saved presets preserve circle facecam, main screen size/fit/Y, 16px border, and dual flash modes', async () => {
+  const {
+    extractPresetSettingsFromClip,
+    applyPresetSettingsToClip,
+    describePresetSettings,
+  } = await import('./presets');
+  const sourceClip = {
+    id: 'clip_circle_1',
+    title: 'Circle Gameplay',
+    startTime: 0,
+    endTime: 10,
+    duration: 10,
+    viralScore: 90,
+    aspectRatio: '9:16',
+    cropMode: 'split',
+    focusX: 0.5,
+    splitDirection: 'circle',
+    facecamCircleX: 24,
+    facecamCircleY: 16,
+    facecamCircleSize: 42,
+    mainScreenSize: 0.65,
+    mainScreenFit: 'contain',
+    mainScreenY: 62,
+    facecamBorderWidth: 16,
+    facecamBorderColor: '#facc15',
+    impactFlash: true,
+    impactFlashMode: 'yellow-green',
+    captionStyle: 'hormozi',
+    captionPosition: 'bottom',
+    captionSize: 'md',
+    captions: [],
+    onScreenTexts: [],
+  } as unknown as import('../types').ClipCandidate;
+
+  const extracted = extractPresetSettingsFromClip(sourceClip, 'streamer');
+  assert.equal(extracted.splitDirection, 'circle');
+  assert.equal(extracted.facecamCircleX, 24);
+  assert.equal(extracted.facecamCircleY, 16);
+  assert.equal(extracted.facecamCircleSize, 42);
+  assert.equal(extracted.mainScreenSize, 0.65);
+  assert.equal(extracted.mainScreenFit, 'contain');
+  assert.equal(extracted.mainScreenY, 62);
+  assert.equal(extracted.facecamBorderWidth, 16);
+  assert.equal(extracted.impactFlashMode, 'yellow-green');
+  assert.match(describePresetSettings(extracted), /Circle Facecam/);
+
+  const imported = parseImportedPresets(
+    JSON.stringify({
+      name: 'Circle Setup',
+      settings: extracted,
+    })
+  );
+  assert.equal(imported.error, undefined);
+  const s = imported.presets[0].settings;
+  assert.equal(s.splitDirection, 'circle');
+  assert.equal(s.facecamCircleX, 24);
+  assert.equal(s.facecamCircleY, 16);
+  assert.equal(s.facecamCircleSize, 42);
+  assert.equal(s.mainScreenSize, 0.65);
+  assert.equal(s.mainScreenFit, 'contain');
+  assert.equal(s.mainScreenY, 62);
+  assert.equal(s.facecamBorderWidth, 16);
+  assert.equal(s.impactFlashMode, 'yellow-green');
+
+  const applied = applyPresetSettingsToClip(
+    { ...sourceClip, id: 'clip_target', splitDirection: 'top-bottom', facecamCircleX: 50, mainScreenSize: 1, mainScreenFit: 'cover', impactFlashMode: 'white' },
+    s
+  );
+  assert.equal(applied.splitDirection, 'circle');
+  assert.equal(applied.facecamCircleX, 24);
+  assert.equal(applied.facecamCircleY, 16);
+  assert.equal(applied.facecamCircleSize, 42);
+  assert.equal(applied.mainScreenSize, 0.65);
+  assert.equal(applied.mainScreenFit, 'contain');
+  assert.equal(applied.mainScreenY, 62);
+  assert.equal(applied.facecamBorderWidth, 16);
+  assert.equal(applied.impactFlashMode, 'yellow-green');
+});
+

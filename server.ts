@@ -81,6 +81,7 @@ import {
 } from "./src/lib/gamingHookBanner.ts";
 import { AI_EDIT_STYLES } from "./src/lib/autoEditTimeline.ts";
 import { computeFillZoomOutFrame } from "./src/lib/videoFraming.ts";
+import { computeOverlayMetrics, resolveWatermarkAnchorPct } from "./src/lib/overlayMetrics.ts";
 import { snapClipToCompleteBoundaries } from "./src/lib/podcastStudio.ts";
 import {
   MUSIC_DROP_PEAK_MULTIPLIER,
@@ -112,6 +113,7 @@ import {
   resolveColorCorrectionMath,
   VALID_COLOR_GRADE_IDS,
 } from "./src/lib/colorCorrection.ts";
+import { buildVideoLayerFfmpegFilters } from "./src/lib/videoTransform.ts";
 import {
   findReusableUploadedProject,
   formatContentSignature,
@@ -331,7 +333,40 @@ async function runFfmpeg(
         ? opts.durationSec
         : 0;
 
+    let stallTimer: NodeJS.Timeout | null = null;
+    let settled = false;
+    let stalled = false;
+    const clearStallTimer = () => {
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+    const armStallTimer = () => {
+      clearStallTimer();
+      stallTimer = setTimeout(() => {
+        if (settled || opts?.isCancelled?.()) return;
+        stalled = true;
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // ignore
+        }
+        const killFallback = setTimeout(() => {
+          try {
+            if (child.exitCode === null) child.kill("SIGKILL");
+          } catch {
+            // ignore
+          }
+        }, 3000);
+        killFallback.unref?.();
+      }, 120_000);
+      stallTimer.unref?.();
+    };
+    armStallTimer();
+
     child.stderr.on("data", (chunk: Buffer) => {
+      armStallTimer();
       const text = chunk.toString();
       stderrTail = (stderrTail + text).slice(-6000);
       if (opts?.isCancelled?.()) return;
@@ -350,6 +385,8 @@ async function runFfmpeg(
     });
 
     child.on("error", (err) => {
+      settled = true;
+      clearStallTimer();
       if (opts?.isCancelled?.()) {
         reject(new ExportCancelledError());
       } else {
@@ -357,8 +394,12 @@ async function runFfmpeg(
       }
     });
     child.on("close", (code, signal) => {
+      settled = true;
+      clearStallTimer();
       if (opts?.isCancelled?.()) {
         reject(new ExportCancelledError());
+      } else if (stalled) {
+        reject(new Error("FFmpeg render stalled with no progress for 2 minutes."));
       } else if (code === 0) {
         resolve({ stderr: stderrTail });
       } else {
@@ -575,6 +616,12 @@ interface ClipCandidate {
   splitTopCrop?: SplitRegionConfig;
   splitBottomCrop?: SplitRegionConfig;
   facecamSize?: number;
+  facecamCircleX?: number;
+  facecamCircleY?: number;
+  facecamCircleSize?: number;
+  mainScreenSize?: number;
+  mainScreenFit?: "cover" | "contain";
+  mainScreenY?: number;
   facecamBorderWidth?: number;
   facecamBorderColor?: string;
   facecamCornerRadius?: number;
@@ -594,7 +641,7 @@ interface ClipCandidate {
   beatPulse?: boolean;
   impactShake?: boolean;
   impactFlash?: boolean;
-  impactFlashMode?: "auto" | "green" | "red" | "white" | "police";
+  impactFlashMode?: "auto" | "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "white" | "police";
   endingEffect?: "none" | "busted" | "wasted" | "tbc" | "skull";
   endingEmoji?: string;
   skullFraming?: SkullFramingMode;
@@ -778,7 +825,7 @@ interface SfxCue {
   time: number;
   volume?: number;
   reason?: string;
-  flashColor?: "none" | "green" | "red" | "white" | "police";
+  flashColor?: "none" | "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "white" | "police";
 }
 
 const SFX_CATALOG_SERVER: Array<{
@@ -2601,13 +2648,16 @@ export function buildAssContent(opts: {
       ? 20
       : Math.round(outH * 0.12);
 
-  // Match ClipPlayer.tsx stage proportions across 9:16 (290x515.56), 1:1 (360x360), and 16:9 (600x337.5)
-  const scaleFactor =
-    outH > outW ? outH / 1280 : outW === outH ? outH / 1040 : outH / 980;
-  const stageToOut =
-    outH > outW ? outH / 515.556 : outW === outH ? outH / 360 : outH / 337.5;
-  const previewCssFontPx = size === "sm" ? 16 : size === "lg" ? 24 : 18;
-  const targetCssFontPx = previewCssFontPx * stageToOut;
+  const overlayMetrics = computeOverlayMetrics({
+    width: outW,
+    height: outH,
+    captionSize: size,
+    onScreenTextSize,
+    watermarkScale: watermark?.scale,
+  });
+  const scaleFactor = overlayMetrics.scaleFactor;
+  const stageToOut = overlayMetrics.stageToOut;
+  const targetCssFontPx = overlayMetrics.captionFontPx;
 
   let fontName = "Noto Sans";
   let bold = -1;
@@ -2712,9 +2762,9 @@ export function buildAssContent(opts: {
   }
   const fontSize = Math.round(targetCssFontPx * getAssFontEmScale(fontName));
 
-  // OnScreen Text Style parameters (16px on ClipPlayer desktop stage * user size scale)
+  // OnScreen Text Style parameters (shared with ClipPlayer.tsx via overlayMetrics.ts)
   const osScale = clamp(Number(onScreenTextSize ?? 1) || 1, 0.5, 2.5);
-  const osTargetCssPx = 16 * stageToOut * osScale;
+  const osTargetCssPx = overlayMetrics.onScreenFontPx;
   const osFontSize = Math.round(osTargetCssPx * getAssFontEmScale("Noto Sans"));
   const osAlign = onScreenTextPosition === "lower-middle" ? 2 : 8;
   const osMarginV =
@@ -2775,17 +2825,16 @@ export function buildAssContent(opts: {
     osShadow = 0;
   }
 
-  const stampFontSize = Math.round(92 * scaleFactor);
-  const tagFontSize = Math.round(38 * scaleFactor);
-  const wmScale = clamp(Number(watermark?.scale ?? 1), 0.2, 3.5);
+  const stampFontSize = Math.round(overlayMetrics.endingStampFontPx);
+  const tagFontSize = Math.round(overlayMetrics.pinnedTagFontPx);
   const wmOpacity = clamp(Number(watermark?.opacity ?? 0.75), 0.1, 1.0);
   const wmAlphaHex = Math.round((1 - wmOpacity) * 255)
     .toString(16)
     .padStart(2, "0")
     .toUpperCase();
-  const targetCssWmFontPx = Math.max(12, 13 * stageToOut * wmScale);
-  const wmFontSize = Math.max(16, Math.round(targetCssWmFontPx * getAssFontEmScale("Noto Sans")));
-  const wmMargin = Math.round(Math.min(outW, outH) * 0.045);
+  const targetCssWmFontPx = overlayMetrics.watermarkFontPx;
+  const wmFontSize = Math.max(12, Math.round(targetCssWmFontPx * getAssFontEmScale("Noto Sans")));
+  const wmMargin = 0;
   const wmAlign =
     watermark?.position === "top-left"
       ? 7
@@ -2829,7 +2878,8 @@ export function buildAssContent(opts: {
 
   const capMarginH = Math.max(24, Math.round(outW * 0.06));
   const osMarginH = Math.max(24, Math.round(outW * 0.05));
-  const tbcStampFontSize = Math.round(50 * scaleFactor);
+  const osBoldFlag = onScreenTextStyle === "minimal" ? 0 : -1;
+  const tbcStampFontSize = Math.round(overlayMetrics.endingTbcFontPx);
   const tbcStampOutline = Math.max(8, Math.round(14 * scaleFactor));
 
   const header = `[Script Info]
@@ -2845,10 +2895,10 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Default,${fontName},${fontSize},${stylePrimary},${styleSecondary},${outlineColor},${backColor},${bold},0,0,0,100,100,0,0,${borderStyle},${outline},${shadow},${alignment},${capMarginH},${capMarginH},${marginV},1
 Style: DefaultGlow,${fontName},${fontSize},&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,${bold},0,0,0,100,100,0,0,1,0,0,${alignment},${capMarginH},${capMarginH},${marginV},1
 Style: DefaultPill,${fontName},${fontSize},${pillMeta.text},&H000000FF,${pillMeta.bg},&H00000000,-1,0,0,0,100,100,0,0,3,${Math.max(4, Math.round(6.5 * scaleFactor))},0,${alignment},${capMarginH},${capMarginH},${marginV},1
-Style: OnScreen,Noto Sans,${osFontSize},${osPrimary},&H000000FF,${osOutlineCol},${osBackCol},-1,0,0,0,100,100,0,0,${osBorderStyle},${osOutline},${osShadow},${osAlign},${osMarginH},${osMarginH},${osMarginV},1
-Style: OnScreenUnboxed,Noto Sans,${osFontSize},${osPrimary},&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,${osAlign},${osMarginH},${osMarginH},${osMarginV},1
-Style: OnScreenBox,Noto Sans,${osFontSize},${osPrimary},&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
-Style: OnScreenGlow,Noto Sans,${osFontSize},&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,${osAlign},${osMarginH},${osMarginH},${osMarginV},1
+Style: OnScreen,Noto Sans,${osFontSize},${osPrimary},&H000000FF,${osOutlineCol},${osBackCol},${osBoldFlag},0,0,0,100,100,0,0,${osBorderStyle},${osOutline},${osShadow},${osAlign},${osMarginH},${osMarginH},${osMarginV},1
+Style: OnScreenUnboxed,Noto Sans,${osFontSize},${osPrimary},&H000000FF,&H00000000,&H00000000,${osBoldFlag},0,0,0,100,100,0,0,1,0,0,${osAlign},${osMarginH},${osMarginH},${osMarginV},1
+Style: OnScreenBox,Noto Sans,${osFontSize},${osPrimary},&H000000FF,&H00000000,&H00000000,${osBoldFlag},0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
+Style: OnScreenGlow,Noto Sans,${osFontSize},&H00FFFFFF,&H000000FF,&H00FFFFFF,&H00000000,${osBoldFlag},0,0,0,100,100,0,0,1,0,0,${osAlign},${osMarginH},${osMarginH},${osMarginV},1
 Style: ViralStamp,Liberation Serif,${stampFontSize},&H00C87AF4,&H000000FF,&H00120B08,&H90000000,-1,0,0,0,100,100,2,0,1,${stampOutline},${Math.max(3, Math.round(4 * scaleFactor))},5,32,32,20,1
 Style: ViralStampTbc,Liberation Serif,${tbcStampFontSize},&H004DD3FC,&H000000FF,&H40000000,&H40000000,-1,0,0,0,100,100,3,0,3,${tbcStampOutline},0,5,32,32,20,1
 Style: PinnedTag,Noto Sans,${tagFontSize},&H00C87AF4,&H000000FF,&H00090D11,&H80000000,-1,0,0,0,100,100,1,0,1,${Math.max(3, Math.round(4 * scaleFactor))},2,2,32,32,${Math.round(outH * 0.055)},1
@@ -3614,17 +3664,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
   if (watermark?.enabled && watermark.type === "text" && watermark.text?.trim()) {
     const wmText = watermark.text.trim();
+    const { xPct, yPct } = resolveWatermarkCoords(watermark);
     if (watermark.position && watermark.position !== "custom") {
       lines.push(
         `Dialogue: 4,${formatAssTime(0)},${formatAssTime(totalClipDur)},Watermark,,0,0,0,,${escapeAssText(wmText)}`
       );
     } else {
-      const { xPct, yPct } = resolveWatermarkCoords(watermark);
-      const safeEdge = Math.round(Math.min(outW, outH) * 0.03);
-      const estW = Math.min(outW * 0.9, Math.max(targetCssWmFontPx, wmText.length * targetCssWmFontPx * 0.78));
+      // Match CSS `left: x%; top: y%; transform: translate(-x%, -y%)` without artificial edge clamp
+      const estW = Math.min(outW * 0.96, Math.max(targetCssWmFontPx, wmText.length * targetCssWmFontPx * 0.62));
       const estH = targetCssWmFontPx * 1.15;
-      const cx = clamp((outW - estW) * (xPct / 100) + estW / 2, estW / 2 + safeEdge, outW - estW / 2 - safeEdge);
-      const cy = clamp((outH - estH) * (yPct / 100) + estH / 2, estH / 2 + safeEdge, outH - estH / 2 - safeEdge);
+      const cx = (outW - estW) * (xPct / 100) + estW / 2;
+      const cy = (outH - estH) * (yPct / 100) + estH / 2;
       lines.push(
         `Dialogue: 4,${formatAssTime(0)},${formatAssTime(totalClipDur)},Watermark,,0,0,0,,{\\an5\\pos(${cx.toFixed(1)},${cy.toFixed(1)})}${escapeAssText(wmText)}`
       );
@@ -3660,7 +3710,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       );
       if (hasEmoji) {
         lines.push(
-          `Dialogue: 3,${formatAssTime(fxStart)},${formatAssTime(totalClipDur)},ViralStamp,,0,0,0,,{\\fnNoto Color Emoji\\fs${Math.round(92 * scaleFactor)}\\bord0\\shad0\\pos(${centerX},${emojiY})\\fscx70\\fscy70\\t(0,140,\\fscx110\\fscy110)\\t(140,220,\\fscx100\\fscy100)}${escapeAssText(endingEmoji.trim())}`
+          `Dialogue: 3,${formatAssTime(fxStart)},${formatAssTime(totalClipDur)},ViralStamp,,0,0,0,,{\\fnNoto Color Emoji\\fs${Math.round(92 * scaleFactor)}\\1c&H00FFFFFF&\\bord0\\shad0\\pos(${centerX},${emojiY})\\fscx70\\fscy70\\t(0,140,\\fscx110\\fscy110)\\t(140,220,\\fscx100\\fscy100)}${escapeAssText(endingEmoji.trim())}`
         );
       }
     }
@@ -3795,7 +3845,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const adjEnd = beat.end + offset;
       if (adjEnd <= clipStart || adjStart >= clipEnd) continue;
       const relStart = Math.max(0, adjStart - clipStart);
-      const relEnd = Math.min(clipEnd - clipStart, adjEnd - clipStart);
+      let relEnd = Math.min(clipEnd - clipStart, adjEnd - clipStart);
+      if (endingEffect && endingEffect !== "none" && endingEffect !== "skull" && totalClipDur >= 2.2) {
+        const endingFreezeDur = getEndingFreezeDurationSec(
+          endingEffect,
+          totalClipDur,
+          skullConfig?.freezeDurationSec
+        );
+        const stampStart = Math.max(0.2, totalClipDur - Math.max(0.5, endingFreezeDur));
+        if (relStart >= stampStart - 0.04) continue;
+        relEnd = Math.min(relEnd, stampStart);
+      }
       const beatDurSec = relEnd - relStart;
       if (beatDurSec < 0.06) continue;
 
@@ -4568,7 +4628,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
       const wordTimings = resolveBeatWordTimings(beat, words, offset, clipStart, clipEnd);
       const effectiveRelStart = wordTimings[0]?.start ?? relStart;
-      const effectiveRelEnd = wordTimings[wordTimings.length - 1]?.end ?? relEnd;
+      const effectiveRelEnd = Math.min(relEnd, wordTimings[wordTimings.length - 1]?.end ?? relEnd);
 
       const emphasisLower = beat.emphasisWord?.trim().toLowerCase();
       const isSpeedStyle = style === "speed-viral";
@@ -4761,7 +4821,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           const wSnapMs = wStartMs + Math.min(48, Math.max(20, Math.floor(wDurMs * 0.35)));
           const wEndMs = wStartMs + wDurMs;
           const basePrefix = `\\fscx100\\fscy100\\c${restColor}&`;
-          return `{${italicTag}${basePrefix}\\t(${wStartMs},${wSnapMs},\\fscx115\\fscy115\\c${hitColor}&)\\t(${wSnapMs},${wEndMs},\\fscx100\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
+          return borderStyle === 3
+            ? `{${italicTag}${basePrefix}\\t(${wStartMs},${wSnapMs},\\c${hitColor}&)\\t(${wSnapMs},${wEndMs},\\c${restColor}&)}${escapeAssText(wt.text)}`
+            : `{${italicTag}${basePrefix}\\t(${wStartMs},${wSnapMs},\\fscx115\\fscy115\\c${hitColor}&)\\t(${wSnapMs},${wEndMs},\\fscx100\\fscy100\\c${restColor}&)}${escapeAssText(wt.text)}`;
         });
         formatted = needsManualWrap
           ? joinWrappedWordFragments(words, wordFrags, capMaxWidthPx, targetCssFontPx)
@@ -5157,19 +5219,7 @@ function getOutputDimensions(aspectRatio: "9:16" | "1:1" | "16:9", quality: "720
 }
 
 function resolveWatermarkCoords(wm: WatermarkConfig): { xPct: number; yPct: number } {
-  const fallback =
-    wm.position === "top-left"
-      ? { x: 0, y: 0 }
-      : wm.position === "top-right"
-      ? { x: 100, y: 0 }
-      : wm.position === "bottom-left"
-      ? { x: 0, y: 100 }
-      : wm.position === "center"
-      ? { x: 50, y: 50 }
-      : { x: 100, y: 100 };
-  const xPct = typeof wm.x === "number" && Number.isFinite(wm.x) ? clamp(wm.x, 0, 100) : fallback.x;
-  const yPct = typeof wm.y === "number" && Number.isFinite(wm.y) ? clamp(wm.y, 0, 100) : fallback.y;
-  return { xPct, yPct };
+  return resolveWatermarkAnchorPct(wm);
 }
 
 function computeFillCropFilter(
@@ -5324,7 +5374,8 @@ function computeFitOverlayFilter(
 ) {
   const bgW = Math.max(64, even(outW / 4));
   const bgH = Math.max(64, even(outH / 4));
-  const bgFilter = `${computeFillCropFilter(srcW, srcH, bgW, bgH, 0.5, "fast_bilinear", 0.5, 1)},boxblur=6:2,scale=${outW}:${outH}:flags=fast_bilinear:out_color_matrix=bt709`;
+  // Match preview `scale-110 blur-2xl opacity-75` over black (multiplicative 0.75 dimming)
+  const bgFilter = `${computeFillCropFilter(srcW, srcH, bgW, bgH, 0.5, "fast_bilinear", 0.5, 1.1)},boxblur=8:3,colorchannelmixer=rr=0.75:gg=0.75:bb=0.75,scale=${outW}:${outH}:flags=fast_bilinear:out_color_matrix=bt709`;
   const srcRatio = srcW / srcH;
   const outRatio = outW / outH;
   const baseFgW = srcRatio > outRatio ? outW : Math.min(outW, even(outH * srcRatio));
@@ -5400,8 +5451,11 @@ export function buildViralFxFilters(opts: {
   beatPulse: boolean;
   impactShake: boolean;
   impactFlash?: boolean;
-  impactFlashMode?: "auto" | "green" | "red" | "white" | "police";
-  sfxFlashEvents?: Array<{ time: number; color: "green" | "red" | "white" | "police" }>;
+  impactFlashMode?: "auto" | "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "white" | "police";
+  sfxFlashEvents?: Array<{
+    time: number;
+    color: "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "white" | "police";
+  }>;
   endingEffect: "none" | "busted" | "wasted" | "tbc" | "skull";
   skullConfig?: SkullConfig;
   pulseTimes: number[];
@@ -5502,7 +5556,11 @@ export function buildViralFxFilters(opts: {
   const glitchWindows: Array<{ s: number; e: number }> = [];
   const blurWindows: Array<{ s: number; e: number }> = [];
   const fadeBlackWindows: Array<{ s: number; e: number }> = [];
-  const decisionFlashEvents: Array<{ start: number; end: number; color: "green" | "red" | "gold" | "white" | "police" }> = [];
+  const decisionFlashEvents: Array<{
+    start: number;
+    end: number;
+    color: "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "gold" | "white" | "police";
+  }> = [];
   const shakeAllowed = !isPhonkSkullStyle || Boolean(impactShake);
 
   const isWholeVideoFit = cropMode === "fit";
@@ -5535,10 +5593,12 @@ export function buildViralFxFilters(opts: {
         decisionShakeWindows.push({ s, e: Math.min(e, s + 0.34) });
       }
       if (d.flashColor) {
+        const isDualFlash =
+          d.flashColor === "police" || d.flashColor === "red-blue" || d.flashColor === "yellow-green";
         decisionFlashEvents.push({
           start: s,
-          end: Math.min(e, s + (d.flashColor === "police" ? 0.48 : 0.24)),
-          color: d.flashColor === "auto" ? (isPhonkSkullStyle ? "white" : "gold") : d.flashColor,
+          end: Math.min(e, s + (isDualFlash ? 0.48 : 0.24)),
+          color: d.flashColor === "auto" ? (isPhonkSkullStyle ? "yellow-green" : "gold") : d.flashColor,
         });
       }
     } else if (d.type === "crop" && !isPaneSpecific) {
@@ -5556,7 +5616,9 @@ export function buildViralFxFilters(opts: {
       }
     } else if (d.type === "transition") {
       const tType = d.transitionType || "flash-cut";
-      const tDur = Math.max(0.12, Math.min(e - s, d.flashColor === "police" ? 0.56 : 0.34));
+      const isDualFlash =
+        d.flashColor === "police" || d.flashColor === "red-blue" || d.flashColor === "yellow-green";
+      const tDur = Math.max(0.12, Math.min(e - s, isDualFlash ? 0.56 : 0.34));
       const tEnd = s + tDur;
       if (tType === "whip-zoom" && !isPodcastEdit && !isWholeVideoFit) {
         stageZoomTerms.push(
@@ -5568,14 +5630,24 @@ export function buildViralFxFilters(opts: {
           start: s,
           end: tEnd,
           color:
-            d.flashColor === "green"
+            d.flashColor === "yellow-green"
+              ? "yellow-green"
+              : d.flashColor === "red-blue"
+              ? "red-blue"
+              : d.flashColor === "yellow"
+              ? "yellow"
+              : d.flashColor === "green"
               ? "green"
               : d.flashColor === "red"
               ? "red"
+              : d.flashColor === "blue"
+              ? "blue"
               : d.flashColor === "police"
               ? "police"
-              : d.flashColor === "white" || isPhonkSkullStyle
+              : d.flashColor === "white"
               ? "white"
+              : isPhonkSkullStyle
+              ? "yellow-green"
               : "gold",
         });
         if (!isPhonkSkullStyle) {
@@ -5589,7 +5661,7 @@ export function buildViralFxFilters(opts: {
           }
           decisionFlashEvents.push({ start: s, end: tEnd, color: "red" });
         } else {
-          decisionFlashEvents.push({ start: s, end: tEnd, color: "white" });
+          decisionFlashEvents.push({ start: s, end: tEnd, color: "red-blue" });
         }
       } else if (tType === "fade-black") {
         fadeBlackWindows.push({ s, e: tEnd });
@@ -5602,7 +5674,7 @@ export function buildViralFxFilters(opts: {
         );
         blurWindows.push({ s, e: Math.min(tEnd, s + 0.14) });
       } else if (d.transitionType === "flash-cut") {
-        decisionFlashEvents.push({ start: s, end: tEnd, color: isPhonkSkullStyle ? "white" : "gold" });
+        decisionFlashEvents.push({ start: s, end: tEnd, color: isPhonkSkullStyle ? "yellow-green" : "gold" });
         if (!isPhonkSkullStyle) {
           blurWindows.push({ s, e: Math.min(tEnd, s + 0.12) });
         }
@@ -5773,29 +5845,34 @@ export function buildViralFxFilters(opts: {
     filters.push(`cas=strength=${ccMath.casStrength.toFixed(2)}${sharpEnable}`);
   }
 
-  // Impact, SFX & Auto-Edit Flashes (separating warm-white exposure flashes from colored & police strobe flashes)
-  const allFlashEvents: Array<{ start: number; end: number; color: "green" | "red" | "gold" | "white" | "police" }> = [];
+  // Impact, SFX & Auto-Edit Flashes (supporting yellow-green, red-blue, yellow, green, red, blue, white, and vibrant auto cycle)
+  type FxFlashColor = "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "gold" | "white" | "police";
+  const allFlashEvents: Array<{ start: number; end: number; color: FxFlashColor }> = [];
   const colorFlashCenters: number[] = [];
   const whiteFlashCenters: number[] = [];
 
   if (impactFlash && pulseTimes.length > 0) {
+    const autoCycle: FxFlashColor[] = ["yellow", "green", "red", "blue"];
     pulseTimes.forEach((pt, idx) => {
       if (hasEndingFx && pt >= fxStartSec) return;
-      const col: "green" | "red" | "gold" | "white" | "police" =
-        impactFlashMode === "police"
-          ? "police"
-          : impactFlashMode === "white" || (isPhonkSkullStyle && impactFlashMode === "auto")
+      const col: FxFlashColor =
+        impactFlashMode === "police" || impactFlashMode === "red-blue"
+          ? "red-blue"
+          : impactFlashMode === "yellow-green"
+          ? "yellow-green"
+          : impactFlashMode === "white"
           ? "white"
-          : impactFlashMode === "green"
-          ? "green"
-          : impactFlashMode === "red" || idx % 2 !== 0
-          ? "red"
-          : "gold";
+          : impactFlashMode === "yellow" ||
+            impactFlashMode === "green" ||
+            impactFlashMode === "red" ||
+            impactFlashMode === "blue"
+          ? impactFlashMode
+          : autoCycle[idx % autoCycle.length];
       if (col === "white") whiteFlashCenters.push(pt + 0.04);
       else colorFlashCenters.push(pt + 0.04);
       allFlashEvents.push({
         start: pt,
-        end: pt + (col === "police" ? 0.42 : 0.24),
+        end: pt + (col === "red-blue" || col === "yellow-green" || col === "police" ? 0.42 : 0.24),
         color: col,
       });
     });
@@ -5805,7 +5882,7 @@ export function buildViralFxFilters(opts: {
     const start = Math.max(0, ev.time - 0.02);
     const end = Math.min(
       hasEndingFx ? Math.max(0, fxStartSec) : clipDur,
-      ev.time + (ev.color === "police" ? 0.48 : 0.26)
+      ev.time + (ev.color === "police" || ev.color === "red-blue" || ev.color === "yellow-green" ? 0.48 : 0.26)
     );
     if (end <= start) continue;
     if (ev.color === "white") whiteFlashCenters.push(ev.time + 0.03);
@@ -5880,8 +5957,9 @@ export function buildViralFxFilters(opts: {
       .map((ct) => `max(0\\,1-abs(t-${ct.toFixed(2)})/0.13)`)
       .join("+");
     const wEnv = `min(1\\,${wTerms})`;
+    // Match preview CSS brightness(1.48) contrast(1.06) saturate(0.95)
     filters.push(
-      `eq=brightness='0.36*${wEnv}':gamma='1+0.24*${wEnv}':saturation='1-0.08*${wEnv}':eval=frame`
+      `eq=brightness='0.26*${wEnv}':contrast='1+0.06*${wEnv}':gamma='1+0.26*${wEnv}':saturation='1-0.05*${wEnv}':eval=frame`
     );
   }
 
@@ -5891,20 +5969,23 @@ export function buildViralFxFilters(opts: {
       .map((ct) => `max(0\\,1-abs(t-${ct.toFixed(2)})/0.14)`)
       .join("+");
     const flashEnv = `min(1\\,${flashTerms})`;
+    // Match preview CSS brightness(1.18) contrast(1.12) saturate(1.25)
     filters.push(
-      `eq=gamma='1+0.16*${flashEnv}':saturation='1+0.24*${flashEnv}':eval=frame`
+      `eq=brightness='0.09*${flashEnv}':contrast='1+0.12*${flashEnv}':gamma='1+0.12*${flashEnv}':saturation='1+0.25*${flashEnv}':eval=frame`
     );
   }
 
   if (allFlashEvents.length > 0) {
     for (const ev of allFlashEvents.slice(0, 18)) {
-      if (ev.color === "police") {
-        // Alternating red & blue police siren strobe matching ClipPlayer.tsx
+      if (ev.color === "police" || ev.color === "red-blue" || ev.color === "yellow-green") {
+        // Alternating Red/Blue or Yellow/Green strobe calibrated to preview mix-blend-screen radial glow
         const stepSec = 0.075;
         let pIdx = 0;
+        const colA = ev.color === "yellow-green" ? "0xFACC15@0.42" : "0xEF4444@0.44";
+        const colB = ev.color === "yellow-green" ? "0x22C55E@0.42" : "0x3B82F6@0.44";
         for (let t0 = ev.start; t0 < ev.end - 0.015 && pIdx < 8; t0 += stepSec, pIdx++) {
           const t1 = Math.min(ev.end, t0 + stepSec);
-          const hex = pIdx % 2 === 0 ? "0xEF4444@0.30" : "0x3B82F6@0.30";
+          const hex = pIdx % 2 === 0 ? colA : colB;
           filters.push(
             `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=${hex}:t=fill:enable='between(t,${t0.toFixed(2)},${t1.toFixed(2)})'`
           );
@@ -5914,20 +5995,28 @@ export function buildViralFxFilters(opts: {
       const mid = Math.min(ev.end, ev.start + 0.09);
       const peakHex =
         ev.color === "white"
-          ? "0xFFF8E1@0.28"
+          ? "0xFFF8E1@0.54"
+          : ev.color === "yellow"
+          ? "0xFACC15@0.40"
           : ev.color === "green"
-          ? "0x4ADE80@0.17"
+          ? "0x4ADE80@0.36"
+          : ev.color === "blue"
+          ? "0x3B82F6@0.38"
           : ev.color === "red"
-          ? "0xF87171@0.18"
-          : "0xFFD447@0.16";
+          ? "0xF87171@0.36"
+          : "0xFFD447@0.30";
       const tailHex =
         ev.color === "white"
-          ? "0xFFF4D2@0.11"
+          ? "0xFFF4D2@0.22"
+          : ev.color === "yellow"
+          ? "0xEAB308@0.17"
           : ev.color === "green"
-          ? "0x22C55E@0.07"
+          ? "0x22C55E@0.15"
+          : ev.color === "blue"
+          ? "0x2563EB@0.16"
           : ev.color === "red"
-          ? "0xEF4444@0.08"
-          : "0xF97316@0.06";
+          ? "0xEF4444@0.15"
+          : "0xF97316@0.12";
       filters.push(
         `drawbox=x=0:y=0:w=${outW}:h=${outH}:color=${peakHex}:t=fill:enable='between(t,${ev.start.toFixed(2)},${mid.toFixed(2)})'`
       );
@@ -10182,11 +10271,13 @@ CRITICAL INSTRUCTIONS:
         : typeof cfg.impactFlash === "boolean"
         ? cfg.impactFlash
         : style !== "viral-podcast",
-    impactFlashMode: isPhonkStyle
-      ? resolvedSkullVariant === "gta-police"
-        ? "police"
-        : "white"
-      : clip.impactFlashMode || "auto",
+    impactFlashMode:
+      clip.impactFlashMode ||
+      (isPhonkStyle
+        ? resolvedSkullVariant === "gta-police"
+          ? "red-blue"
+          : "auto"
+        : "auto"),
     captionStyle: validCapStyles.has(String(cfg.captionStyle))
       ? (cfg.captionStyle as ClipCandidate["captionStyle"])
       : style === "streamer-reaction" || isPhonkStyle
@@ -14127,6 +14218,12 @@ Rules:
       splitTopCrop = { x: 0.5, y: 0.25, zoom: 1 },
       splitBottomCrop = { x: 0.5, y: 0.72, zoom: 1 },
       facecamSize = 1,
+      facecamCircleX,
+      facecamCircleY,
+      facecamCircleSize,
+      mainScreenSize,
+      mainScreenFit,
+      mainScreenY,
       facecamBorderWidth = 0,
       facecamBorderColor = "#ffffff",
       facecamCornerRadius = 0,
@@ -14139,6 +14236,10 @@ Rules:
       ccSaturation = 0,
       ccTemperature = 0,
       ccTint = 0,
+      videoOpacity = 1,
+      videoRotation = 0,
+      videoFlipH = false,
+      videoFlipV = false,
       clipVolume = 1,
       audioFadeInSec = 0,
       audioFadeOutSec = 0,
@@ -14214,6 +14315,12 @@ Rules:
       splitTopCrop?: SplitRegionConfig;
       splitBottomCrop?: SplitRegionConfig;
       facecamSize?: number;
+      facecamCircleX?: number;
+      facecamCircleY?: number;
+      facecamCircleSize?: number;
+      mainScreenSize?: number;
+      mainScreenFit?: "cover" | "contain";
+      mainScreenY?: number;
       facecamBorderWidth?: number;
       facecamBorderColor?: string;
       facecamCornerRadius?: number;
@@ -14226,6 +14333,10 @@ Rules:
       ccSaturation?: number;
       ccTemperature?: number;
       ccTint?: number;
+      videoOpacity?: number;
+      videoRotation?: number;
+      videoFlipH?: boolean;
+      videoFlipV?: boolean;
       clipVolume?: number;
       audioFadeInSec?: number;
       audioFadeOutSec?: number;
@@ -14238,7 +14349,7 @@ Rules:
       beatPulse?: boolean;
       impactShake?: boolean;
       impactFlash?: boolean;
-      impactFlashMode?: "auto" | "green" | "red" | "white" | "police";
+      impactFlashMode?: "auto" | "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "white" | "police";
       endingEffect?: "none" | "busted" | "wasted" | "tbc" | "skull";
       endingEmoji?: string;
       skullFraming?: SkullFramingMode;
@@ -14759,22 +14870,37 @@ Rules:
         }
       }
 
-      const sfxFlashEvents: Array<{ time: number; color: "green" | "red" | "white" | "police" }> =
+      const sfxFlashEvents: Array<{
+        time: number;
+        color: "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "white" | "police";
+      }> =
         sfxEnabled && Array.isArray(sfxCues)
           ? sfxCues
               .map((cue) => {
+                const col = cue?.flashColor;
                 if (
-                  cue?.flashColor !== "green" &&
-                  cue?.flashColor !== "red" &&
-                  cue?.flashColor !== "white" &&
-                  cue?.flashColor !== "police"
+                  col !== "yellow-green" &&
+                  col !== "red-blue" &&
+                  col !== "yellow" &&
+                  col !== "green" &&
+                  col !== "red" &&
+                  col !== "blue" &&
+                  col !== "white" &&
+                  col !== "police"
                 )
                   return null;
                 const relSec = Number(cue.time) - safeStart;
                 if (!Number.isFinite(relSec) || relSec < -0.1 || relSec > clipDur - 0.02) return null;
-                return { time: Math.max(0, relSec), color: cue.flashColor };
+                return { time: Math.max(0, relSec), color: col };
               })
-              .filter((x): x is { time: number; color: "green" | "red" | "white" | "police" } => Boolean(x))
+              .filter(
+                (
+                  x
+                ): x is {
+                  time: number;
+                  color: "yellow-green" | "red-blue" | "yellow" | "green" | "red" | "blue" | "white" | "police";
+                } => Boolean(x)
+              )
               .slice(0, 12)
           : [];
 
@@ -14805,8 +14931,12 @@ Rules:
         impactShake: Boolean(impactShake),
         impactFlash: Boolean(impactFlash),
         impactFlashMode:
+          impactFlashMode === "yellow-green" ||
+          impactFlashMode === "red-blue" ||
+          impactFlashMode === "yellow" ||
           impactFlashMode === "green" ||
           impactFlashMode === "red" ||
+          impactFlashMode === "blue" ||
           impactFlashMode === "white" ||
           impactFlashMode === "police"
             ? impactFlashMode
@@ -14820,7 +14950,16 @@ Rules:
         cinematicSmokeBackdrop,
         includeSkullFlashAndBlur: false,
       });
-      const fxChain = fxFilters.length > 0 ? `,${fxFilters.join(",")}` : "";
+      const videoTransformFilters = buildVideoLayerFfmpegFilters({
+        videoFlipH: Boolean(videoFlipH),
+        videoFlipV: Boolean(videoFlipV),
+        videoRotation,
+        videoOpacity,
+        outW,
+        outH,
+      });
+      const allVideoLayerFilters = [...fxFilters, ...videoTransformFilters];
+      const fxChain = allVideoLayerFilters.length > 0 ? `,${allVideoLayerFilters.join(",")}` : "";
       const hookDrawboxSuffix = (() => {
         if (!hasHookBanner || resolvedHookBanner.animation !== "none") return "";
         const win = getGamingHookBannerWindow(resolvedHookBanner, clipDur);
@@ -15017,18 +15156,17 @@ Rules:
           0.06,
           skullTimingExport.revealEndSec - skullTimingExport.revealStartSec
         );
-        const revEnd = skullTimingExport.revealEndSec;
         const revStartStr = revStart.toFixed(3);
-        const revEndStr = revEnd.toFixed(3);
         const revDurStr = revDur.toFixed(3);
+        const revMidLocalStr = (revDur * 0.52).toFixed(3);
+        const tailDur = Math.max(0.08, clipDur - revStart + 0.12);
 
-        // Cubic ease-out reveal scale: 2.35x -> 1.00x (zero bounce, zero unwanted rotation)
-        const scaleFactorExpr = `if(lt(t\\,${revStartStr})\\,2.35\\,if(lt(t\\,${revEndStr})\\,1+1.35*pow(1-(t-${revStartStr})/${revDurStr}\\,3)\\,1))`;
+        // Local timeline (t=0 corresponds to revStart on the main clip) so FFmpeg only animates the ending tail
+        const scaleFactorExpr = `if(lt(t\\,${revDurStr})\\,1+1.35*pow(1-t/${revDurStr}\\,3)\\,1)`;
         const wAnimExpr = `max(32\\,trunc(${rotW}*(${scaleFactorExpr})/2)*2)`;
         const hAnimExpr = `max(32\\,trunc(${rotH}*(${scaleFactorExpr})/2)*2)`;
 
-        // Soft reveal blur clearing into crisp focus as skull settles
-        const revMidStr = (revStart + revDur * 0.52).toFixed(3);
+        // Soft reveal blur clearing into crisp focus as sticker settles
         const revBlur1 = Math.max(2, Math.round((Math.min(outW, outH) / 1080) * 6));
         const revBlur2 = Math.max(1, Math.round((Math.min(outW, outH) / 1080) * 3));
 
@@ -15039,7 +15177,7 @@ Rules:
         const yStaticOverlay = Math.round(outH * (resolvedSkullExport.yPct / 100) - maxCanvasH / 2);
 
         parts.push(
-          `[sk_comp]format=rgba${opacityFilter}${rotFilter},loop=-1:size=1:start=0,fps=${targetExportFps},trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS,scale=w='${wAnimExpr}':h='${hAnimExpr}':eval=frame,format=rgba,avgblur=sizeX=${revBlur1}:sizeY=${revBlur1}:enable='between(t,${revStartStr},${revMidStr})',avgblur=sizeX=${revBlur2}:sizeY=${revBlur2}:enable='between(t,${revMidStr},${revEndStr})',pad=w=${maxCanvasW}:h=${maxCanvasH}:x='(${maxCanvasW}-iw)/2':y='(${maxCanvasH}-ih)/2':color=0x00000000:eval=frame,fade=t=in:st=${revStartStr}:d=${revFadeDur.toFixed(3)}:alpha=1[sk_anim]`,
+          `[sk_comp]format=rgba${opacityFilter}${rotFilter},loop=-1:size=1:start=0,fps=${targetExportFps},trim=duration=${tailDur.toFixed(3)},setpts=PTS-STARTPTS,scale=w='${wAnimExpr}':h='${hAnimExpr}':eval=frame,format=rgba,avgblur=sizeX=${revBlur1}:sizeY=${revBlur1}:enable='between(t,0,${revMidLocalStr})',avgblur=sizeX=${revBlur2}:sizeY=${revBlur2}:enable='between(t,${revMidLocalStr},${revDurStr})',pad=w=${maxCanvasW}:h=${maxCanvasH}:x='(${maxCanvasW}-iw)/2':y='(${maxCanvasH}-ih)/2':color=0x00000000:eval=frame,fade=t=in:st=0:d=${revFadeDur.toFixed(3)}:alpha=1,setpts=PTS+${revStartStr}/TB[sk_anim]`,
           `[${inLabel}][sk_anim]overlay=x=${xStaticOverlay}:y=${yStaticOverlay}:enable='gte(t,${revStartStr})':eof_action=pass,format=yuv420p[${outLabel}]`
         );
         return `;${parts.join(";")}`;
@@ -15277,10 +15415,16 @@ Rules:
         const safeSplitDir = sanitizeSplitDirection(splitDirection, "top-bottom");
         const scaledSpacing = Math.round(clamp(Number(splitSpacing ?? 0), 0, 40) * refScale);
         const safeFacecamSize = clamp(Number(facecamSize ?? 1), 0.4, 1);
-        const scaledBorderW = Math.round(clamp(Number(facecamBorderWidth ?? 0), 0, 12) * refScale);
+        const scaledBorderW = Math.round(clamp(Number(facecamBorderWidth ?? 0), 0, 16) * refScale);
         const safeBorderColorHex = sanitizeHexColor(facecamBorderColor, "#ffffff").replace("#", "0x");
         const scaledRadius = Math.round(clamp(Number(facecamCornerRadius ?? 0), 0, 48) * refScale);
 
+        const safeMainScreenSize = clamp(Number(mainScreenSize ?? 1), 0.3, 1);
+        const safeMainScreenFit: "cover" | "contain" =
+          mainScreenFit === "contain" ? "contain" : "cover";
+        const safeMainScreenY = clamp(Number(mainScreenY ?? 50), 0, 100);
+        const botSrcW = hasSecondaryInput && secondaryProj ? secondaryProj.width : srcVideoW;
+        const botSrcH = hasSecondaryInput && secondaryProj ? secondaryProj.height : srcVideoH;
         const geom = computeSplitLayoutGeometry({
           stageW: outW,
           stageH: outH,
@@ -15289,12 +15433,21 @@ Rules:
           splitSpacing: scaledSpacing,
           splitDivider: splitDivider !== false,
           facecamSize: safeFacecamSize,
+          facecamCircleX: typeof facecamCircleX === "number" ? facecamCircleX : undefined,
+          facecamCircleY: typeof facecamCircleY === "number" ? facecamCircleY : undefined,
+          facecamCircleSize: typeof facecamCircleSize === "number" ? facecamCircleSize : undefined,
+          mainScreenSize: safeMainScreenSize,
+          mainScreenFit: safeMainScreenFit,
+          mainScreenY: safeMainScreenY,
+          sourceAR: botSrcW / Math.max(1, botSrcH),
         });
 
         const fcW = even(Math.max(32, geom.facecamContent.w));
         const fcH = even(Math.max(32, geom.facecamContent.h));
-        const gpW = even(Math.max(32, geom.gameplaySlot.w));
-        const gpH = even(Math.max(32, geom.gameplaySlot.h));
+        const gpW = even(Math.max(32, geom.gameplayContent.w));
+        const gpH = even(Math.max(32, geom.gameplayContent.h));
+        const gpX = Math.max(0, Math.min(outW - gpW, geom.gameplayContent.x));
+        const gpY = Math.max(0, Math.min(outH - gpH, geom.gameplayContent.y));
 
         const midTime = safeStart + clipDur * 0.5;
         const effectiveFacecamCrop =
@@ -15306,20 +15459,35 @@ Rules:
           computeRegionCropFilter(srcVideoW, srcVideoH, fcW, fcH, effectiveFacecamCrop) +
           buildPaneZoomSuffix("top", fcW, fcH);
 
-        const roundedMaskExpr = (rad: number, bwOffset = 0) => {
+        const circleMaskExpr = (diameterPx: number) => {
+          const r = diameterPx / 2;
+          return `,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='clip((${r.toFixed(2)}+0.75-hypot(X-${r.toFixed(2)},Y-${r.toFixed(2)}))*170,0,255)'`;
+        };
+
+        const roundedMaskExpr = (rad: number, _bwOffset = 0) => {
           if (rad <= 0) return "";
           const r = rad;
           return `,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lt(X,${r})*lt(Y,${r}),if(lte(hypot(${r}-X,${r}-Y),${r}),255,0),if(gt(X,W-${r})*lt(Y,${r}),if(lte(hypot(X-(W-${r}),${r}-Y),${r}),255,0),if(lt(X,${r})*gt(Y,H-${r}),if(lte(hypot(${r}-X,Y-(H-${r})),${r}),255,0),if(gt(X,W-${r})*gt(Y,H-${r}),if(lte(hypot(X-(W-${r}),Y-(H-${r})),${r}),255,0),255))))'`;
         };
 
-        const botSrcW = hasSecondaryInput && secondaryProj ? secondaryProj.width : srcVideoW;
-        const botSrcH = hasSecondaryInput && secondaryProj ? secondaryProj.height : srcVideoH;
         const gpCropFilter =
           computeRegionCropFilter(botSrcW, botSrcH, gpW, gpH, splitBottomCrop) +
           buildPaneZoomSuffix("bottom", gpW, gpH);
 
-        const maxRadius = Math.min(scaledRadius, Math.floor(Math.min(fcW, fcH) / 2) - 2);
-        const needAlphaComposite = maxRadius > 0 || scaledBorderW > 0 || geom.gap > 0 || safeFacecamSize < 0.99 || geom.isHorizontal || !geom.facecamFirst;
+        const mainScreenShrunkOrContained =
+          safeMainScreenSize < 0.99 || safeMainScreenFit === "contain";
+        const maxRadius = geom.isCircle
+          ? Math.floor(Math.min(fcW, fcH) / 2)
+          : Math.min(scaledRadius, Math.floor(Math.min(fcW, fcH) / 2) - 2);
+        const needAlphaComposite =
+          geom.isCircle ||
+          mainScreenShrunkOrContained ||
+          maxRadius > 0 ||
+          scaledBorderW > 0 ||
+          geom.gap > 0 ||
+          safeFacecamSize < 0.99 ||
+          geom.isHorizontal ||
+          !geom.facecamFirst;
 
         if (!needAlphaComposite && safeSplitDir === "top-bottom") {
           const dividerFilter =
@@ -15339,11 +15507,19 @@ Rules:
               : `${chain}${hookDrawboxSuffix}${subSuffix}[vout]`;
           }
         } else {
-          // Generalized 4-direction layout + intelligent blurred/dark matte background + rounded border frame
+          // Generalized 4-direction layout + floating circle facecam + blurred/dark matte background + border stroke
+          const loopFrameCount = Math.max(2, Math.ceil(clipDur * targetExportFps) + 4);
+          const circleAlphaMaskChain = (diameterPx: number) => {
+            const r = diameterPx / 2;
+            const d = even(diameterPx);
+            return `color=c=black:s=${d}x${d}:r=${targetExportFps}:d=0.05,trim=end_frame=1,format=gray,geq=lum='clip((${r.toFixed(2)}+0.75-hypot(X-${r.toFixed(2)},Y-${r.toFixed(2)}))*170,0,255)',loop=loop=${loopFrameCount}:size=1:start=0,setpts=PTS-STARTPTS`;
+          };
           const fcFilter = `${fcBaseCropFilter}${maxRadius > 0 ? roundedMaskExpr(maxRadius) : ""}`;
-          const needsBgBlur = geom.gap > 0 || safeFacecamSize < 0.99;
+          const needsBgBlur =
+            mainScreenShrunkOrContained ||
+            (!geom.isCircle && (geom.gap > 0 || safeFacecamSize < 0.99));
           const matteChain = needsBgBlur
-            ? `[bg_src]${computeFillCropFilter(srcVideoW, srcVideoH, outW, outH, 0.5, "fast_bilinear", 0.5, 1.0)},boxblur=28:4,eq=brightness=-0.26:saturation=0.85,setsar=1[canvas_bg]`
+            ? `[bg_src]${computeFillCropFilter(srcVideoW, srcVideoH, outW, outH, 0.5, "fast_bilinear", 0.5, 1.1)},boxblur=28:4,colorchannelmixer=rr=0.75:gg=0.75:bb=0.75,setsar=1[canvas_bg]`
             : `color=c=0x090D11:s=${outW}x${outH}:r=${targetExportFps}:d=${clipDur.toFixed(3)},format=yuv420p[canvas_bg]`;
 
           const dividerDraw = geom.divider
@@ -15351,21 +15527,38 @@ Rules:
             : "";
 
           let fcBuildChain = "";
-          let fcX = geom.facecamContent.x;
-          let fcY = geom.facecamContent.y;
+          const fcX = geom.facecamContent.x;
+          const fcY = geom.facecamContent.y;
           if (scaledBorderW > 0) {
-            const bw = scaledBorderW;
-            const bW = even(fcW + bw * 2);
-            const bH = even(fcH + bw * 2);
-            const bRad = maxRadius > 0 ? maxRadius + bw : 0;
-            fcX = Math.max(0, Math.min(outW - bW, geom.facecamContent.x - bw));
-            fcY = Math.max(0, Math.min(outH - bH, geom.facecamContent.y - bw));
+            // Match CSS `box-sizing: border-box`: border sits INSIDE fcW x fcH
+            const bw = Math.min(scaledBorderW, Math.max(1, Math.floor(Math.min(fcW, fcH) / 4)));
+            const innerW = even(Math.max(16, fcW - bw * 2));
+            const innerH = even(Math.max(16, fcH - bw * 2));
+            const innerRad = maxRadius > 0 ? Math.max(0, maxRadius - bw) : 0;
+            const innerBaseCrop =
+              computeRegionCropFilter(srcVideoW, srcVideoH, innerW, innerH, effectiveFacecamCrop) +
+              buildPaneZoomSuffix("top", innerW, innerH);
+            const innerFilter = `${innerBaseCrop}${innerRad > 0 ? roundedMaskExpr(innerRad) : ""}`;
+            const innerChain = geom.isCircle
+              ? `${circleAlphaMaskChain(Math.min(innerW, innerH))}[fc_mask];` +
+                `[top_src]${innerBaseCrop},format=yuva420p[fc_raw];` +
+                `[fc_raw][fc_mask]alphamerge[fc_inner]`
+              : `[top_src]${innerFilter}[fc_inner]`;
+            const borderChain = geom.isCircle
+              ? `color=c=${safeBorderColorHex}:s=${fcW}x${fcH}:r=${targetExportFps}:d=0.05,trim=end_frame=1${circleMaskExpr(Math.min(fcW, fcH))},loop=loop=${loopFrameCount}:size=1:start=0,setpts=PTS-STARTPTS[fc_border]`
+              : `color=c=${safeBorderColorHex}:s=${fcW}x${fcH}:r=${targetExportFps}:d=${clipDur.toFixed(3)}${maxRadius > 0 ? roundedMaskExpr(maxRadius) : ",format=rgba"}[fc_border]`;
+            const insetX = Math.round((fcW - innerW) / 2);
+            const insetY = Math.round((fcH - innerH) / 2);
             fcBuildChain =
-              `[top_src]${fcFilter}[fc_inner];` +
-              `color=c=${safeBorderColorHex}:s=${bW}x${bH}:r=${targetExportFps}:d=${clipDur.toFixed(3)}${bRad > 0 ? roundedMaskExpr(bRad) : ",format=rgba"}[fc_border];` +
-              `[fc_border][fc_inner]overlay=${bw}:${bw}:shortest=1[fc_final]`;
+              `${innerChain};` +
+              `${borderChain};` +
+              `[fc_border][fc_inner]overlay=${insetX}:${insetY}:shortest=1[fc_final]`;
           } else {
-            fcBuildChain = `[top_src]${fcFilter}[fc_final]`;
+            fcBuildChain = geom.isCircle
+              ? `${circleAlphaMaskChain(Math.min(fcW, fcH))}[fc_mask];` +
+                `[top_src]${fcBaseCropFilter},format=yuva420p[fc_raw];` +
+                `[fc_raw][fc_mask]alphamerge[fc_final]`
+              : `[top_src]${fcFilter}[fc_final]`;
           }
 
           const splitInputs = hasSecondaryInput && secondaryProj
@@ -15373,9 +15566,12 @@ Rules:
             : (needsBgBlur ? `${baseVideoChain},split=3[bg_src][top_src][bot_src];` : `${baseVideoChain},split=2[top_src][bot_src];`);
 
           const composeChain =
-            `${splitInputs}${matteChain};${fcBuildChain};[bot_src]${gpCropFilter}[gp_final];` +
-            `[canvas_bg][gp_final]overlay=${geom.gameplaySlot.x}:${geom.gameplaySlot.y}[s1];` +
-            `[s1][fc_final]overlay=${fcX}:${fcY},format=yuv420p${dividerDraw}${fxChain}`;
+            geom.isCircle && !mainScreenShrunkOrContained
+              ? `${splitInputs}${fcBuildChain};[bot_src]${gpCropFilter}[gp_final];` +
+                `[gp_final][fc_final]overlay=${fcX}:${fcY}:shortest=1,format=yuv420p${fxChain}`
+              : `${splitInputs}${matteChain};${fcBuildChain};[bot_src]${gpCropFilter}[gp_final];` +
+                `[canvas_bg][gp_final]overlay=${gpX}:${gpY}[s1];` +
+                `[s1][fc_final]overlay=${fcX}:${fcY}:shortest=1,format=yuv420p${dividerDraw}${fxChain}`;
 
           videoFilterGraph = hasAnyVideoOverlay
             ? applyWatermarkAndSubs(`${composeChain}[vbase]`, "vbase")

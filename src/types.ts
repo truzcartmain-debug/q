@@ -154,8 +154,26 @@ export type SfxId =
   | 'dexter-suspense'
   | 'among-us-reveal';
 
-export type FlashColor = 'none' | 'green' | 'red' | 'white' | 'police';
-export type ImpactFlashMode = 'auto' | 'green' | 'red' | 'white' | 'police';
+export type FlashColor =
+  | 'none'
+  | 'yellow-green'
+  | 'red-blue'
+  | 'yellow'
+  | 'green'
+  | 'red'
+  | 'blue'
+  | 'white'
+  | 'police';
+export type ImpactFlashMode =
+  | 'auto'
+  | 'yellow-green'
+  | 'red-blue'
+  | 'yellow'
+  | 'green'
+  | 'red'
+  | 'blue'
+  | 'white'
+  | 'police';
 
 export type SkullVariant = 'classic-phonk' | 'gta-police' | 'crimson-rage' | 'manga-contrast';
 export type SkullPosition = 'center' | 'split-line' | 'top' | 'bottom' | 'custom';
@@ -206,7 +224,7 @@ export interface SfxCue {
   flashColor?: FlashColor;
 }
 
-export type SplitDirection = 'top-bottom' | 'bottom-top' | 'left-right' | 'right-left';
+export type SplitDirection = 'top-bottom' | 'bottom-top' | 'left-right' | 'right-left' | 'circle';
 
 export interface SplitRegionConfig {
   x: number; // 0.0 to 1.0 center X
@@ -450,7 +468,7 @@ export interface AiEditDecision {
   emphasisWord?: string;
   overlayText?: string;
   sfxId?: SfxId;
-  flashColor?: 'auto' | 'green' | 'red' | 'white' | 'police';
+  flashColor?: 'auto' | 'yellow-green' | 'red-blue' | 'yellow' | 'green' | 'red' | 'blue' | 'white' | 'police';
   impactShake?: boolean;
 }
 
@@ -523,7 +541,13 @@ export interface ClipCandidate {
   splitTopCrop?: SplitRegionConfig;
   splitBottomCrop?: SplitRegionConfig;
   facecamSize?: number; // 0.4 to 1.0 scale inside facecam pane
-  facecamBorderWidth?: number; // 0 to 12 px
+  facecamCircleX?: number; // 0 to 100 horizontal % center for circle mode (default 50)
+  facecamCircleY?: number; // 0 to 100 vertical % center for circle mode (default 18)
+  facecamCircleSize?: number; // 15 to 85 diameter % of min canvas dim for circle mode (default 38)
+  mainScreenSize?: number; // 0.3 to 1.0 scale of main gameplay pane in split/circle mode (default 1.0)
+  mainScreenFit?: 'cover' | 'contain'; // 'cover' fills slot, 'contain' keeps full frame inside slot
+  mainScreenY?: number; // 0 to 100 vertical placement % of main gameplay box when smaller than slot (default 50)
+  facecamBorderWidth?: number; // 0 to 16 px stroke width
   facecamBorderColor?: string; // hex color
   facecamCornerRadius?: number; // 0 to 48 px
   facecamManualOverride?: boolean;
@@ -543,6 +567,8 @@ export interface ClipCandidate {
   ccTint?: number; // -50 to 50 (green/magenta tint)
   videoOpacity?: number; // 0.1 to 1.0 (default 1.0)
   videoRotation?: number; // -180 to 180 degrees (default 0)
+  videoFlipH?: boolean; // mirror video horizontally
+  videoFlipV?: boolean; // flip video vertically
   clipVolume?: number; // 0 to 1.5 (default 1.0)
   audioFadeInSec?: number; // 0 to 3.0 seconds
   audioFadeOutSec?: number; // 0 to 3.0 seconds
@@ -814,6 +840,12 @@ export interface ClipPresetSettings {
   splitTopCrop?: SplitRegionConfig;
   splitBottomCrop?: SplitRegionConfig;
   facecamSize?: number;
+  facecamCircleX?: number;
+  facecamCircleY?: number;
+  facecamCircleSize?: number;
+  mainScreenSize?: number;
+  mainScreenFit?: 'cover' | 'contain';
+  mainScreenY?: number;
   facecamBorderWidth?: number;
   facecamBorderColor?: string;
   facecamCornerRadius?: number;
@@ -823,6 +855,12 @@ export interface ClipPresetSettings {
   ccBrightness?: number;
   ccContrast?: number;
   ccSaturation?: number;
+  ccTemperature?: number;
+  ccTint?: number;
+  videoOpacity?: number;
+  videoRotation?: number;
+  videoFlipH?: boolean;
+  videoFlipV?: boolean;
   beatPulse?: boolean;
   impactShake?: boolean;
   impactFlash?: boolean;

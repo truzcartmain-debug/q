@@ -81,6 +81,7 @@ import {
 } from '../lib/cinematicGlow';
 import {
   downloadExportFile,
+  isAbortError,
   triggerAnchorDownload,
 } from '../lib/download';
 import { SFX_BY_ID } from '../data/sfxLibrary';
@@ -438,6 +439,7 @@ export function StudioWorkspace({
   const [skullUploadBusy, setSkullUploadBusy] = useState(false);
   const [skullUploadError, setSkullUploadError] = useState<string | null>(null);
   const lastCaptionStyleRef = useRef<Record<string, CaptionStyle>>({});
+  const downloadAbortRef = useRef<AbortController | null>(null);
   const [lastExported, setLastExported] = useState<{
     record: ExportRecord;
     signature: string;
@@ -624,9 +626,21 @@ export function StudioWorkspace({
       ss: activeClip.splitSource,
       sp: activeClip.splitSecondaryProjectId,
       sr: activeClip.splitRatio,
+      sdir: activeClip.splitDirection,
+      ssp: activeClip.splitSpacing,
       sd: activeClip.splitDivider,
       st: activeClip.splitTopCrop,
       sb: activeClip.splitBottomCrop,
+      fcs: activeClip.facecamSize,
+      fcx: activeClip.facecamCircleX,
+      fcy: activeClip.facecamCircleY,
+      fcd: activeClip.facecamCircleSize,
+      mss: activeClip.mainScreenSize,
+      msf: activeClip.mainScreenFit,
+      msy: activeClip.mainScreenY,
+      fcb: activeClip.facecamBorderWidth,
+      fbc: activeClip.facecamBorderColor,
+      fcr: activeClip.facecamCornerRadius,
       cg: activeClip.colorGrade,
       sh: activeClip.sharpness,
       she: activeClip.sharpnessEdge,
@@ -639,6 +653,8 @@ export function StudioWorkspace({
       vz: activeClip.videoZoom,
       vo: activeClip.videoOpacity,
       vr: activeClip.videoRotation,
+      vfh: activeClip.videoFlipH,
+      vfv: activeClip.videoFlipV,
       cv: activeClip.clipVolume,
       afi: activeClip.audioFadeInSec,
       afo: activeClip.audioFadeOutSec,
@@ -738,6 +754,9 @@ export function StudioWorkspace({
       triggerAnchorDownload(exportDownloadBlobUrl.url, record.filename);
       return;
     }
+    downloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
     setIsDownloadingExport(true);
     setDownloadProgressPct(0);
     setExportError(null);
@@ -745,23 +764,30 @@ export function StudioWorkspace({
       const blobUrl = await downloadExportFile(
         record.previewUrl || record.downloadUrl,
         record.filename,
-        (pct) => setDownloadProgressPct(pct)
+        (pct) => setDownloadProgressPct(pct),
+        controller.signal
       );
       setExportDownloadBlobUrl({ exportId: record.id, url: blobUrl });
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Failed to download MP4 file.');
+      if (!isAbortError(err)) {
+        setExportError(err instanceof Error ? err.message : 'Failed to download MP4 file.');
+      }
     } finally {
+      if (downloadAbortRef.current === controller) {
+        downloadAbortRef.current = null;
+      }
       setIsDownloadingExport(false);
       setDownloadProgressPct(null);
     }
   };
 
   const handleCancelExportClick = async () => {
-    if (!onCancelExport || !isExporting || isStoppingExport) return;
+    if (!isExporting || isStoppingExport) return;
     setIsStoppingExport(true);
     setExportStage('Stopping export...');
+    downloadAbortRef.current?.abort();
     try {
-      await onCancelExport();
+      await onCancelExport?.();
     } catch {
       // ignore
     }
@@ -771,25 +797,33 @@ export function StudioWorkspace({
     if (!activeClip || isExporting) return;
     const exportedClipSnapshot = activeClip;
     const exportedSig = activeClipExportSignature;
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
     setIsExporting(true);
     setIsStoppingExport(false);
     setExportError(null);
     setExportStage('Preparing MP4 render...');
     try {
       const rec = await onExportClip(exportedClipSnapshot, exportQuality, (st) => setExportStage(st));
-      if (rec) {
+      if (rec && !controller.signal.aborted) {
         setLastExported({ record: rec, signature: exportedSig });
         setExportStage('Preparing MP4 download...');
         const blobUrl = await downloadExportFile(
           rec.previewUrl || rec.downloadUrl,
           rec.filename,
-          (pct) => setExportStage(`Downloading MP4 (${pct}%)...`)
+          (pct) => setExportStage(`Downloading MP4 (${pct}%)...`),
+          controller.signal
         );
         setExportDownloadBlobUrl({ exportId: rec.id, url: blobUrl });
       }
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Failed to export edited clip.');
+      if (!isAbortError(err)) {
+        setExportError(err instanceof Error ? err.message : 'Failed to export edited clip.');
+      }
     } finally {
+      if (downloadAbortRef.current === controller) {
+        downloadAbortRef.current = null;
+      }
       setIsExporting(false);
       setIsStoppingExport(false);
       setExportStage(null);

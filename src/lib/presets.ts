@@ -22,6 +22,12 @@ export function extractPresetSettingsFromClip(
     splitTopCrop: clip.splitTopCrop ? { ...clip.splitTopCrop } : undefined,
     splitBottomCrop: clip.splitBottomCrop ? { ...clip.splitBottomCrop } : undefined,
     facecamSize: clip.facecamSize,
+    facecamCircleX: clip.facecamCircleX,
+    facecamCircleY: clip.facecamCircleY,
+    facecamCircleSize: clip.facecamCircleSize,
+    mainScreenSize: clip.mainScreenSize,
+    mainScreenFit: clip.mainScreenFit,
+    mainScreenY: clip.mainScreenY,
     facecamBorderWidth: clip.facecamBorderWidth,
     facecamBorderColor: clip.facecamBorderColor,
     facecamCornerRadius: clip.facecamCornerRadius,
@@ -31,6 +37,12 @@ export function extractPresetSettingsFromClip(
     ccBrightness: clip.ccBrightness,
     ccContrast: clip.ccContrast,
     ccSaturation: clip.ccSaturation,
+    ccTemperature: clip.ccTemperature,
+    ccTint: clip.ccTint,
+    videoOpacity: typeof clip.videoOpacity === 'number' ? clip.videoOpacity : undefined,
+    videoRotation: typeof clip.videoRotation === 'number' ? clip.videoRotation : undefined,
+    videoFlipH: clip.videoFlipH,
+    videoFlipV: clip.videoFlipV,
     beatPulse: clip.beatPulse,
     impactShake: clip.impactShake,
     impactFlash: clip.impactFlash,
@@ -117,6 +129,25 @@ export function applyPresetSettingsToClip(
     splitBottomCrop: settings.splitBottomCrop ? { ...settings.splitBottomCrop } : undefined,
     facecamSize:
       typeof settings.facecamSize === 'number' ? settings.facecamSize : clip.facecamSize,
+    facecamCircleX:
+      typeof settings.facecamCircleX === 'number'
+        ? settings.facecamCircleX
+        : clip.facecamCircleX,
+    facecamCircleY:
+      typeof settings.facecamCircleY === 'number'
+        ? settings.facecamCircleY
+        : clip.facecamCircleY,
+    facecamCircleSize:
+      typeof settings.facecamCircleSize === 'number'
+        ? settings.facecamCircleSize
+        : clip.facecamCircleSize,
+    mainScreenSize:
+      typeof settings.mainScreenSize === 'number'
+        ? settings.mainScreenSize
+        : clip.mainScreenSize,
+    mainScreenFit: settings.mainScreenFit ?? clip.mainScreenFit,
+    mainScreenY:
+      typeof settings.mainScreenY === 'number' ? settings.mainScreenY : clip.mainScreenY,
     facecamBorderWidth:
       typeof settings.facecamBorderWidth === 'number'
         ? settings.facecamBorderWidth
@@ -132,10 +163,20 @@ export function applyPresetSettingsToClip(
     ccBrightness: settings.ccBrightness,
     ccContrast: settings.ccContrast,
     ccSaturation: settings.ccSaturation,
+    ccTemperature: settings.ccTemperature,
+    ccTint: settings.ccTint,
+    videoOpacity:
+      typeof settings.videoOpacity === 'number' ? settings.videoOpacity : clip.videoOpacity,
+    videoRotation:
+      typeof settings.videoRotation === 'number' ? settings.videoRotation : clip.videoRotation,
+    videoFlipH:
+      typeof settings.videoFlipH === 'boolean' ? settings.videoFlipH : clip.videoFlipH,
+    videoFlipV:
+      typeof settings.videoFlipV === 'boolean' ? settings.videoFlipV : clip.videoFlipV,
     beatPulse: settings.beatPulse,
     impactShake: settings.impactShake,
     impactFlash: settings.impactFlash,
-    impactFlashMode: settings.impactFlashMode,
+    impactFlashMode: settings.impactFlashMode ?? clip.impactFlashMode,
     endingEffect: settings.endingEffect,
     endingEmoji: settings.endingEmoji,
     skullFraming: settings.skullFraming,
@@ -200,7 +241,7 @@ export function applyPresetSettingsToClip(
 export function describePresetSettings(settings: ClipPresetSettings): string {
   const parts: string[] = [];
   if (settings.cropMode === 'split') {
-    parts.push('Facecam Split');
+    parts.push(settings.splitDirection === 'circle' ? 'Circle Facecam' : 'Facecam Split');
   } else {
     parts.push(`${settings.aspectRatio} ${settings.cropMode === 'fit' ? 'Fit' : 'Fill'}`);
   }
@@ -220,6 +261,15 @@ export function describePresetSettings(settings: ClipPresetSettings): string {
   }
   if (settings.colorGrade && settings.colorGrade !== 'none') {
     parts.push(settings.colorGrade);
+  }
+  if (settings.videoFlipH) {
+    parts.push('Flip H');
+  }
+  if (settings.videoFlipV) {
+    parts.push('Flip V');
+  }
+  if (typeof settings.videoRotation === 'number' && Math.abs(settings.videoRotation) > 0.1) {
+    parts.push(`${Math.round(settings.videoRotation)}°`);
   }
   if (settings.watermark?.enabled) {
     parts.push('Watermark');
@@ -345,6 +395,15 @@ const KNOWN_PRESET_SETTING_KEYS = [
   'colorGrade',
   'sharpness',
   'sharpnessEdge',
+  'ccBrightness',
+  'ccContrast',
+  'ccSaturation',
+  'ccTemperature',
+  'ccTint',
+  'videoOpacity',
+  'videoRotation',
+  'videoFlipH',
+  'videoFlipV',
   'onScreenTextStyle',
   'onScreenTextEnabled',
   'splitDirection',
@@ -353,6 +412,12 @@ const KNOWN_PRESET_SETTING_KEYS = [
   'splitTopCrop',
   'splitBottomCrop',
   'facecamSize',
+  'facecamCircleX',
+  'facecamCircleY',
+  'facecamCircleSize',
+  'mainScreenSize',
+  'mainScreenFit',
+  'mainScreenY',
   'facecamBorderWidth',
   'facecamBorderColor',
   'facecamCornerRadius',
@@ -467,7 +532,8 @@ export function sanitizeImportedPresetSettings(raw: unknown): ClipPresetSettings
       obj.splitDirection === 'top-bottom' ||
       obj.splitDirection === 'bottom-top' ||
       obj.splitDirection === 'left-right' ||
-      obj.splitDirection === 'right-left'
+      obj.splitDirection === 'right-left' ||
+      obj.splitDirection === 'circle'
         ? obj.splitDirection
         : undefined,
     splitRatio:
@@ -479,9 +545,23 @@ export function sanitizeImportedPresetSettings(raw: unknown): ClipPresetSettings
     splitBottomCrop: sanitizeSplitRegion(obj.splitBottomCrop),
     facecamSize:
       typeof obj.facecamSize === 'number' ? clampFinite(obj.facecamSize, 0.4, 1, 1) : undefined,
+    facecamCircleX:
+      typeof obj.facecamCircleX === 'number' ? clampFinite(obj.facecamCircleX, 0, 100, 50) : undefined,
+    facecamCircleY:
+      typeof obj.facecamCircleY === 'number' ? clampFinite(obj.facecamCircleY, 0, 100, 18) : undefined,
+    facecamCircleSize:
+      typeof obj.facecamCircleSize === 'number' ? clampFinite(obj.facecamCircleSize, 15, 85, 38) : undefined,
+    mainScreenSize:
+      typeof obj.mainScreenSize === 'number' ? clampFinite(obj.mainScreenSize, 0.3, 1, 1) : undefined,
+    mainScreenFit:
+      obj.mainScreenFit === 'cover' || obj.mainScreenFit === 'contain'
+        ? obj.mainScreenFit
+        : undefined,
+    mainScreenY:
+      typeof obj.mainScreenY === 'number' ? clampFinite(obj.mainScreenY, 0, 100, 50) : undefined,
     facecamBorderWidth:
       typeof obj.facecamBorderWidth === 'number'
-        ? Math.round(clampFinite(obj.facecamBorderWidth, 0, 12, 0))
+        ? Math.round(clampFinite(obj.facecamBorderWidth, 0, 16, 0))
         : undefined,
     facecamBorderColor:
       typeof obj.facecamBorderColor === 'string' && /^#[0-9a-fA-F]{3,6}$/.test(obj.facecamBorderColor.trim())
@@ -507,12 +587,30 @@ export function sanitizeImportedPresetSettings(raw: unknown): ClipPresetSettings
       typeof obj.ccContrast === 'number' ? clampFinite(obj.ccContrast, -40, 40, 0) : undefined,
     ccSaturation:
       typeof obj.ccSaturation === 'number' ? clampFinite(obj.ccSaturation, -60, 60, 0) : undefined,
+    ccTemperature:
+      typeof obj.ccTemperature === 'number' ? clampFinite(obj.ccTemperature, -50, 50, 0) : undefined,
+    ccTint:
+      typeof obj.ccTint === 'number' ? clampFinite(obj.ccTint, -50, 50, 0) : undefined,
+    videoOpacity:
+      typeof obj.videoOpacity === 'number' ? clampFinite(obj.videoOpacity, 0.1, 1, 1) : undefined,
+    videoRotation:
+      typeof obj.videoRotation === 'number' ? clampFinite(obj.videoRotation, -180, 180, 0) : undefined,
+    videoFlipH: typeof obj.videoFlipH === 'boolean' ? obj.videoFlipH : undefined,
+    videoFlipV: typeof obj.videoFlipV === 'boolean' ? obj.videoFlipV : undefined,
     beatPulse: typeof obj.beatPulse === 'boolean' ? obj.beatPulse : undefined,
     impactShake: typeof obj.impactShake === 'boolean' ? obj.impactShake : undefined,
     impactFlash: typeof obj.impactFlash === 'boolean' ? obj.impactFlash : undefined,
     impactFlashMode:
-      typeof obj.impactFlashMode === 'string'
-        ? (obj.impactFlashMode as ClipPresetSettings['impactFlashMode'])
+      obj.impactFlashMode === 'auto' ||
+      obj.impactFlashMode === 'yellow-green' ||
+      obj.impactFlashMode === 'red-blue' ||
+      obj.impactFlashMode === 'yellow' ||
+      obj.impactFlashMode === 'green' ||
+      obj.impactFlashMode === 'red' ||
+      obj.impactFlashMode === 'blue' ||
+      obj.impactFlashMode === 'white' ||
+      obj.impactFlashMode === 'police'
+        ? obj.impactFlashMode
         : undefined,
     endingEffect:
       typeof obj.endingEffect === 'string'

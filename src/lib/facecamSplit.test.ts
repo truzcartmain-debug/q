@@ -100,3 +100,83 @@ test('normalizedBoxFromRegion stays inside 0..1 boundaries', () => {
   assert.ok(box.x >= 0 && box.x + box.width <= 1.0001);
   assert.ok(box.y >= 0 && box.y + box.height <= 1.0001);
 });
+
+test('computeSplitLayoutGeometry computes clamped circular facecam overlay over full-bleed gameplay', () => {
+  const centered = computeSplitLayoutGeometry({
+    stageW: 1080,
+    stageH: 1920,
+    splitDirection: 'circle',
+    facecamCircleX: 50,
+    facecamCircleY: 18,
+    facecamCircleSize: 38,
+  });
+  assert.equal(centered.isCircle, true);
+  assert.equal(centered.divider, null);
+  assert.equal(centered.gap, 0);
+  assert.deepEqual(centered.gameplaySlot, { x: 0, y: 0, w: 1080, h: 1920 });
+  assert.equal(centered.facecamSlot.w, centered.facecamSlot.h);
+  assert.equal(centered.facecamSlot.w % 2, 0);
+  assert.ok(centered.facecamSlot.x >= 0 && centered.facecamSlot.x + centered.facecamSlot.w <= 1080);
+  assert.ok(centered.facecamSlot.y >= 0 && centered.facecamSlot.y + centered.facecamSlot.h <= 1920);
+  assert.deepEqual(centered.facecamContent, centered.facecamSlot);
+
+  // Extreme X/Y values clamp cleanly inside the canvas boundaries
+  const cornerClamped = computeSplitLayoutGeometry({
+    stageW: 1080,
+    stageH: 1920,
+    splitDirection: 'circle',
+    facecamCircleX: 100,
+    facecamCircleY: 0,
+    facecamCircleSize: 55,
+  });
+  assert.ok(cornerClamped.facecamSlot.x >= 0);
+  assert.ok(cornerClamped.facecamSlot.y >= 0);
+  assert.ok(cornerClamped.facecamSlot.x + cornerClamped.facecamSlot.w <= 1080);
+  assert.ok(cornerClamped.facecamSlot.y + cornerClamped.facecamSlot.h <= 1920);
+  assert.deepEqual(cornerClamped.gameplayContent, cornerClamped.gameplaySlot);
+});
+
+test('computeSplitLayoutGeometry scales and fits main gameplay screen without side cropping', () => {
+  // 16:9 source in 9:16 canvas at 70% size keeps full 1080px width and reduces height to un-crop sides
+  const wideReveal = computeSplitLayoutGeometry({
+    stageW: 1080,
+    stageH: 1920,
+    splitDirection: 'circle',
+    mainScreenSize: 0.7,
+    mainScreenFit: 'cover',
+    sourceAR: 16 / 9,
+    mainScreenY: 75,
+  });
+  assert.equal(wideReveal.gameplayContent.w, 1080);
+  assert.equal(wideReveal.gameplayContent.h, 1344);
+  assert.equal(wideReveal.gameplayContent.x, 0);
+  assert.ok(wideReveal.gameplayContent.y > (1920 - wideReveal.gameplayContent.h) / 2);
+
+  // Below natural 16:9 fit height (30% = 576px < 608px), preserves full uncropped 16:9 aspect ratio
+  const smallUncropped = computeSplitLayoutGeometry({
+    stageW: 1080,
+    stageH: 1920,
+    splitDirection: 'circle',
+    mainScreenSize: 0.3,
+    mainScreenFit: 'cover',
+    sourceAR: 16 / 9,
+    mainScreenY: 50,
+  });
+  assert.equal(smallUncropped.gameplayContent.h, 576);
+  assert.ok(Math.abs(smallUncropped.gameplayContent.w / smallUncropped.gameplayContent.h - 16 / 9) < 0.02);
+
+  const contained = computeSplitLayoutGeometry({
+    stageW: 1080,
+    stageH: 1920,
+    splitDirection: 'circle',
+    mainScreenSize: 1,
+    mainScreenFit: 'contain',
+    sourceAR: 16 / 9,
+    mainScreenY: 60,
+  });
+  assert.equal(contained.gameplayContent.w, 1080);
+  assert.ok(Math.abs(contained.gameplayContent.h - 608) <= 2);
+  assert.ok(contained.gameplayContent.y > 0 && contained.gameplayContent.y + contained.gameplayContent.h <= 1920);
+});
+
+

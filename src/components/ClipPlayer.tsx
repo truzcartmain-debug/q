@@ -6,6 +6,8 @@ import {
   EyeOff,
   Film,
   Frame,
+  Grid3X3,
+  Keyboard,
   Layers,
   Lock,
   Magnet,
@@ -27,6 +29,7 @@ import {
   Unlock,
   Volume2,
   VolumeX,
+  X,
   Zap,
   ZoomIn,
   ZoomOut,
@@ -60,6 +63,12 @@ import {
   splitBeatIntoTwoLines,
 } from '../lib/neonOutline';
 import { resolveEndingSticker } from '../lib/endingEmojis';
+import { computeOverlayMetrics, resolveWatermarkAnchorPct } from '../lib/overlayMetrics';
+import {
+  buildVideoLayerTransformCssParts,
+  hasCenteredVideoTransform,
+  normalizeVideoOpacity,
+} from '../lib/videoTransform';
 import {
   buildCinematicGlowCssTextShadow,
   buildCinematicGlowInRangeIndexMap,
@@ -370,6 +379,8 @@ export function ClipPlayer({
   };
   const [previewZoom, setPreviewZoom] = useState<'fit' | '0.75' | '1' | '1.25'>('fit');
   const [showSafeZone, setShowSafeZone] = useState(false);
+  const [showRuleGrid, setShowRuleGrid] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
   const [stageFullscreen, setStageFullscreen] = useState(false);
@@ -1480,9 +1491,31 @@ export function ClipPlayer({
     setIsPlaying(false);
   }, [isRegeneratingAi]);
 
-  // Editor keyboard shortcuts (Space, Left/Right, I/O, M)
+  // Editor keyboard shortcuts (modifier-safe, fresh refs, no button double-fire)
+  const shortcutCtxRef = useRef({
+    liveTime,
+    clipStart: clip.startTime,
+    clipEnd: clip.endTime,
+    togglePlay: () => {},
+    seekTo: (_t: number) => {},
+    onUpdateClip,
+    showShortcuts,
+    stageFullscreen,
+  });
+  shortcutCtxRef.current = {
+    liveTime,
+    clipStart: clip.startTime,
+    clipEnd: clip.endTime,
+    togglePlay: () => togglePlay(),
+    seekTo: (t: number) => seekTo(t),
+    onUpdateClip,
+    showShortcuts,
+    stageFullscreen,
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -1494,28 +1527,88 @@ export function ClipPlayer({
         return;
       }
 
-      if (e.code === 'Space') {
+      const ctx = shortcutCtxRef.current;
+      const lowerKey = e.key.toLowerCase();
+
+      if (e.key === 'Escape') {
+        if (ctx.showShortcuts) {
+          e.preventDefault();
+          setShowShortcuts(false);
+        } else if (ctx.stageFullscreen) {
+          e.preventDefault();
+          setStageFullscreen(false);
+        }
+        return;
+      }
+
+      if (e.key === '?') {
         e.preventDefault();
-        togglePlay();
+        setShowShortcuts((prev) => !prev);
+        return;
+      }
+
+      if (e.code === 'Space') {
+        const interactiveFocused =
+          target &&
+          (target.tagName === 'BUTTON' ||
+            target.tagName === 'A' ||
+            target.getAttribute('role') === 'button');
+        if (interactiveFocused) return;
+        e.preventDefault();
+        ctx.togglePlay();
+      } else if (lowerKey === 'k') {
+        e.preventDefault();
+        ctx.togglePlay();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         const delta = e.shiftKey ? 5 : 1;
-        seekTo(Math.max(clip.startTime, liveTime - delta));
+        ctx.seekTo(Math.max(ctx.clipStart, ctx.liveTime - delta));
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         const delta = e.shiftKey ? 5 : 1;
-        seekTo(Math.min(clip.endTime, liveTime + delta));
-      } else if (e.key === 'm' || e.key === 'M') {
+        ctx.seekTo(Math.min(ctx.clipEnd, ctx.liveTime + delta));
+      } else if (lowerKey === 'j') {
+        e.preventDefault();
+        ctx.seekTo(Math.max(ctx.clipStart, ctx.liveTime - 5));
+      } else if (lowerKey === 'l') {
+        e.preventDefault();
+        ctx.seekTo(Math.min(ctx.clipEnd, ctx.liveTime + 5));
+      } else if (e.key === ',') {
+        e.preventDefault();
+        ctx.seekTo(Math.max(ctx.clipStart, Number((ctx.liveTime - 0.1).toFixed(2))));
+      } else if (e.key === '.') {
+        e.preventDefault();
+        ctx.seekTo(Math.min(ctx.clipEnd, Number((ctx.liveTime + 0.1).toFixed(2))));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        ctx.seekTo(ctx.clipStart);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        ctx.seekTo(ctx.clipEnd);
+      } else if (lowerKey === 'm') {
+        e.preventDefault();
+        unlockAudioContext();
         setIsMuted((prev) => !prev);
-      } else if ((e.key === 'i' || e.key === 'I') && liveTime < clip.endTime - 1.5) {
-        onUpdateClip({ startTime: Number(liveTime.toFixed(2)) });
-      } else if ((e.key === 'o' || e.key === 'O') && liveTime > clip.startTime + 1.5) {
-        onUpdateClip({ endTime: Number(liveTime.toFixed(2)) });
+      } else if (lowerKey === 'f') {
+        e.preventDefault();
+        setStageFullscreen((prev) => !prev);
+      } else if (lowerKey === 'g') {
+        e.preventDefault();
+        setShowSafeZone((prev) => !prev);
+      } else if (lowerKey === 'r') {
+        e.preventDefault();
+        setShowRuleGrid((prev) => !prev);
+      } else if (lowerKey === 'i' && ctx.liveTime < ctx.clipEnd - 1.5) {
+        e.preventDefault();
+        ctx.onUpdateClip({ startTime: Number(ctx.liveTime.toFixed(2)) });
+      } else if (lowerKey === 'o' && ctx.liveTime > ctx.clipStart + 1.5) {
+        e.preventDefault();
+        ctx.onUpdateClip({ endTime: Number(ctx.liveTime.toFixed(2)) });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [liveTime, clip.startTime, clip.endTime, isPlaying]);
+  }, []);
 
   const seekTo = (t: number) => {
     unlockAudioContext();
@@ -1644,10 +1737,40 @@ export function ClipPlayer({
         splitSpacing: clip.splitSpacing ?? 0,
         splitDivider: clip.splitDivider,
         facecamSize: clip.facecamSize ?? 1,
+        facecamCircleX: clip.facecamCircleX,
+        facecamCircleY: clip.facecamCircleY,
+        facecamCircleSize: clip.facecamCircleSize,
+        mainScreenSize: clip.mainScreenSize ?? 1,
+        mainScreenFit: clip.mainScreenFit || 'cover',
+        mainScreenY: clip.mainScreenY ?? 50,
+        sourceAR:
+          project.width && project.height
+            ? project.width / Math.max(1, project.height)
+            : 16 / 9,
       }),
-    [splitStageW, splitStageH, splitDirection, splitRatio, clip.splitSpacing, clip.splitDivider, clip.facecamSize]
+    [
+      splitStageW,
+      splitStageH,
+      splitDirection,
+      splitRatio,
+      clip.splitSpacing,
+      clip.splitDivider,
+      clip.facecamSize,
+      clip.facecamCircleX,
+      clip.facecamCircleY,
+      clip.facecamCircleSize,
+      clip.mainScreenSize,
+      clip.mainScreenFit,
+      clip.mainScreenY,
+      project.width,
+      project.height,
+    ]
   );
-  const splitUsesBlurredMatte = splitGeom.gap > 0 || (clip.facecamSize ?? 1) < 0.999;
+  const mainScreenShrunkOrContained =
+    (clip.mainScreenSize ?? 1) < 0.999 || clip.mainScreenFit === 'contain';
+  const splitUsesBlurredMatte =
+    mainScreenShrunkOrContained ||
+    (!splitGeom.isCircle && (splitGeom.gap > 0 || (clip.facecamSize ?? 1) < 0.999));
   const liveFacecamCrop = useMemo(
     () =>
       interpolateFacecamKeyframe(
@@ -1663,7 +1786,7 @@ export function ClipPlayer({
   );
   const gameplayPaneAR = Math.max(
     0.15,
-    splitGeom.gameplaySlot.w / Math.max(1, splitGeom.gameplaySlot.h)
+    splitGeom.gameplayContent.w / Math.max(1, splitGeom.gameplayContent.h)
   );
 
   const defaultCapY =
@@ -1711,12 +1834,26 @@ export function ClipPlayer({
       : 'inset-x-0 px-3 top-1/2 -translate-y-1/2'
     : 'inset-x-0 px-3 bottom-[12%]';
 
-  const captionSizeClass =
-    clip.captionSize === 'sm'
-      ? 'text-sm sm:text-base'
-      : clip.captionSize === 'lg'
-      ? 'text-xl sm:text-2xl'
-      : 'text-base sm:text-lg';
+  const overlayMetrics = useMemo(
+    () =>
+      computeOverlayMetrics({
+        width: stageSize.width || (clip.aspectRatio === '9:16' ? 290 : clip.aspectRatio === '1:1' ? 360 : 600),
+        height: stageSize.height || (clip.aspectRatio === '9:16' ? 515.556 : clip.aspectRatio === '1:1' ? 360 : 337.5),
+        captionSize: clip.captionSize,
+        onScreenTextSize: clip.onScreenTextSize,
+        watermarkScale: clip.watermark?.scale,
+      }),
+    [
+      stageSize.width,
+      stageSize.height,
+      clip.aspectRatio,
+      clip.captionSize,
+      clip.onScreenTextSize,
+      clip.watermark?.scale,
+    ]
+  );
+
+  const captionSizeClass = '';
 
   const renderStyledCaption = (rawBeat: CaptionBeat) => {
     const beat: CaptionBeat = clip.censorProfanity
@@ -2367,14 +2504,14 @@ export function ClipPlayer({
 
     const containerStyle =
       resolvedStyle === 'clean'
-        ? 'bg-white/95 text-slate-950 px-3.5 py-1.5 rounded-lg shadow-lg font-bold tracking-tight'
+        ? "bg-white/95 text-slate-950 px-3.5 py-1.5 rounded-lg shadow-lg font-['Liberation_Sans',sans-serif] font-bold tracking-tight"
         : resolvedStyle === 'serif'
-        ? 'bg-black/80 text-slate-50 px-3 py-1 rounded font-serif tracking-normal'
+        ? "bg-black/80 text-slate-50 px-3 py-1 rounded font-['Liberation_Serif',serif] tracking-normal"
         : isAeGlowStyle
-        ? `${aeGlowClass} font-sans font-semibold tracking-tight px-2.5 py-1`
+        ? `${aeGlowClass} font-['Noto_Sans',sans-serif] font-bold tracking-tight px-2.5 py-1`
         : isSpeedViral
-        ? 'text-white font-display font-extrabold tracking-[-0.02em] [text-shadow:0_3px_0_#090D11,0_-2px_0_#090D11,3px_0_0_#090D11,-3px_0_0_#090D11,2px_2px_0_#090D11,-2px_-2px_0_#090D11,0_6px_14px_rgba(0,0,0,0.95)]'
-        : 'text-white font-display font-bold tracking-tight [text-shadow:0_2px_0_#090D11,0_-1px_0_#090D11,2px_0_0_#090D11,-2px_0_0_#090D11,0_4px_12px_rgba(0,0,0,0.95)]';
+        ? "text-white font-['Noto_Sans',sans-serif] font-extrabold tracking-[-0.02em] [text-shadow:0_3px_0_#090D11,0_-2px_0_#090D11,3px_0_0_#090D11,-3px_0_0_#090D11,2px_2px_0_#090D11,-2px_-2px_0_#090D11,0_6px_14px_rgba(0,0,0,0.95)]"
+        : "text-white font-['Noto_Sans',sans-serif] font-bold tracking-tight [text-shadow:0_2px_0_#090D11,0_-1px_0_#090D11,2px_0_0_#090D11,-2px_0_0_#090D11,0_4px_12px_rgba(0,0,0,0.95)]";
 
     const fallbackAeGlow = isAeGlowStyle || resolvedStyle === 'clean' ? '' : 'ae-white-halo-text';
 
@@ -2453,6 +2590,7 @@ export function ClipPlayer({
       return (
         <div
           key={`${beat.id}_w${activeWordIdx}_${anim}`}
+          style={{ fontSize: `${overlayMetrics.captionFontPx.toFixed(2)}px` }}
           className={`inline-block max-w-full text-center leading-tight ${captionSizeClass} ${containerStyle} ${wordEntrance}`}
         >
           <span className={wordInnerClass} style={highlightInlineStyle}>
@@ -2487,6 +2625,7 @@ export function ClipPlayer({
     return (
       <div
         key={`${beat.id}_${anim}`}
+        style={{ fontSize: `${overlayMetrics.captionFontPx.toFixed(2)}px` }}
         className={`inline-block max-w-full text-center leading-snug ${captionSizeClass} ${containerStyle} ${entranceClass}`}
       >
         {words.map((word, i) => {
@@ -2737,6 +2876,39 @@ export function ClipPlayer({
     [stageSize.width, stageSize.height, resolvedSkullCfg]
   );
   const policeStrobePhaseIsBlue = Math.floor(relCurrent * 14) % 2 === 1;
+  const flashAltPhase = policeStrobePhaseIsBlue;
+  const resolveFlashRadialBg = (color: string | null | undefined, pulseIdx = 0): string => {
+    const resolved =
+      color === 'auto'
+        ? (['yellow', 'green', 'red', 'blue'] as const)[Math.abs(pulseIdx) % 4]
+        : color || 'yellow';
+    if (resolved === 'police' || resolved === 'red-blue') {
+      return flashAltPhase
+        ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.74) 0%, rgba(37,99,235,0.44) 55%, rgba(29,78,216,0.20) 100%)'
+        : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.74) 0%, rgba(220,38,38,0.44) 55%, rgba(185,28,28,0.20) 100%)';
+    }
+    if (resolved === 'yellow-green') {
+      return flashAltPhase
+        ? 'radial-gradient(circle at 50% 45%, rgba(74,222,128,0.68) 0%, rgba(34,197,94,0.40) 55%, rgba(22,163,74,0.18) 100%)'
+        : 'radial-gradient(circle at 50% 45%, rgba(250,204,21,0.70) 0%, rgba(234,179,8,0.40) 55%, rgba(202,138,4,0.18) 100%)';
+    }
+    if (resolved === 'white') {
+      return 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.92) 0%, rgba(255,244,205,0.62) 58%, rgba(255,235,175,0.32) 100%)';
+    }
+    if (resolved === 'yellow') {
+      return 'radial-gradient(circle at 50% 42%, rgba(250,204,21,0.68) 0%, rgba(234,179,8,0.38) 55%, rgba(202,138,4,0.16) 90%)';
+    }
+    if (resolved === 'green') {
+      return 'radial-gradient(circle at 50% 42%, rgba(74,222,128,0.60) 0%, rgba(34,197,94,0.34) 55%, rgba(22,163,74,0.16) 90%)';
+    }
+    if (resolved === 'blue') {
+      return 'radial-gradient(circle at 50% 42%, rgba(59,130,246,0.66) 0%, rgba(37,99,235,0.38) 55%, rgba(29,78,216,0.18) 90%)';
+    }
+    if (resolved === 'red') {
+      return 'radial-gradient(circle at 50% 42%, rgba(248,113,113,0.62) 0%, rgba(239,68,68,0.36) 55%, rgba(185,28,28,0.18) 90%)';
+    }
+    return 'radial-gradient(circle at 50% 42%, rgba(255,212,71,0.52) 0%, rgba(249,115,22,0.26) 55%, transparent 86%)';
+  };
   const baseVideoZoom = Math.max(0.5, Math.min(3.0, Number(clip.videoZoom ?? 1) || 1));
 
   const ccMath = useMemo(
@@ -2767,22 +2939,28 @@ export function ClipPlayer({
     (Boolean(activeCueFlash) ||
       Boolean(autoEditFrame.transitionFlashColor && autoEditFrame.transitionFlashAlpha > 0.08) ||
       Boolean(clip.impactFlash && activePulseIdx >= 0));
-  const isPoliceFlashNow =
+  const isDualStrobeFlashNow =
     activeCueFlash?.flashColor === 'police' ||
+    activeCueFlash?.flashColor === 'red-blue' ||
+    activeCueFlash?.flashColor === 'yellow-green' ||
     autoEditFrame.transitionFlashColor === 'police' ||
-    (Boolean(clip.impactFlash && activePulseIdx >= 0) && clip.impactFlashMode === 'police');
+    autoEditFrame.transitionFlashColor === 'red-blue' ||
+    autoEditFrame.transitionFlashColor === 'yellow-green' ||
+    (Boolean(clip.impactFlash && activePulseIdx >= 0) &&
+      (clip.impactFlashMode === 'police' ||
+        clip.impactFlashMode === 'red-blue' ||
+        clip.impactFlashMode === 'yellow-green'));
   const isWhiteFlashNow =
-    !isPoliceFlashNow &&
+    !isDualStrobeFlashNow &&
     (activeCueFlash?.flashColor === 'white' ||
       autoEditFrame.transitionFlashColor === 'white' ||
-      (Boolean(clip.impactFlash && activePulseIdx >= 0) &&
-        (clip.impactFlashMode === 'white' || clip.aiEditStyle === 'phonk-skull')));
+      (Boolean(clip.impactFlash && activePulseIdx >= 0) && clip.impactFlashMode === 'white'));
   const impactFlashCss = hasFlashNow
     ? isWhiteFlashNow
       ? 'brightness(1.48) contrast(1.06) saturate(0.95)'
-      : isPoliceFlashNow
+      : isDualStrobeFlashNow
       ? 'brightness(1.18) contrast(1.15) saturate(1.25)'
-      : 'blur(1.2px) brightness(1.18) saturate(1.24)'
+      : 'brightness(1.18) contrast(1.12) saturate(1.25)'
     : '';
   const transitionBlurCss =
     autoEditFrame.transitionBlurPx > 0.05
@@ -2873,18 +3051,20 @@ export function ClipPlayer({
     autoEditFrame.stageFocusX,
     autoEditFrame.stageFocusY,
   ]);
-  const videoRotationDeg = Number(clip.videoRotation ?? 0) || 0;
-  const videoOpacityVal = Math.max(0, Math.min(1, Number(clip.videoOpacity ?? 1)));
+  const videoTransformInput = {
+    videoRotation: clip.videoRotation,
+    videoFlipH: clip.videoFlipH,
+    videoFlipV: clip.videoFlipV,
+  };
+  const videoOpacityVal = normalizeVideoOpacity(clip.videoOpacity);
   const stageTransformParts: string[] = [];
   if (Math.abs(autoEditFrame.transitionGlitchX) > 0.2) {
     stageTransformParts.push(`translateX(${autoEditFrame.transitionGlitchX.toFixed(1)}px)`);
   }
-  if (Math.abs(videoRotationDeg) > 0.1) {
-    stageTransformParts.push(`rotate(${videoRotationDeg.toFixed(1)}deg)`);
-  }
   if (Math.abs(combinedStageScale - 1) > 0.002) {
     stageTransformParts.push(`scale(${combinedStageScale})`);
   }
+  stageTransformParts.push(...buildVideoLayerTransformCssParts(videoTransformInput));
   const skullStageWrapFilter =
     isSkullEnding && skullFrame.cssBlurPx > 0.15
       ? `blur(${skullFrame.cssBlurPx.toFixed(2)}px)`
@@ -2893,9 +3073,10 @@ export function ClipPlayer({
     isSkullEnding && skullFrame.verticalBlurStrength > 0.02
       ? `scale(${(1 + skullFrame.verticalBlurStrength * 0.02).toFixed(4)}, ${skullFrame.verticalStretch.toFixed(4)})`
       : undefined;
-  const stageTransformOrigin = isSkullEnding
-    ? '50% 50%'
-    : `${Math.round(autoEditFrame.stageFocusX * 100)}% ${Math.round(autoEditFrame.stageFocusY * 100)}%`;
+  const stageTransformOrigin =
+    isSkullEnding || hasCenteredVideoTransform(videoTransformInput)
+      ? '50% 50%'
+      : `${Math.round(autoEditFrame.stageFocusX * 100)}% ${Math.round(autoEditFrame.stageFocusY * 100)}%`;
   // Never trigger camera shake during white exposure flashes or in phonk-skull style unless impactShake is explicitly toggled on
   const shakeAllowed = clip.aiEditStyle !== 'phonk-skull' || Boolean(clip.impactShake);
   const stageShakeActive =
@@ -2946,8 +3127,8 @@ export function ClipPlayer({
           : previewQuality === '1080p'
           ? Math.min(2.5, Math.max(1.5, window.devicePixelRatio || 1))
           : Math.min(2, window.devicePixelRatio || 1);
-      const targetW = Math.max(2, Math.round(stageSize.width * (splitGeom.gameplaySlot.w / splitStageW) * dpr));
-      const targetH = Math.max(2, Math.round(stageSize.height * (splitGeom.gameplaySlot.h / splitStageH) * dpr));
+      const targetW = Math.max(2, Math.round(stageSize.width * (splitGeom.gameplayContent.w / splitStageW) * dpr));
+      const targetH = Math.max(2, Math.round(stageSize.height * (splitGeom.gameplayContent.h / splitStageH) * dpr));
       if (bottomCanvas.width !== targetW || bottomCanvas.height !== targetH) {
         bottomCanvas.width = targetW;
         bottomCanvas.height = targetH;
@@ -2981,6 +3162,9 @@ export function ClipPlayer({
     splitDirection,
     clip.splitSpacing,
     clip.facecamSize,
+    clip.mainScreenSize,
+    clip.mainScreenFit,
+    clip.mainScreenY,
     stageAR,
     gameplayPaneAR,
     stageSize.width,
@@ -3220,10 +3404,13 @@ export function ClipPlayer({
                     effectiveCropMode !== 'split'
                       ? { width: 0, height: 0, opacity: 0, pointerEvents: 'none' }
                       : {
-                          left: `${(splitGeom.gameplaySlot.x / splitStageW) * 100}%`,
-                          top: `${(splitGeom.gameplaySlot.y / splitStageH) * 100}%`,
-                          width: `${(splitGeom.gameplaySlot.w / splitStageW) * 100}%`,
-                          height: `${(splitGeom.gameplaySlot.h / splitStageH) * 100}%`,
+                          left: `${(splitGeom.gameplayContent.x / splitStageW) * 100}%`,
+                          top: `${(splitGeom.gameplayContent.y / splitStageH) * 100}%`,
+                          width: `${(splitGeom.gameplayContent.w / splitStageW) * 100}%`,
+                          height: `${(splitGeom.gameplayContent.h / splitStageH) * 100}%`,
+                          boxShadow: mainScreenShrunkOrContained
+                            ? '0 12px 32px rgba(0,0,0,0.45)'
+                            : undefined,
                         }
                   }
                 >
@@ -3269,9 +3456,12 @@ export function ClipPlayer({
                         top: `${(splitGeom.facecamContent.y / splitStageH) * 100}%`,
                         width: `${(splitGeom.facecamContent.w / splitStageW) * 100}%`,
                         height: `${(splitGeom.facecamContent.h / splitStageH) * 100}%`,
-                        borderRadius: `${Math.round(
-                          ((clip.facecamCornerRadius ?? 0) * Math.max(160, stageSize.width)) / 1080
-                        )}px`,
+                        borderRadius: splitGeom.isCircle
+                          ? '50%'
+                          : `${Math.round(
+                              ((clip.facecamCornerRadius ?? 0) * Math.max(160, stageSize.width)) /
+                                1080
+                            )}px`,
                         border:
                           (clip.facecamBorderWidth ?? 0) > 0
                             ? `${Math.max(
@@ -3282,6 +3472,9 @@ export function ClipPlayer({
                                 )
                               )}px solid ${clip.facecamBorderColor || '#ffffff'}`
                             : undefined,
+                        boxShadow: splitGeom.isCircle
+                          ? '0 10px 30px rgba(0,0,0,0.45)'
+                          : undefined,
                         boxSizing: 'border-box',
                       }
                     : {
@@ -3435,22 +3628,13 @@ export function ClipPlayer({
 
           </div>
 
-          {/* Cue-Synced Green / Red / White / Police Strobe Flash Overlay */}
+          {/* Cue-Synced Yellow-Green / Red-Blue / Color / White Flash Overlay */}
           {!autoEditFrame.unchangedHold && activeCueFlash && !isEndingFxActive && (
             <div
               key={`cue_flash_${activeCueFlash.id}_${activeCueFlash.flashColor}`}
               aria-hidden="true"
               style={{
-                background:
-                  activeCueFlash.flashColor === 'police'
-                    ? policeStrobePhaseIsBlue
-                      ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.72) 0%, rgba(37,99,235,0.44) 55%, rgba(29,78,216,0.22) 100%)'
-                      : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.72) 0%, rgba(220,38,38,0.44) 55%, rgba(185,28,28,0.22) 100%)'
-                    : activeCueFlash.flashColor === 'white'
-                    ? 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.92) 0%, rgba(255,244,205,0.62) 58%, rgba(255,235,175,0.34) 100%)'
-                    : activeCueFlash.flashColor === 'green'
-                    ? 'radial-gradient(circle at 50% 45%, rgba(74,222,128,0.62) 0%, rgba(34,197,94,0.36) 58%, rgba(22,163,74,0.20) 100%)'
-                    : 'radial-gradient(circle at 50% 45%, rgba(248,113,113,0.64) 0%, rgba(239,68,68,0.38) 58%, rgba(185,28,28,0.22) 100%)',
+                background: resolveFlashRadialBg(activeCueFlash.flashColor, activePulseIdx),
               }}
               className="absolute inset-0 z-15 pointer-events-none mix-blend-screen animate-klip-rage-flash"
             />
@@ -3466,18 +3650,7 @@ export function ClipPlayer({
                 aria-hidden="true"
                 style={{
                   opacity: autoEditFrame.transitionFlashAlpha,
-                  background:
-                    autoEditFrame.transitionFlashColor === 'police'
-                      ? policeStrobePhaseIsBlue
-                        ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.76) 0%, rgba(37,99,235,0.45) 55%, rgba(29,78,216,0.22) 100%)'
-                        : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.76) 0%, rgba(220,38,38,0.45) 55%, rgba(185,28,28,0.22) 100%)'
-                      : autoEditFrame.transitionFlashColor === 'white'
-                      ? 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.94) 0%, rgba(255,245,210,0.68) 58%, rgba(255,236,185,0.38) 100%)'
-                      : autoEditFrame.transitionFlashColor === 'green'
-                      ? 'radial-gradient(circle at 50% 45%, rgba(74,222,128,0.68) 0%, rgba(34,197,94,0.35) 60%, transparent 100%)'
-                      : autoEditFrame.transitionFlashColor === 'red'
-                      ? 'radial-gradient(circle at 50% 45%, rgba(248,113,113,0.72) 0%, rgba(239,68,68,0.38) 60%, transparent 100%)'
-                      : 'radial-gradient(circle at 50% 45%, rgba(255,224,115,0.66) 0%, rgba(249,115,22,0.32) 60%, transparent 100%)',
+                  background: resolveFlashRadialBg(autoEditFrame.transitionFlashColor, activePulseIdx),
                 }}
                 className="absolute inset-0 z-15 pointer-events-none mix-blend-screen"
               />
@@ -3492,7 +3665,7 @@ export function ClipPlayer({
             />
           )}
 
-          {/* Rage / Impact Flash Overlay (Auto Gold+Crimson, Green, Red, White, or Police Strobe) */}
+          {/* Rage / Impact Flash Overlay (Auto Color Cycle, Yellow-Green, Red-Blue, Yellow, Green, Red, Blue, White) */}
           {!autoEditFrame.unchangedHold &&
             !activeCueFlash &&
             !autoEditFrame.transitionFlashColor &&
@@ -3503,18 +3676,7 @@ export function ClipPlayer({
               key={`flash_${activePulseIdx}_${clip.impactFlashMode || 'auto'}`}
               aria-hidden="true"
               style={{
-                background:
-                  clip.impactFlashMode === 'police'
-                    ? policeStrobePhaseIsBlue
-                      ? 'radial-gradient(circle at 50% 45%, rgba(59,130,246,0.74) 0%, rgba(37,99,235,0.44) 55%, rgba(29,78,216,0.2) 100%)'
-                      : 'radial-gradient(circle at 50% 45%, rgba(239,68,68,0.74) 0%, rgba(220,38,38,0.44) 55%, rgba(185,28,28,0.2) 100%)'
-                    : clip.impactFlashMode === 'white' || clip.aiEditStyle === 'phonk-skull'
-                    ? 'radial-gradient(circle at 50% 45%, rgba(255,252,235,0.92) 0%, rgba(255,244,205,0.62) 58%, rgba(255,236,185,0.32) 100%)'
-                    : clip.impactFlashMode === 'green'
-                    ? 'radial-gradient(circle at 50% 42%, rgba(74,222,128,0.56) 0%, rgba(34,197,94,0.32) 55%, rgba(22,163,74,0.16) 90%)'
-                    : clip.impactFlashMode === 'red' || activePulseIdx % 2 !== 0
-                    ? 'radial-gradient(circle at 50% 42%, rgba(248,113,113,0.58) 0%, rgba(239,68,68,0.34) 55%, rgba(185,28,28,0.18) 90%)'
-                    : 'radial-gradient(circle at 50% 42%, rgba(255,212,71,0.44) 0%, rgba(249,115,22,0.22) 55%, transparent 86%)',
+                background: resolveFlashRadialBg(clip.impactFlashMode || 'auto', activePulseIdx),
               }}
               className="absolute inset-0 z-15 pointer-events-none mix-blend-screen animate-klip-rage-flash"
             />
@@ -3769,8 +3931,11 @@ export function ClipPlayer({
 
           {/* Pinned Tag (e.g. GTA 6 / Topic Label) */}
           {effectiveTrackVis.overlay && clip.pinnedTag && clip.pinnedTag.trim() && (
-            <div className="absolute inset-x-0 bottom-[5%] z-20 flex justify-center pointer-events-none px-3">
-              <span className="font-display font-bold text-sm sm:text-base tracking-wide text-fuchsia-400 uppercase [text-shadow:0_2px_0_#090D11,0_-1px_0_#090D11,2px_0_0_#090D11,-2px_0_0_#090D11,0_4px_10px_rgba(0,0,0,0.9)]">
+            <div className="absolute inset-x-0 bottom-[5.5%] z-20 flex justify-center pointer-events-none px-3">
+              <span
+                style={{ fontSize: `${Math.max(8, overlayMetrics.pinnedTagFontPx / 1.362).toFixed(2)}px` }}
+                className="font-['Noto_Sans',sans-serif] font-bold tracking-wide text-fuchsia-400 uppercase [text-shadow:0_2px_0_#090D11,0_-1px_0_#090D11,2px_0_0_#090D11,-2px_0_0_#090D11,0_4px_10px_rgba(0,0,0,0.9)]"
+              >
                 {clip.pinnedTag.trim()}
               </span>
             </div>
@@ -3782,22 +3947,13 @@ export function ClipPlayer({
             ((clip.watermark.type === 'image' && clip.watermark.imageDataUrl) ||
               (clip.watermark.type === 'text' && clip.watermark.text?.trim())) && (() => {
               const wm = clip.watermark!;
-              const presetCoords =
-                wm.position === 'top-left'
-                  ? { x: 0, y: 0 }
-                  : wm.position === 'top-right'
-                  ? { x: 100, y: 0 }
-                  : wm.position === 'bottom-left'
-                  ? { x: 0, y: 100 }
-                  : wm.position === 'center'
-                  ? { x: 50, y: 50 }
-                  : { x: 100, y: 100 };
+              const presetCoords = resolveWatermarkAnchorPct({ position: wm.position });
               const wmX =
                 wmDragPos?.x ??
-                (typeof wm.x === 'number' ? Math.max(0, Math.min(100, wm.x)) : presetCoords.x);
+                (typeof wm.x === 'number' ? Math.max(0, Math.min(100, wm.x)) : presetCoords.xPct);
               const wmY =
                 wmDragPos?.y ??
-                (typeof wm.y === 'number' ? Math.max(0, Math.min(100, wm.y)) : presetCoords.y);
+                (typeof wm.y === 'number' ? Math.max(0, Math.min(100, wm.y)) : presetCoords.yPct);
               const wmOpacity = Math.max(0.1, Math.min(1, wm.opacity ?? 0.75));
               const wmScale = Math.max(0.2, Math.min(3.5, wm.scale ?? 1));
 
@@ -3880,8 +4036,8 @@ export function ClipPlayer({
                     />
                   ) : (
                     <span
-                      style={{ fontSize: `${Math.max(8, Math.round(13 * wmScale))}px` }}
-                      className="font-display font-bold tracking-tight text-white whitespace-nowrap [text-shadow:0_1px_4px_rgba(0,0,0,0.9),0_0_2px_rgba(0,0,0,0.95)]"
+                      style={{ fontSize: `${Math.max(6, overlayMetrics.watermarkFontPx).toFixed(2)}px` }}
+                      className="font-['Noto_Sans',sans-serif] font-bold tracking-tight text-white whitespace-nowrap [text-shadow:0_1px_4px_rgba(0,0,0,0.9),0_0_2px_rgba(0,0,0,0.95)]"
                     >
                       {wm.text?.trim()}
                     </span>
@@ -3897,19 +4053,34 @@ export function ClipPlayer({
             clip.endingEffect &&
             clip.endingEffect !== 'none' &&
             clip.endingEffect !== 'skull' && (
-            <div className="absolute inset-0 z-25 flex flex-col items-center justify-center gap-2 pointer-events-none px-4 pt-12">
+            <div className="absolute inset-0 z-25 pointer-events-none">
               {clip.endingEmoji && clip.endingEmoji.trim() && (
-                <span className="text-4xl sm:text-5xl animate-klip-bounce drop-shadow-lg">
+                <span
+                  style={{
+                    top: '46%',
+                    fontSize: `${Math.max(12, overlayMetrics.endingEmojiFontPx / 1.15).toFixed(2)}px`,
+                  }}
+                  className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 leading-none animate-klip-bounce drop-shadow-lg"
+                >
                   {clip.endingEmoji.trim()}
                 </span>
               )}
               <span
-                className={`font-serif font-bold tracking-tight animate-klip-ending-stamp drop-shadow-[0_4px_12px_rgba(0,0,0,0.95)] ${
+                style={{
+                  top: clip.endingEmoji && clip.endingEmoji.trim() ? '58%' : '53%',
+                  fontSize: `${Math.max(
+                    10,
+                    (clip.endingEffect === 'tbc'
+                      ? overlayMetrics.endingTbcFontPx
+                      : overlayMetrics.endingStampFontPx) / 1.107
+                  ).toFixed(2)}px`,
+                }}
+                className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap font-['Liberation_Serif',serif] font-bold tracking-tight animate-klip-ending-stamp drop-shadow-[0_4px_12px_rgba(0,0,0,0.95)] ${
                   clip.endingEffect === 'wasted'
-                    ? 'text-3xl sm:text-4xl text-red-400 lowercase [text-shadow:0_3px_0_#090D11,0_-2px_0_#090D11,3px_0_0_#090D11,-3px_0_0_#090D11]'
+                    ? 'text-red-400 lowercase [text-shadow:0_3px_0_#090D11,0_-2px_0_#090D11,3px_0_0_#090D11,-3px_0_0_#090D11]'
                     : clip.endingEffect === 'tbc'
-                    ? 'text-lg sm:text-xl text-amber-300 uppercase tracking-widest bg-black/75 px-3 py-1 rounded'
-                    : 'text-3xl sm:text-4xl text-slate-100 lowercase [text-shadow:0_3px_0_#090D11,0_-2px_0_#090D11,3px_0_0_#090D11,-3px_0_0_#090D11]'
+                    ? 'text-amber-300 uppercase tracking-widest bg-black/75 px-3 py-1 rounded'
+                    : 'text-slate-100 lowercase [text-shadow:0_3px_0_#090D11,0_-2px_0_#090D11,3px_0_0_#090D11,-3px_0_0_#090D11]'
                 }`}
               >
                 {clip.endingEffect === 'wasted'
@@ -3978,16 +4149,16 @@ export function ClipPlayer({
                 : `bg-[#090D11]/85 rounded-lg border border-white/15 shadow-xl ${osBoxW === 0 ? 'px-[0.875em]' : ''} ${osBoxH === 0 ? 'py-[0.375em]' : ''}`;
             const osTextStyleClass =
               osStyle === 'white-box'
-                ? 'text-black font-display font-bold tracking-tight'
+                ? "text-black font-['Noto_Sans',sans-serif] font-bold tracking-tight"
                 : isOsAeStyle
-                ? `${osAeGlowClass} font-sans font-semibold tracking-tight`
+                ? `${osAeGlowClass} font-['Noto_Sans',sans-serif] font-bold tracking-tight`
                 : osStyle === 'bold-white'
-                ? 'text-white font-display font-bold tracking-tight [text-shadow:0_2px_10px_rgba(0,0,0,0.95),0_0_4px_rgba(0,0,0,1)]'
+                ? "text-white font-['Noto_Sans',sans-serif] font-bold tracking-tight [text-shadow:0_2px_10px_rgba(0,0,0,0.95),0_0_4px_rgba(0,0,0,1)]"
                 : osStyle === 'lime-box'
-                ? 'text-[#090D08] font-display font-bold tracking-tight'
+                ? "text-[#090D08] font-['Noto_Sans',sans-serif] font-bold tracking-tight"
                 : osStyle === 'minimal'
-                ? 'text-slate-50 font-medium tracking-normal'
-                : 'text-white font-display font-bold tracking-tight';
+                ? "text-slate-50 font-['Noto_Sans',sans-serif] font-normal tracking-normal"
+                : "text-white font-['Noto_Sans',sans-serif] font-bold tracking-tight";
 
             const osAnim = normalizeAeAnim(clip.onScreenTextAnimation || 'none');
             const osAnimClass =
@@ -4051,13 +4222,8 @@ export function ClipPlayer({
                 style={{
                   left: `${osX}%`,
                   top: `${osY}%`,
-                  transform:
-                    osY <= 14
-                      ? 'translate(-50%, -15%)'
-                      : osY >= 86
-                      ? 'translate(-50%, -85%)'
-                      : 'translate(-50%, -50%)',
-                  width: osBoxW > 0 ? 'auto' : '90%',
+                  transform: 'translate(-50%, -50%)',
+                  width: osBoxW > 0 ? 'auto' : '88%',
                 }}
                 onPointerDown={handleOsPointerDown}
                 onClick={(e) => {
@@ -4149,9 +4315,9 @@ export function ClipPlayer({
                     ));
                   }
 
-                  const osFontPx = Number((16 * osScale).toFixed(2));
+                  const osFontPx = Number(overlayMetrics.onScreenFontPx.toFixed(2));
                   const stageW = stageSize.width || 290;
-                  const stageH = stageSize.height || 515;
+                  const stageH = stageSize.height || 515.556;
                   const hasCustomOsBox = osBoxW > 0 || osBoxH > 0;
                   const osItemStyle: React.CSSProperties = {
                     fontSize: `${osFontPx}px`,
@@ -4192,7 +4358,9 @@ export function ClipPlayer({
           })()}
 
           {/* Kinetic Caption Overlay */}
-          {effectiveTrackVis.captions && activeCaption && (
+          {effectiveTrackVis.captions &&
+            activeCaption &&
+            !(isEndingFxActive && clip.endingEffect && clip.endingEffect !== 'none' && clip.endingEffect !== 'skull') && (
             <div
               style={{
                 ...(captionPosStyle || {}),
@@ -4476,6 +4644,18 @@ export function ClipPlayer({
             </div>
           )}
 
+          {/* Rule-of-Thirds & Center Crosshair Framing Grid (preview only) */}
+          {showRuleGrid && (
+            <div aria-hidden="true" className="absolute inset-0 z-[29] pointer-events-none">
+              <div className="absolute inset-y-0 left-1/3 w-px bg-white/30" />
+              <div className="absolute inset-y-0 left-2/3 w-px bg-white/30" />
+              <div className="absolute inset-x-0 top-1/3 h-px bg-white/30" />
+              <div className="absolute inset-x-0 top-2/3 h-px bg-white/30" />
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-px bg-violet-400/80" />
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-5 w-px bg-violet-400/80" />
+            </div>
+          )}
+
           {/* Stage 5: Unified Final Fade to Black (fades entire composition including skull, video, captions & graphics) */}
           {isSkullEnding && skullFrame.masterBlackoutAlpha > 0.005 && (
             <div
@@ -4617,8 +4797,36 @@ export function ClipPlayer({
             })()}
             <button
               type="button"
+              onClick={() => setShowRuleGrid((v) => !v)}
+              aria-pressed={showRuleGrid}
+              title="Toggle Rule-of-Thirds & center framing grid (R)"
+              aria-label="Toggle framing grid"
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                showRuleGrid
+                  ? 'bg-violet-600/90 text-white border-violet-400/60'
+                  : 'border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white'
+              }`}
+            >
+              <Grid3X3 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowShortcuts((v) => !v)}
+              aria-pressed={showShortcuts}
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                showShortcuts
+                  ? 'bg-violet-600/90 text-white border-violet-400/60'
+                  : 'border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white'
+              }`}
+            >
+              <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
               onClick={() => setStageFullscreen((v) => !v)}
-              title={stageFullscreen ? 'Exit expanded preview' : 'Expand video preview'}
+              title={stageFullscreen ? 'Exit expanded preview (F / Esc)' : 'Expand video preview (F)'}
               aria-label={stageFullscreen ? 'Exit expanded preview' : 'Expand video preview'}
               className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white cursor-pointer flex items-center justify-center transition-colors"
             >
@@ -5434,14 +5642,75 @@ export function ClipPlayer({
       })
     : timelineDock;
 
+  const shortcutsModal = showShortcuts ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Keyboard shortcuts"
+      onClick={() => setShowShortcuts(false)}
+      className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl border border-[#2C274E] bg-[#121024] shadow-2xl overflow-hidden"
+      >
+        <div className="px-4 py-3 border-b border-[#221E3D] flex items-center justify-between">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Keyboard className="w-4 h-4 text-violet-400" aria-hidden="true" />
+            <span>Keyboard Shortcuts</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowShortcuts(false)}
+            aria-label="Close shortcuts"
+            className="w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E1A39] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+        <div className="p-4 grid grid-cols-2 gap-x-5 gap-y-2.5 text-xs">
+          {[
+            ['Space / K', 'Play / Pause'],
+            ['J / L', 'Jump −5s / +5s'],
+            ['← / →', 'Seek −1s / +1s'],
+            ['Shift + ←/→', 'Seek −5s / +5s'],
+            [', / .', 'Nudge −0.1s / +0.1s'],
+            ['Home / End', 'Clip Start / End'],
+            ['I / O', 'Set In / Out point'],
+            ['M', 'Mute / Unmute'],
+            ['G', 'Safe Zone guide'],
+            ['R', 'Framing Grid'],
+            ['F', 'Expand preview'],
+            ['Ctrl+Z / Y', 'Undo / Redo'],
+            ['?', 'Toggle this sheet'],
+            ['Esc', 'Close / Exit expand'],
+          ].map(([keyLabel, desc]) => (
+            <div key={keyLabel} className="flex items-center justify-between gap-2">
+              <span className="text-slate-300 truncate">{desc}</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#312C56] font-mono text-[10px] text-violet-200 whitespace-nowrap shrink-0">
+                {keyLabel}
+              </kbd>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (renderFrame) {
-    return <>{renderFrame({ previewStage, timelineDock: renderedTimelineDock })}</>;
+    return (
+      <>
+        {renderFrame({ previewStage, timelineDock: renderedTimelineDock })}
+        {shortcutsModal}
+      </>
+    );
   }
 
   return (
     <div className="relative flex flex-col justify-between h-full gap-3">
       {previewStage}
       {renderedTimelineDock}
+      {shortcutsModal}
     </div>
   );
 }

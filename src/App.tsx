@@ -338,6 +338,7 @@ export default function App() {
     projectId: string;
     jobId: string | null;
     cancelled: boolean;
+    abortController: AbortController;
   } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const userDataSyncTimerRef = useRef<number | null>(null);
@@ -2752,6 +2753,7 @@ export default function App() {
     const active = activeExportRef.current;
     if (!active) return;
     active.cancelled = true;
+    active.abortController.abort();
     if (!active.jobId) return;
     try {
       await apiFetch(`/api/videos/${active.projectId}/export/${active.jobId}/cancel`, {
@@ -2759,6 +2761,40 @@ export default function App() {
       });
     } catch {
       // Polling/close will observe cancellation cleanly even if the cancel request drops.
+    }
+  };
+
+  const fetchWithTimeout = async (
+    path: string,
+    init: RequestInit,
+    timeoutMs: number,
+    parentSignal: AbortSignal
+  ): Promise<Response> => {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onParentAbort = () => controller.abort();
+    if (parentSignal.aborted) {
+      window.clearTimeout(timer);
+      throw new DOMException('Export aborted.', 'AbortError');
+    }
+    parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    try {
+      return await apiFetch(path, { ...init, signal: controller.signal });
+    } catch (err) {
+      if (parentSignal.aborted) {
+        throw new DOMException('Export aborted.', 'AbortError');
+      }
+      if (timedOut) {
+        throw new Error('Request timed out while communicating with the export server.');
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+      parentSignal.removeEventListener('abort', onParentAbort);
     }
   };
 
@@ -2774,13 +2810,16 @@ export default function App() {
       projectId: activeProject.id,
       jobId: null as string | null,
       cancelled: false,
+      abortController: new AbortController(),
     };
     activeExportRef.current = exportSession;
     try {
-      const res = await apiFetch(`/api/videos/${activeProject.id}/export?async=1`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const res = await fetchWithTimeout(
+        `/api/videos/${activeProject.id}/export?async=1`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
           clipId: clip.id,
           title: clip.title,
           startTime: clip.startTime,
@@ -2799,6 +2838,12 @@ export default function App() {
           splitTopCrop: clip.splitTopCrop,
           splitBottomCrop: clip.splitBottomCrop,
           facecamSize: clip.facecamSize,
+          facecamCircleX: clip.facecamCircleX,
+          facecamCircleY: clip.facecamCircleY,
+          facecamCircleSize: clip.facecamCircleSize,
+          mainScreenSize: clip.mainScreenSize,
+          mainScreenFit: clip.mainScreenFit,
+          mainScreenY: clip.mainScreenY,
           facecamBorderWidth: clip.facecamBorderWidth,
           facecamBorderColor: clip.facecamBorderColor,
           facecamCornerRadius: clip.facecamCornerRadius,
@@ -2813,6 +2858,8 @@ export default function App() {
           ccTint: clip.ccTint ?? 0,
           videoOpacity: typeof clip.videoOpacity === 'number' ? clip.videoOpacity : 1,
           videoRotation: typeof clip.videoRotation === 'number' ? clip.videoRotation : 0,
+          videoFlipH: Boolean(clip.videoFlipH),
+          videoFlipV: Boolean(clip.videoFlipV),
           clipVolume: typeof clip.clipVolume === 'number' ? clip.clipVolume : 1,
           audioFadeInSec: typeof clip.audioFadeInSec === 'number' ? clip.audioFadeInSec : 0,
           audioFadeOutSec: typeof clip.audioFadeOutSec === 'number' ? clip.audioFadeOutSec : 0,
@@ -2878,8 +2925,11 @@ export default function App() {
           aiEditDecisions: clip.aiEditDecisions || [],
           quality,
           captions: clip.captions,
-        }),
-      });
+          }),
+        },
+        30_000,
+        exportSession.abortController.signal
+      );
       const startData = await safeParseJson<{
         jobId?: string;
         stage?: string;
@@ -2904,14 +2954,29 @@ export default function App() {
         }
         if (startData.stage) onStage?.(startData.stage);
         let transientPollErrors = 0;
+        let lastStageKey = '';
+        let lastProgressAt = Date.now();
         while (!record) {
           if (exportSession.cancelled) return null;
-          await new Promise((r) => setTimeout(r, 1400));
+          await new Promise<void>((resolve) => {
+            const t = window.setTimeout(resolve, 1400);
+            exportSession.abortController.signal.addEventListener(
+              'abort',
+              () => {
+                window.clearTimeout(t);
+                resolve();
+              },
+              { once: true }
+            );
+          });
           if (exportSession.cancelled) return null;
           let stRes: Response;
           try {
-            stRes = await apiFetch(
-              `/api/videos/${activeProject.id}/export/${startData.jobId}/status`
+            stRes = await fetchWithTimeout(
+              `/api/videos/${activeProject.id}/export/${startData.jobId}/status`,
+              {},
+              20_000,
+              exportSession.abortController.signal
             );
           } catch (pollErr) {
             if (exportSession.cancelled) return null;
@@ -2942,6 +3007,7 @@ export default function App() {
             stage?: string;
             export?: ExportRecord;
             error?: string;
+            updatedAt?: number;
           }>(stRes);
           if (!stRes.ok) {
             if (exportSession.cancelled) return null;
@@ -2956,6 +3022,21 @@ export default function App() {
           }
           if (stData.status === 'done' && stData.export) {
             record = stData.export;
+            break;
+          }
+          const stageKey = `${stData.stage || ''}|${stData.updatedAt || 0}`;
+          if (stageKey !== lastStageKey) {
+            lastStageKey = stageKey;
+            lastProgressAt = Date.now();
+          } else if (Date.now() - lastProgressAt > 90_000) {
+            try {
+              await apiFetch(`/api/videos/${activeProject.id}/export/${startData.jobId}/cancel`, {
+                method: 'POST',
+              });
+            } catch {
+              // ignore
+            }
+            throw new Error('Export stopped because rendering showed no progress for 90 seconds.');
           }
         }
       }

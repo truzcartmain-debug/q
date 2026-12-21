@@ -21,10 +21,12 @@ export interface PaneBox {
 
 export interface SplitLayoutGeometry {
   isHorizontal: boolean; // left-right / right-left
+  isCircle: boolean; // floating circular facecam overlay over full-bleed gameplay
   facecamFirst: boolean; // true for top-bottom & left-right
   facecamSlot: PaneBox;
   gameplaySlot: PaneBox;
   facecamContent: PaneBox; // scaled by facecamSize without distortion
+  gameplayContent: PaneBox; // scaled/fitted by mainScreenSize & mainScreenFit without distortion
   gap: number;
   divider: PaneBox | null;
 }
@@ -48,7 +50,13 @@ export function sanitizeHexColor(raw: unknown, fallback = '#ffffff'): string {
 }
 
 export function sanitizeSplitDirection(raw: unknown, fallback: SplitDirection = 'top-bottom'): SplitDirection {
-  if (raw === 'top-bottom' || raw === 'bottom-top' || raw === 'left-right' || raw === 'right-left') {
+  if (
+    raw === 'top-bottom' ||
+    raw === 'bottom-top' ||
+    raw === 'left-right' ||
+    raw === 'right-left' ||
+    raw === 'circle'
+  ) {
     return raw;
   }
   return fallback;
@@ -183,10 +191,99 @@ export function computeSplitLayoutGeometry(opts: {
   splitSpacing?: number;
   splitDivider?: boolean;
   facecamSize?: number;
+  facecamCircleX?: number;
+  facecamCircleY?: number;
+  facecamCircleSize?: number;
+  mainScreenSize?: number;
+  mainScreenFit?: 'cover' | 'contain';
+  mainScreenY?: number;
+  sourceAR?: number;
 }): SplitLayoutGeometry {
   const W = Math.max(32, Math.round(opts.stageW || 1080));
   const H = Math.max(32, Math.round(opts.stageH || 1920));
   const dir = sanitizeSplitDirection(opts.splitDirection);
+  const computeGameplayContent = (slot: PaneBox): PaneBox => {
+    const gpScale = clampNumber(Number(opts.mainScreenSize ?? 1), 0.3, 1);
+    const gpFit = opts.mainScreenFit === 'contain' ? 'contain' : 'cover';
+    if (gpFit === 'cover' && gpScale >= 0.999) {
+      return { ...slot };
+    }
+    const sAR = clampNumber(Number(opts.sourceAR ?? 16 / 9), 0.25, 4);
+    const slotAR = slot.w / Math.max(1, slot.h);
+    const fitW = sAR > slotAR ? slot.w : slot.h * sAR;
+    const fitH = sAR > slotAR ? slot.w / sAR : slot.h;
+
+    let rawW = slot.w;
+    let rawH = slot.h;
+    if (gpFit === 'contain') {
+      // Full uncropped source aspect ratio scaled down uniformly
+      rawW = fitW * gpScale;
+      rawH = fitH * gpScale;
+    } else if (sAR > slotAR) {
+      // Wide source (e.g. 16:9) in tall canvas (e.g. 9:16):
+      // Keep full edge-to-edge width and shrink height to progressively un-crop left/right sides.
+      const targetH = slot.h * gpScale;
+      if (targetH >= fitH) {
+        rawW = slot.w;
+        rawH = targetH;
+      } else {
+        // Below natural uncropped height, scale the complete uncropped frame uniformly
+        rawH = targetH;
+        rawW = targetH * sAR;
+      }
+    } else {
+      // Tall/square source in wide canvas: keep full height and shrink width to un-crop top/bottom.
+      const targetW = slot.w * gpScale;
+      if (targetW >= fitW) {
+        rawW = targetW;
+        rawH = slot.h;
+      } else {
+        rawW = targetW;
+        rawH = targetW / sAR;
+      }
+    }
+
+    const evenClamp = (val: number, maxVal: number) =>
+      Math.max(32, Math.min(maxVal, Math.round(val / 2) * 2));
+    const maxW = Math.max(32, Math.floor(slot.w / 2) * 2);
+    const maxH = Math.max(32, Math.floor(slot.h / 2) * 2);
+    const gw = evenClamp(rawW, maxW);
+    const gh = evenClamp(rawH, maxH);
+    const offX = Math.max(0, Math.round((slot.w - gw) / 2));
+    const maxOffY = Math.max(0, slot.h - gh);
+    const posYPct = clampNumber(Number(opts.mainScreenY ?? 50), 0, 100);
+    const offY = Math.round((maxOffY * posYPct) / 100);
+    return {
+      x: slot.x + offX,
+      y: slot.y + offY,
+      w: gw,
+      h: gh,
+    };
+  };
+  if (dir === 'circle') {
+    const minDim = Math.min(W, H);
+    const sizePct = clampNumber(Number(opts.facecamCircleSize ?? 38), 15, 85);
+    const rawDiameter = Math.round(minDim * (sizePct / 100));
+    const diameter = Math.max(48, Math.min(Math.floor((minDim * 0.94) / 2) * 2, Math.round(rawDiameter / 2) * 2));
+    const cxPct = clampNumber(Number(opts.facecamCircleX ?? 50), 0, 100);
+    const cyPct = clampNumber(Number(opts.facecamCircleY ?? 18), 0, 100);
+    const x = Math.round(clampNumber((cxPct / 100) * W - diameter / 2, 0, Math.max(0, W - diameter)));
+    const y = Math.round(clampNumber((cyPct / 100) * H - diameter / 2, 0, Math.max(0, H - diameter)));
+    const circleBox: PaneBox = { x, y, w: diameter, h: diameter };
+    const gpSlot: PaneBox = { x: 0, y: 0, w: W, h: H };
+    return {
+      isHorizontal: false,
+      isCircle: true,
+      facecamFirst: true,
+      facecamSlot: circleBox,
+      gameplaySlot: gpSlot,
+      facecamContent: circleBox,
+      gameplayContent: computeGameplayContent(gpSlot),
+      gap: 0,
+      divider: null,
+    };
+  }
+
   const ratio = clampNumber(Number(opts.splitRatio ?? 0.42), 0.25, 0.75);
   const maxGap = Math.floor((dir === 'left-right' || dir === 'right-left' ? W : H) * 0.12);
   const gap = Math.max(0, Math.min(maxGap, Math.round(Number(opts.splitSpacing ?? 0))));
@@ -246,10 +343,12 @@ export function computeSplitLayoutGeometry(opts: {
 
   return {
     isHorizontal,
+    isCircle: false,
     facecamFirst,
     facecamSlot,
     gameplaySlot,
     facecamContent,
+    gameplayContent: computeGameplayContent(gameplaySlot),
     gap,
     divider,
   };
