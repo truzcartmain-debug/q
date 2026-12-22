@@ -14,6 +14,7 @@ import { TranscriptView } from './components/TranscriptView';
 import { ExportsView } from './components/ExportsView';
 import { AuthModal } from './components/AuthModal';
 import { AiUsageDashboardModal } from './components/AiUsageDashboardModal';
+import { AiHuntDashboard } from './components/AiHuntDashboard';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -3856,6 +3857,8 @@ export default function App() {
             }
           />
         )}
+
+        {activeTab === 'ai-hunt' && <AiHuntDashboard />}
 
         {activeTab === 'exports' && (
           <ExportsView

@@ -20,6 +20,7 @@ import {
   getPublicModelCatalog,
   getDetailedAiUsageSnapshot,
   initAiRouterStore,
+  setAiHuntPriorityProvider,
   resetAiCooldowns,
   probeModelsHealth,
   getProviderKeys,
@@ -39,6 +40,11 @@ import {
   refreshOpenRouterCatalog,
   testOpenRouterConnection,
 } from "./server/openRouterCatalog.ts";
+import { initAiHuntStore } from "./server/aiHuntMemory.ts";
+import { seedRegistryFromExistingRouter } from "./server/aiHuntRegistry.ts";
+import { getPriorityOrderForRouter } from "./server/aiHuntEvolution.ts";
+import { registerAiHuntRoutes } from "./server/aiHuntRoutes.ts";
+import { startAiHuntScheduler } from "./server/aiHuntScheduler.ts";
 import {
   EmergencySpendCapError,
   enforceAiCreditAndSpendGuard,
@@ -514,6 +520,10 @@ for (const dir of [WORK_ROOT, UPLOAD_DIR, WORK_DIR, EXPORT_DIR]) {
 }
 initAiRouterStore(WORK_ROOT);
 initUsagePolicyStore(WORK_ROOT);
+initAiHuntStore(WORK_ROOT);
+seedRegistryFromExistingRouter();
+setAiHuntPriorityProvider((task, mode) => getPriorityOrderForRouter(task, mode));
+startAiHuntScheduler();
 
 function resolveSessionSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
@@ -10754,6 +10764,11 @@ async function startServer() {
     res.json({
       emergencySpendCap: getEmergencySpendSummary(),
     });
+  });
+
+  // AI Hunt Intelligence, Discovery, Benchmarking & Evolution routes
+  registerAiHuntRoutes(app, {
+    getUserId: (req) => resolveRequestAuth(req).user?.id || null,
   });
 
   // Auth routes

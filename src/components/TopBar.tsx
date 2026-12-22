@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
+  Brain,
   ChevronDown,
   Download,
   FileText,
@@ -23,6 +24,7 @@ export type WorkspaceTab =
   | 'studio'
   | 'podcast'
   | 'transcript'
+  | 'ai-hunt'
   | 'exports';
 
 interface TopBarProps {
@@ -144,6 +146,14 @@ export function TopBar({
       icon: FileText,
       disabled: !hasActiveProject,
       onClick: () => onTabChange('transcript'),
+    },
+    {
+      id: 'ai-hunt',
+      label: 'AI Hunt',
+      shortLabel: 'AI Hunt',
+      title: 'Model discovery, research, benchmarking, rankings, and persistent learning',
+      icon: Brain,
+      onClick: () => onTabChange('ai-hunt'),
     },
     {
       id: 'exports',
@@ -299,9 +309,7 @@ export function TopBar({
       {/* Mobile Bottom Thumb Navigation Bar */}
       <nav
         aria-label="Mobile Workspace Navigation"
-        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0F0E1E]/95 backdrop-blur-md border-t border-[#262344]/90 grid px-1 ${
-          mobileNavItems.length >= 6 ? 'grid-cols-6' : 'grid-cols-5'
-        }`}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0F0E1E]/95 backdrop-blur-md border-t border-[#262344]/90 flex overflow-x-auto items-stretch gap-0.5 px-1"
       >
         {mobileNavItems.map((item) => {
           const Icon = item.icon;
@@ -316,7 +324,7 @@ export function TopBar({
               disabled={item.disabled}
               title={item.title}
               onClick={item.onClick}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[48px] min-w-[58px] flex-1 flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap shrink-0 px-1 ${
                 item.disabled
                   ? 'text-slate-600 cursor-not-allowed'
                   : isActive

@@ -118,6 +118,23 @@ export interface ModelSpec {
 }
 
 export const MODEL_REGISTRY: Record<string, ModelSpec> = {
+  "gemini-helium": {
+    id: "gemini-helium",
+    label: "Gemini Helium",
+    provider: "gemini",
+    description: "Primary reasoning orchestrator with multimodal vision, native audio & structured JSON",
+    tasks: ["video_analysis", "gaming_analysis", "facecam_scene_analysis", "podcast_analysis", "hook_detection", "on_screen_text", "caption_generation", "editing_decisions", "text_generation", "audio_transcription"],
+    supportsText: true,
+    supportsJson: true,
+    supportsStructuredOutputs: true,
+    supportsVision: true,
+    supportsVideo: true,
+    supportsAudioInput: true,
+    supportsAudioTranscription: true,
+    supportsTts: false,
+    supportsThinkingLevel: true,
+    tier: "flagship",
+  },
   "gemini-4-hydrogen": {
     id: "gemini-4-hydrogen",
     label: "Gemini 4 Flash",
@@ -409,6 +426,14 @@ export function getAllKnownModelSpecs(): ModelSpec[] {
   return [...staticSpecs, ...orSpecs];
 }
 
+let aiHuntPriorityProvider: ((task: AiTaskType, mode: AiExecutionMode) => string[]) | null = null;
+
+export function setAiHuntPriorityProvider(
+  provider: ((task: AiTaskType, mode: AiExecutionMode) => string[]) | null
+): void {
+  aiHuntPriorityProvider = provider;
+}
+
 export function getTaskPriorityListForMode(task: AiTaskType, mode: AiExecutionMode): string[] {
   const baseOrder =
     mode === "pro" || mode === "best_quality"
@@ -417,13 +442,15 @@ export function getTaskPriorityListForMode(task: AiTaskType, mode: AiExecutionMo
       ? RESILIENT_TASK_MODEL_PRIORITIES[task] || TASK_MODEL_PRIORITIES[task] || []
       : TASK_MODEL_PRIORITIES[task] || [];
 
+  const huntOrder = aiHuntPriorityProvider ? aiHuntPriorityProvider(task, mode) : [];
+
   const curatedOr = getCuratedOpenRouterModels()
     .map((rec) => openRouterRecordToModelSpec(rec))
     .filter((s): s is ModelSpec => Boolean(s) && s!.tasks.includes(task));
 
   const orIds = curatedOr.map((s) => s.id);
-  const merged = [...baseOrder];
-  for (const id of orIds) {
+  const merged: string[] = [];
+  for (const id of [...huntOrder, ...baseOrder, ...orIds]) {
     if (!merged.includes(id)) merged.push(id);
   }
   return merged;
