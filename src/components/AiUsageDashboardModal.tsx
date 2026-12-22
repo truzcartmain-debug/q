@@ -9,7 +9,12 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import type { AiExecutionMode } from '../types';
+import type {
+  AiExecutionMode,
+  AiProvider,
+  AiRequestLogEntry,
+  OpenRouterCatalogSummary,
+} from '../types';
 import { apiFetch, safeParseJson } from '../lib/api';
 
 interface AiUsageDashboardModalProps {
@@ -21,7 +26,7 @@ interface AiUsageDashboardModalProps {
 }
 
 interface ProviderUsageSummary {
-  provider: 'gemini' | 'groq' | 'openai';
+  provider: AiProvider;
   label: string;
   configured: boolean;
   keyFingerprint?: string;
@@ -39,7 +44,7 @@ interface ProviderUsageSummary {
 interface ModelQuotaEntry {
   id: string;
   label: string;
-  provider: 'gemini' | 'groq' | 'openai';
+  provider: AiProvider;
   rpmUsed: number;
   rpmLimit?: number | null;
   rpdUsed: number;
@@ -48,6 +53,13 @@ interface ModelQuotaEntry {
   cooldownRemainingSec: number;
   status: string;
   limitHit: boolean;
+  isFree?: boolean;
+  supportsVision?: boolean;
+  supportsVideo?: boolean;
+  supportsAudioInput?: boolean;
+  supportsJson?: boolean;
+  promptPricePerMillion?: number | null;
+  completionPricePerMillion?: number | null;
 }
 
 interface AiUsageResponse {
@@ -57,7 +69,14 @@ interface AiUsageResponse {
   activeBestModel?: string;
   providers?: ProviderUsageSummary[];
   models?: ModelQuotaEntry[];
+  openRouterCatalog?: OpenRouterCatalogSummary;
+  recentRequests?: AiRequestLogEntry[];
   emergencySpendCap?: {
+    dailySpendUsd?: number;
+    dailyCapUsd?: number;
+    monthlySpendUsd?: number;
+    monthlyCapUsd?: number;
+    capReached?: boolean;
     spentUsd?: number;
     limitUsd?: number;
     blocked?: boolean;
@@ -74,6 +93,7 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
   const [usage, setUsage] = useState<AiUsageResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchUsage = useCallback(async () => {
@@ -97,7 +117,24 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
     }
   }, [isOpen, fetchUsage]);
 
-  const handleResetCooldowns = async (provider?: 'gemini' | 'groq' | 'openai') => {
+  const handleRefreshOpenRouter = async () => {
+    setRefreshingCatalog(true);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/ai/openrouter/refresh', { method: 'POST' });
+      if (!res.ok) {
+        const data = await safeParseJson<{ error?: string }>(res);
+        throw new Error(data.error || 'Failed to refresh OpenRouter catalogue.');
+      }
+      await fetchUsage();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to refresh OpenRouter catalogue.');
+    } finally {
+      setRefreshingCatalog(false);
+    }
+  };
+
+  const handleResetCooldowns = async (provider?: AiProvider) => {
     setResetting(true);
     setError(null);
     try {
@@ -119,6 +156,12 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
 
   if (!isOpen) return null;
 
+  const dailySpend = usage?.emergencySpendCap?.dailySpendUsd ?? usage?.emergencySpendCap?.spentUsd ?? 0;
+  const dailyCap = usage?.emergencySpendCap?.dailyCapUsd ?? usage?.emergencySpendCap?.limitUsd ?? 0;
+  const monthlySpend = usage?.emergencySpendCap?.monthlySpendUsd;
+  const monthlyCap = usage?.emergencySpendCap?.monthlyCapUsd;
+  const capBlocked = Boolean(usage?.emergencySpendCap?.capReached ?? usage?.emergencySpendCap?.blocked);
+
   return (
     <div
       className="animate-ui-backdrop fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
@@ -129,7 +172,7 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
         aria-modal="true"
         aria-label="AI Provider Quota & Routing Dashboard"
         onClick={(e) => e.stopPropagation()}
-        className="animate-ui-modal w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl border border-[#312C56] bg-[#110F22] shadow-2xl shadow-black/90"
+        className="animate-ui-modal w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl border border-[#312C56] bg-[#110F22] shadow-2xl shadow-black/90"
       >
         <div className="sticky top-0 z-10 px-5 py-4 border-b border-[#252142] bg-[#110F22]/95 backdrop-blur flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -145,7 +188,19 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleRefreshOpenRouter()}
+              disabled={refreshingCatalog}
+              className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${refreshingCatalog ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              Refresh OpenRouter
+            </button>
             {onProbeModels && (
               <button
                 type="button"
@@ -198,7 +253,7 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
             <>
               {/* Provider Cards */}
               {usage?.providers && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   {usage.providers.map((p) => {
                     const badgeClass =
                       p.health === 'healthy'
@@ -243,17 +298,99 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                 </div>
               )}
 
-              {/* Emergency Spend Guard */}
-              {usage?.emergencySpendCap && (
-                <div className="rounded-xl border border-[#252142] bg-[#16132B]/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 text-slate-200">
-                    <ShieldAlert className="w-4 h-4 text-violet-400" aria-hidden="true" />
-                    <span>Emergency Spend Guard</span>
+              {/* Emergency Spend Guard + OpenRouter Catalogue Summary */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {usage?.emergencySpendCap && (
+                  <div className="rounded-xl border border-[#252142] bg-[#16132B]/70 px-4 py-3 space-y-1 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-slate-200 font-semibold">
+                        <ShieldAlert className="w-4 h-4 text-violet-400" aria-hidden="true" />
+                        <span>Emergency Spend Guard</span>
+                      </div>
+                      <span className={capBlocked ? 'text-red-300 font-semibold' : 'text-emerald-300 font-semibold'}>
+                        {capBlocked ? 'Blocked' : 'OK'}
+                      </span>
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-300">
+                      Daily: ${Number(dailySpend).toFixed(4)} / ${Number(dailyCap).toFixed(2)}
+                      {monthlySpend !== undefined && monthlyCap !== undefined
+                        ? ` · Monthly: $${Number(monthlySpend).toFixed(4)} / $${Number(monthlyCap).toFixed(2)}`
+                        : ''}
+                    </div>
                   </div>
-                  <div className="font-mono text-slate-300">
-                    ${Number(usage.emergencySpendCap.spentUsd || 0).toFixed(4)} / $
-                    {Number(usage.emergencySpendCap.limitUsd || 0).toFixed(2)}
-                    {usage.emergencySpendCap.blocked ? ' (Blocked)' : ' (OK)'}
+                )}
+
+                {usage?.openRouterCatalog && (
+                  <div className="rounded-xl border border-[#252142] bg-[#16132B]/70 px-4 py-3 space-y-1 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-200">OpenRouter Live Catalogue</span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {usage.openRouterCatalog.source}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      <span className="text-emerald-300 font-semibold">{usage.openRouterCatalog.freeCount} verified free</span>
+                      {' · '}
+                      <span className="text-violet-300 font-semibold">{usage.openRouterCatalog.paidCuratedCount} curated paid</span>
+                      {' · '}
+                      <span className="text-slate-400">{usage.openRouterCatalog.totalCatalogCount} total</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Free models have provider rate limits and are not unlimited.
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Recent Requests Log */}
+              {usage?.recentRequests && usage.recentRequests.length > 0 && (
+                <div className="rounded-xl border border-[#252142] bg-[#141127] overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-[#252142] text-xs font-semibold text-white">
+                    Recent AI Requests (Tokens, Cost &amp; Fallbacks)
+                  </div>
+                  <div className="overflow-x-auto max-h-[200px] overflow-y-auto">
+                    <table className="w-full text-[11px] font-mono text-left">
+                      <thead className="bg-[#181530] text-slate-400">
+                        <tr>
+                          <th className="px-3 py-1.5">Provider / Model</th>
+                          <th className="px-3 py-1.5">Task</th>
+                          <th className="px-3 py-1.5">Tokens (in/out)</th>
+                          <th className="px-3 py-1.5">Cost</th>
+                          <th className="px-3 py-1.5">Time</th>
+                          <th className="px-3 py-1.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#201C3A] text-slate-300">
+                        {usage.recentRequests.map((r) => (
+                          <tr key={r.id}>
+                            <td className="px-3 py-1.5 whitespace-nowrap">
+                              <span className="text-slate-400">{r.provider}/</span>
+                              <span className="text-slate-100">{r.model}</span>
+                              {r.fallbackUsed && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">
+                                  fallback{r.fallbackFrom ? ` from ${r.fallbackFrom}` : ''}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-1.5 whitespace-nowrap">{r.task}</td>
+                            <td className="px-3 py-1.5 whitespace-nowrap">{r.inputTokens}/{r.outputTokens}</td>
+                            <td className="px-3 py-1.5 whitespace-nowrap">
+                              {r.isFree ? (
+                                <span className="text-emerald-300">Free</span>
+                              ) : (
+                                <span>${r.estimatedCostUsd.toFixed(5)}</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-1.5 whitespace-nowrap">{r.durationMs}ms</td>
+                            <td className="px-3 py-1.5 whitespace-nowrap">
+                              <span className={r.ok ? 'text-emerald-300' : 'text-red-300'}>
+                                {r.ok ? 'OK' : 'ERR'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               )}
@@ -263,7 +400,7 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                 <div className="rounded-xl border border-[#252142] bg-[#141127] overflow-hidden">
                   <div className="px-4 py-2.5 border-b border-[#252142] flex items-center gap-2 text-xs font-semibold text-white">
                     <Cpu className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                    Live Model Routing Quotas
+                    Live Model Routing Quotas &amp; Capabilities
                   </div>
                   <div className="divide-y divide-[#201C3A] max-h-[280px] overflow-y-auto">
                     {usage.models.map((m) => (
@@ -272,9 +409,26 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                         className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                       >
                         <div className="min-w-0">
-                          <div className="font-semibold text-slate-100 truncate">{m.label}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-100 truncate">{m.label}</span>
+                            {m.provider === 'openrouter' && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                  m.isFree
+                                    ? 'bg-emerald-500/15 text-emerald-300'
+                                    : 'bg-violet-500/15 text-violet-300'
+                                }`}
+                              >
+                                {m.isFree ? 'Free' : `$${m.promptPricePerMillion ?? '?'}/$${m.completionPricePerMillion ?? '?'} /M`}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[10px] font-mono text-slate-400">
                             {m.provider} · {m.id}
+                            {m.supportsVision ? ' · vision' : ''}
+                            {m.supportsVideo ? ' · video' : ''}
+                            {m.supportsAudioInput ? ' · audio' : ''}
+                            {m.supportsJson ? ' · json' : ''}
                           </div>
                         </div>
                         <div className="flex items-center gap-3 text-[11px] font-mono">

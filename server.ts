@@ -23,12 +23,22 @@ import {
   resetAiCooldowns,
   probeModelsHealth,
   getProviderKeys,
+  getModelSpec,
   MODEL_REGISTRY,
+  AiAllModelsFailedError,
+  classifyError,
+  redactSecretsFromError,
+  type AiAttemptRecord,
   type AiExecutionMode,
   type AiTaskType,
   type TaskCompatibilityRequirements,
   type WhisperWordTimestamp,
 } from "./server/aiRouter.ts";
+import {
+  getOpenRouterCatalogSummary,
+  refreshOpenRouterCatalog,
+  testOpenRouterConnection,
+} from "./server/openRouterCatalog.ts";
 import {
   EmergencySpendCapError,
   enforceAiCreditAndSpendGuard,
@@ -1584,7 +1594,7 @@ function checkAuthRateLimit(ip: string): boolean {
 interface AiModelOption {
   id: string;
   label: string;
-  provider: "auto" | "gemini" | "openai" | "groq";
+  provider: "auto" | "gemini" | "openai" | "groq" | "openrouter";
   description: string;
   supportsAudio: boolean;
 }
@@ -1593,17 +1603,21 @@ function sanitizeAiMode(raw: unknown): AiExecutionMode {
   if (raw === "pro") return "pro";
   if (raw === "offline") return "offline";
   if (raw === "resilient") return "resilient";
+  if (raw === "free_only") return "free_only";
+  if (raw === "cheapest") return "cheapest";
+  if (raw === "fastest") return "fastest";
+  if (raw === "best_quality") return "best_quality";
   return "normal";
 }
 
 function sanitizeAiModel(raw: unknown): string {
   if (typeof raw !== "string") return "auto";
-  const val = raw.trim().slice(0, 120);
+  const val = raw.trim().slice(0, 140);
   if (!val || val === "auto") return "auto";
   if (val === "gemini-3.8-flash" || val === "gemini-3.1-flash-lite") {
     return "gemini-3.5-flash-lite";
   }
-  if (MODEL_REGISTRY[val]) return val;
+  if (MODEL_REGISTRY[val] || getModelSpec(val)) return val;
   return "auto";
 }
 
@@ -1656,10 +1670,10 @@ function getActiveAiMode(overrideMode?: AiExecutionMode): AiExecutionMode {
 
 function getModelRouting(overrideModel?: string): {
   id: string;
-  provider: "auto" | "gemini" | "openai" | "groq";
+  provider: "auto" | "gemini" | "openai" | "groq" | "openrouter";
 } {
   const id = sanitizeAiModel(overrideModel || aiModelContext.getStore() || activeAiModel);
-  const spec = MODEL_REGISTRY[id];
+  const spec = getModelSpec(id);
   if (spec) {
     return { id, provider: spec.provider };
   }
@@ -1714,6 +1728,13 @@ function aiErrorStatus(err: unknown): number {
   if (err instanceof EmergencySpendCapError) {
     return err.statusCode;
   }
+  if (err instanceof AiAllModelsFailedError) {
+    return err.httpStatus;
+  }
+  const info = classifyError(err);
+  if (info.status && info.status >= 400 && info.status < 600) {
+    return info.status;
+  }
   return 500;
 }
 
@@ -1721,53 +1742,43 @@ function formatGeminiError(err: unknown, fallback: string): string {
   if (err instanceof EmergencySpendCapError) {
     return err.message;
   }
-  const raw = err instanceof Error ? err.message : String(err || fallback);
+  if (err instanceof AiAllModelsFailedError) {
+    return redactSecretsFromError(err.message);
+  }
+  const raw = redactSecretsFromError(err instanceof Error ? err.message : String(err || fallback));
   let msg = raw;
   try {
     const jsonStart = raw.indexOf("{");
     const candidate = jsonStart >= 0 ? raw.slice(jsonStart) : raw;
     const parsed = JSON.parse(candidate) as { error?: { code?: number | string; message?: string; status?: string } };
     if (parsed?.error?.message) {
-      msg = parsed.error.message;
+      msg = redactSecretsFromError(parsed.error.message);
     }
   } catch {
     // raw text
   }
-  const lower = `${raw} ${msg}`.toLowerCase();
   const keys = getProviderKeys();
-  if (!keys.hasGeminiKey && !keys.hasOpenAiKey && !keys.hasGroqKey) {
-    return "No AI provider API key is configured. Set GEMINI_API_KEY, OPENAI_API_KEY, or GROQ_API_KEY in server secrets.";
+  if (!keys.hasGeminiKey && !keys.hasOpenAiKey && !keys.hasGroqKey && !keys.hasOpenRouterKey) {
+    return "No AI provider API key is configured. Set GEMINI_API_KEY, OPENAI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY in server secrets.";
   }
-  if (
-    raw.includes("404") ||
-    lower.includes("model_not_found") ||
-    lower.includes("does not exist")
-  ) {
-    return "The selected AI model is unavailable on this API key. Switch the AI model selector to Auto and try again.";
+  const info = classifyError(err);
+  if (info.kind === "auth") {
+    return `AI provider authentication failed (${info.shortReason}). Check your server API keys or switch provider.`;
   }
-  if (
-    raw.includes("429") ||
-    raw.includes("RESOURCE_EXHAUSTED") ||
-    lower.includes("quota") ||
-    lower.includes("rate limit")
-  ) {
-    return "All compatible AI models reached their rate limit or quota. Please wait a moment and try again, or edit manually in Studio.";
+  if (info.kind === "forbidden") {
+    return `AI model access denied (${info.shortReason}). Switch AI model to Auto or choose another provider.`;
   }
-  if (
-    raw.includes("503") ||
-    raw.includes("UNAVAILABLE") ||
-    lower.includes("high demand") ||
-    lower.includes("overloaded")
-  ) {
-    return "All compatible AI providers are experiencing a temporary spike in demand. Please wait a few seconds and try again.";
+  if (info.kind === "billing") {
+    return `AI provider credits exhausted (${info.shortReason}). Add credits, switch to Free Models Only (OpenRouter), or edit manually in Studio.`;
   }
-  if (
-    raw.includes("504") ||
-    raw.includes("DEADLINE_EXCEEDED") ||
-    lower.includes("deadline") ||
-    lower.includes("timed out")
-  ) {
-    return "AI analysis timed out on the server while processing the media. Please try again.";
+  if (info.kind === "not_found") {
+    return `The selected AI model is unavailable on this API key (${info.shortReason}). Switch the AI model selector to Auto and retry.`;
+  }
+  if (info.kind === "rate_limit") {
+    return `${info.shortReason}. Please wait a moment and click Retry AI, switch to Free Models Only / Smart Hybrid, or edit manually in Studio.`;
+  }
+  if (info.kind === "transient") {
+    return `Temporary AI provider failure (${info.shortReason}). Please click Retry AI in a few seconds, or edit manually in Studio.`;
   }
   return msg || fallback;
 }
@@ -8449,11 +8460,11 @@ async function generateOnScreenTextForClip(
     captions,
   };
 
-  const continuousRelatable = mode === "relatable" && params.continuous !== false;
+  const continuousRelatable = false;
   const buildLocalOnScreenTextItems = (): OnScreenTextItem[] => {
     if (mode === "relatable") {
       return buildContextAwareRelatableFallback(relatableContext, {
-        continuous: continuousRelatable,
+        continuous: false,
       });
     }
     const cleanedHook = hook.replace(/·.*$/, "").trim();
@@ -10587,8 +10598,10 @@ async function startServer() {
       hasGeminiKey: catalog.providers.hasGeminiKey,
       hasOpenAiKey: catalog.providers.hasOpenAiKey,
       hasGroqKey: catalog.providers.hasGroqKey,
+      hasOpenRouterKey: catalog.providers.hasOpenRouterKey,
       models: catalog.selectableModels,
       taskRouting: catalog.taskRouting,
+      openRouterCatalog: catalog.openRouterCatalog,
     });
   });
 
@@ -10606,7 +10619,10 @@ async function startServer() {
       hasGeminiKey: catalog.providers.hasGeminiKey,
       hasOpenAiKey: catalog.providers.hasOpenAiKey,
       hasGroqKey: catalog.providers.hasGroqKey,
+      hasOpenRouterKey: catalog.providers.hasOpenRouterKey,
       models: catalog.selectableModels,
+      taskRouting: catalog.taskRouting,
+      openRouterCatalog: catalog.openRouterCatalog,
     });
   });
 
@@ -10623,9 +10639,53 @@ async function startServer() {
       hasGeminiKey: catalog.providers.hasGeminiKey,
       hasOpenAiKey: catalog.providers.hasOpenAiKey,
       hasGroqKey: catalog.providers.hasGroqKey,
+      hasOpenRouterKey: catalog.providers.hasOpenRouterKey,
       models: catalog.selectableModels,
       taskRouting: catalog.taskRouting,
+      openRouterCatalog: catalog.openRouterCatalog,
     });
+  });
+
+  app.get("/api/ai/openrouter/catalog", (_req, res) => {
+    res.json({
+      hasOpenRouterKey: getProviderKeys().hasOpenRouterKey,
+      catalog: getOpenRouterCatalogSummary(),
+    });
+  });
+
+  app.post("/api/ai/openrouter/refresh", async (_req, res) => {
+    try {
+      await refreshOpenRouterCatalog({ force: true });
+      const catalog = getPublicModelCatalog(activeAiMode);
+      res.json({
+        ok: true,
+        hasOpenRouterKey: catalog.providers.hasOpenRouterKey,
+        catalog: getOpenRouterCatalogSummary(),
+        activeBestModel: catalog.activeBestModel,
+        models: catalog.selectableModels,
+        taskRouting: catalog.taskRouting,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Failed to refresh OpenRouter model catalogue.",
+      });
+    }
+  });
+
+  app.post("/api/ai/openrouter/test", async (_req, res) => {
+    try {
+      const result = await testOpenRouterConnection();
+      res.status(result.ok ? 200 : result.status === "invalid_key" ? 401 : 200).json({
+        ...result,
+        hasOpenRouterKey: getProviderKeys().hasOpenRouterKey,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        status: "error",
+        message: err instanceof Error ? err.message : "OpenRouter connection test failed.",
+      });
+    }
   });
 
   app.post("/api/ai/probe", async (req, res) => {
@@ -10643,8 +10703,10 @@ async function startServer() {
         selectedModel: activeAiModel,
         activeBestModel: catalog.activeBestModel,
         modelStatuses: catalog.modelStatuses,
+        hasOpenRouterKey: catalog.providers.hasOpenRouterKey,
         models: catalog.selectableModels,
         taskRouting: catalog.taskRouting,
+        openRouterCatalog: catalog.openRouterCatalog,
       });
     } catch (err) {
       res.status(aiErrorStatus(err)).json({
@@ -10671,7 +10733,10 @@ async function startServer() {
   app.post("/api/ai/usage/reset", (req, res) => {
     const modelId = typeof req.body?.modelId === "string" ? req.body.modelId : undefined;
     const provider =
-      req.body?.provider === "gemini" || req.body?.provider === "groq" || req.body?.provider === "openai"
+      req.body?.provider === "gemini" ||
+      req.body?.provider === "groq" ||
+      req.body?.provider === "openai" ||
+      req.body?.provider === "openrouter"
         ? req.body.provider
         : undefined;
     resetAiCooldowns({ modelId, provider });
@@ -11481,6 +11546,8 @@ Return JSON matching the schema with status ("passed" | "warning" | "failed") an
     status: "running" | "done" | "error";
     stage: string;
     error?: string;
+    attempts?: AiAttemptRecord[];
+    httpStatus?: number;
   }
 
   const pendingUploads = new Map<string, PendingUpload>();
@@ -12849,9 +12916,17 @@ CRITICAL ACCURACY RULES:
           analysisJobs.set(project.id, { status: "done", stage: "Analysis complete" });
         })
         .catch((err) => {
-          console.error("Analysis error:", err);
+          console.error("Analysis error:", err instanceof AiAllModelsFailedError ? err.message : err);
           const message = formatGeminiError(err, "AI video analysis failed.");
-          analysisJobs.set(project.id, { status: "error", stage: "Failed", error: message });
+          const attempts = err instanceof AiAllModelsFailedError ? err.attempts : undefined;
+          const httpStatus = aiErrorStatus(err);
+          analysisJobs.set(project.id, {
+            status: "error",
+            stage: "Failed",
+            error: message,
+            attempts,
+            httpStatus,
+          });
         })
     );
   });
@@ -12875,6 +12950,8 @@ CRITICAL ACCURACY RULES:
       status: job.status,
       stage: job.stage,
       error: job.error,
+      attempts: job.attempts,
+      httpStatus: job.httpStatus,
       project: job.status === "done" ? toPublicProject(project) : undefined,
     });
   });
@@ -13179,7 +13256,7 @@ CRITICAL ACCURACY RULES:
         category,
         language,
         captions,
-        continuous: req.body?.continuous !== false,
+        continuous: false,
       });
 
       const existing = project.clips.find((c) => c.id === req.params.clipId);
@@ -15096,7 +15173,11 @@ Rules:
         outW,
         outH,
       });
-      const effectLayerFilters = buildEffectLayersFfmpegFilters(safeEffectLayers, clipDur);
+      const effectLayerFilters = buildEffectLayersFfmpegFilters(safeEffectLayers, clipDur, {
+        outW,
+        outH,
+        fps: targetExportFps,
+      });
       const allVideoLayerFilters = [...fxFilters, ...effectLayerFilters, ...videoTransformFilters];
       const fxChain = allVideoLayerFilters.length > 0 ? `,${allVideoLayerFilters.join(",")}` : "";
       const hookDrawboxSuffix = (() => {

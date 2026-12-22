@@ -93,10 +93,10 @@ test('applyUnifiedPresetToClip records presetOrigin and computePresetUserOverrid
   const applied = applyUnifiedPresetToClip(baseClip, desc);
   assert.equal(applied.presetOrigin?.presetId, RELATABLE_ON_SCREEN_TEXT_PRESET_ID);
   assert.deepEqual(applied.userOverrides, []);
-  // Continuous relatable text should cover the clip from start to end with zero blank gaps
-  assert.ok((applied.onScreenTexts?.length || 0) >= 2);
+  // Single unified relatable text should cover the clip from start to end
+  assert.equal(applied.onScreenTexts?.length, 1);
   assert.equal(applied.onScreenTexts![0].start, baseClip.startTime);
-  assert.equal(applied.onScreenTexts![applied.onScreenTexts!.length - 1].end, baseClip.endTime);
+  assert.equal(applied.onScreenTexts![0].end, baseClip.endTime);
 
   const edited: ClipCandidate = { ...applied, captionSize: 'lg', clipVolume: 0.7 };
   const overrides = computePresetUserOverrides(edited);

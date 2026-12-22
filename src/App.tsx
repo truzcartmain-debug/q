@@ -317,6 +317,11 @@ export default function App() {
   const [sampleLoading, setSampleLoading] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [lastFailedAnalysis, setLastFailedAnalysis] = useState<{
+    projectId: string;
+    settings: AnalysisSettings;
+    attempts: Array<{ model: string; provider: string; ok: boolean; status?: number; errorKind?: string; error?: string }>;
+  } | null>(null);
   const [reuseNotice, setReuseNotice] = useState<{ text: string; projectId: string } | null>(null);
   const [localVaultEntries, setLocalVaultEntries] = useState<CachedLocalVideoMeta[]>([]);
   const [localVaultStatus, setLocalVaultStatus] = useState<LocalVaultStorageStatus | null>(null);
@@ -451,6 +456,7 @@ export default function App() {
         hasGeminiKey?: boolean;
         hasOpenAiKey?: boolean;
         hasGroqKey?: boolean;
+        hasOpenRouterKey?: boolean;
         models?: AiModelOption[];
       }>(res);
       if (Array.isArray(data.models) && data.models.length > 0) {
@@ -461,6 +467,7 @@ export default function App() {
         hasGeminiKey: Boolean(data.hasGeminiKey),
         hasOpenAiKey: Boolean(data.hasOpenAiKey),
         hasGroqKey: Boolean(data.hasGroqKey),
+        hasOpenRouterKey: Boolean(data.hasOpenRouterKey),
         activeBestModel: data.activeBestModel ?? null,
       }));
     } catch {
@@ -481,6 +488,7 @@ export default function App() {
         const data = await safeParseJson<{
           probedAt?: string;
           activeBestModel?: string | null;
+          hasOpenRouterKey?: boolean;
           models?: AiModelOption[];
         }>(res);
         if (Array.isArray(data.models) && data.models.length > 0) {
@@ -488,6 +496,7 @@ export default function App() {
         }
         setAiProviderStatus((prev) => ({
           ...prev,
+          hasOpenRouterKey: Boolean(data.hasOpenRouterKey ?? prev.hasOpenRouterKey),
           activeBestModel: data.activeBestModel ?? prev.activeBestModel ?? null,
           probedAt: data.probedAt || new Date().toISOString(),
         }));
@@ -502,10 +511,17 @@ export default function App() {
 
   const handleAiModeChange = useCallback(
     (nextMode: AiExecutionMode) => {
-      const cleaned: AiExecutionMode =
-        nextMode === 'pro' || nextMode === 'offline' || nextMode === 'resilient'
-          ? nextMode
-          : 'normal';
+      const validModes: AiExecutionMode[] = [
+        'normal',
+        'pro',
+        'offline',
+        'resilient',
+        'free_only',
+        'cheapest',
+        'fastest',
+        'best_quality',
+      ];
+      const cleaned: AiExecutionMode = validModes.includes(nextMode) ? nextMode : 'normal';
       setSelectedAiModeHeader(cleaned);
       try {
         localStorage.setItem('klipcut_ai_mode', cleaned);
@@ -531,6 +547,7 @@ export default function App() {
             hasGeminiKey?: boolean;
             hasOpenAiKey?: boolean;
             hasGroqKey?: boolean;
+            hasOpenRouterKey?: boolean;
             models?: AiModelOption[];
           }>(r)
         )
@@ -543,6 +560,7 @@ export default function App() {
             hasGeminiKey: Boolean(data.hasGeminiKey ?? prev.hasGeminiKey),
             hasOpenAiKey: Boolean(data.hasOpenAiKey ?? prev.hasOpenAiKey),
             hasGroqKey: Boolean(data.hasGroqKey ?? prev.hasGroqKey),
+            hasOpenRouterKey: Boolean(data.hasOpenRouterKey ?? prev.hasOpenRouterKey),
             activeBestModel: data.activeBestModel ?? null,
           }));
         })
@@ -722,6 +740,7 @@ export default function App() {
             hasGeminiKey?: boolean;
             hasOpenAiKey?: boolean;
             hasGroqKey?: boolean;
+            hasOpenRouterKey?: boolean;
             models?: AiModelOption[];
           };
           if (Array.isArray(modelData.models) && modelData.models.length > 0) {
@@ -731,6 +750,7 @@ export default function App() {
             hasGeminiKey: Boolean(modelData.hasGeminiKey),
             hasOpenAiKey: Boolean(modelData.hasOpenAiKey),
             hasGroqKey: Boolean(modelData.hasGroqKey),
+            hasOpenRouterKey: Boolean(modelData.hasOpenRouterKey),
             activeBestModel: modelData.activeBestModel ?? null,
           });
           if (modelData.selectedModel) {
@@ -738,9 +758,18 @@ export default function App() {
             let localModePref: AiExecutionMode | null = null;
             try {
               const rawPref = localStorage.getItem('klipcut_ai_model');
-              localPref = rawPref && !rawPref.startsWith('openrouter:') ? rawPref : null;
+              localPref = rawPref ? rawPref.trim() : null;
               const rawMode = localStorage.getItem('klipcut_ai_mode');
-              if (rawMode === 'pro' || rawMode === 'offline' || rawMode === 'resilient' || rawMode === 'normal') {
+              if (
+                rawMode === 'pro' ||
+                rawMode === 'offline' ||
+                rawMode === 'resilient' ||
+                rawMode === 'normal' ||
+                rawMode === 'free_only' ||
+                rawMode === 'cheapest' ||
+                rawMode === 'fastest' ||
+                rawMode === 'best_quality'
+              ) {
                 localModePref = rawMode;
               }
             } catch {
@@ -812,13 +841,17 @@ export default function App() {
             saveActiveSkullId(nextSkullId, signedInUser.id);
             if (userDataRes.data?.settings) {
               const rawUserModel = userDataRes.data.settings.aiModel;
-              const userModel =
-                rawUserModel && !rawUserModel.startsWith('openrouter:') ? rawUserModel : 'auto';
+              const userModel = rawUserModel && rawUserModel.trim() ? rawUserModel.trim() : 'auto';
+              const rawUm = userDataRes.data.settings.aiMode;
               const userMode: AiExecutionMode =
-                userDataRes.data.settings.aiMode === 'pro' ||
-                userDataRes.data.settings.aiMode === 'offline' ||
-                userDataRes.data.settings.aiMode === 'resilient'
-                  ? userDataRes.data.settings.aiMode
+                rawUm === 'pro' ||
+                rawUm === 'offline' ||
+                rawUm === 'resilient' ||
+                rawUm === 'free_only' ||
+                rawUm === 'cheapest' ||
+                rawUm === 'fastest' ||
+                rawUm === 'best_quality'
+                  ? rawUm
                   : 'normal';
               setSelectedAiModelHeader(userModel);
               setSelectedAiModeHeader(userMode);
@@ -1027,6 +1060,8 @@ export default function App() {
           : 'Starting AI viral clip analysis...'
       );
       setErrorMessage(null);
+      setLastFailedAnalysis(null);
+      let latestAttempts: Array<{ model: string; provider: string; ok: boolean; status?: number; errorKind?: string; error?: string }> = [];
       try {
         const startRes = await apiFetch(`/api/videos/${projectId}/analyze`, {
           method: 'POST',
@@ -1073,6 +1108,7 @@ export default function App() {
             status: 'running' | 'done' | 'error' | 'idle';
             stage?: string;
             error?: string;
+            attempts?: Array<{ model: string; provider: string; ok: boolean; status?: number; errorKind?: string; error?: string }>;
             project?: VideoProject;
           }>(statusRes);
 
@@ -1083,6 +1119,9 @@ export default function App() {
             setAnalyzingStage(statusData.stage);
           }
           if (statusData.status === 'error') {
+            if (Array.isArray(statusData.attempts)) {
+              latestAttempts = statusData.attempts;
+            }
             throw new Error(statusData.error || 'AI video analysis failed.');
           }
           if (statusData.status === 'done' && statusData.project) {
@@ -1164,9 +1203,9 @@ export default function App() {
             styledClips = updatedForFacecam;
           }
 
-          // Auto-generate continuous relatable on-screen text when preset enables it
+          // Auto-generate a single full-clip relatable on-screen text when preset enables it
           if (presetReqs.requiresContinuousOnScreenText) {
-            setAnalyzingStage('Generating continuous relatable on-screen text...');
+            setAnalyzingStage('Generating relatable on-screen text...');
             const updatedForText: ClipCandidate[] = [];
             for (const c of styledClips) {
               try {
@@ -1179,7 +1218,7 @@ export default function App() {
                       startTime: c.startTime,
                       endTime: c.endTime,
                       mode: 'relatable',
-                      continuous: true,
+                      continuous: false,
                       title: c.title,
                       hook: c.hook,
                       reason: c.reason,
@@ -1239,6 +1278,11 @@ export default function App() {
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to analyze video.';
         setErrorMessage(msg);
+        setLastFailedAnalysis({
+          projectId,
+          settings: analysisPayload,
+          attempts: latestAttempts,
+        });
         refreshAiModelsCatalog(cfg.aiMode || 'normal');
       } finally {
         setAnalyzingStage(null);
@@ -3347,36 +3391,96 @@ export default function App() {
       {errorMessage && activeTab !== 'library' && activeTab !== 'home' && (
         <div
           role="alert"
-          className="animate-ui-enter bg-red-950/60 border-b border-red-900/60 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-200"
+          className="animate-ui-enter bg-red-950/60 border-b border-red-900/60 px-6 py-2.5 flex flex-col gap-2 text-xs text-red-200"
         >
-          <span>{errorMessage}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            {(settings.aiMode || 'normal') !== 'resilient' && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 flex-1">{errorMessage}</span>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {lastFailedAnalysis && (
+                <button
+                  type="button"
+                  disabled={Boolean(analyzingStage)}
+                  onClick={() => {
+                    const target = lastFailedAnalysis;
+                    void runAnalysis(target.projectId, {
+                      ...target.settings,
+                      aiMode: settings.aiMode || target.settings.aiMode,
+                      aiModel: settings.aiModel || target.settings.aiModel,
+                    });
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-red-500/30 hover:bg-red-500/45 border border-red-400/50 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                >
+                  Retry AI
+                </button>
+              )}
+              {(lastFailedAnalysis?.projectId || activeProjectId) && activeTab !== 'studio' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pid = lastFailedAnalysis?.projectId || activeProjectId;
+                    if (pid) {
+                      setActiveProjectId(pid);
+                      setActiveTab('studio');
+                    }
+                  }}
+                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-red-700/70 text-red-100 font-semibold cursor-pointer"
+                >
+                  Edit Manually in Studio
+                </button>
+              )}
+              {(settings.aiMode || 'normal') !== 'free_only' && (
+                <button
+                  type="button"
+                  onClick={() => handleAiModeChange('free_only')}
+                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-emerald-500/50 text-emerald-200 font-semibold cursor-pointer"
+                >
+                  Free Models Only
+                </button>
+              )}
+              {(settings.aiMode || 'normal') !== 'resilient' && (
+                <button
+                  type="button"
+                  onClick={() => handleAiModeChange('resilient')}
+                  className="ui-btn-primary px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer"
+                >
+                  Use Smart Hybrid Mode
+                </button>
+              )}
+              {(settings.aiMode || 'normal') !== 'offline' && (
+                <button
+                  type="button"
+                  onClick={() => handleAiModeChange('offline')}
+                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-red-800/70 text-red-200 font-semibold cursor-pointer"
+                >
+                  Offline Mode (No AI)
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleAiModeChange('resilient')}
-                className="ui-btn-primary px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer"
+                onClick={() => {
+                  setErrorMessage(null);
+                  setLastFailedAnalysis(null);
+                }}
+                className="text-red-300 hover:text-white font-medium cursor-pointer"
               >
-                Use Smart Hybrid Mode
+                Dismiss
               </button>
-            )}
-            {(settings.aiMode || 'normal') !== 'offline' && (
-              <button
-                type="button"
-                onClick={() => handleAiModeChange('offline')}
-                className="ui-btn-secondary px-2.5 py-1 rounded-md border border-red-800/70 text-red-200 font-semibold cursor-pointer"
-              >
-                Offline Mode (No AI)
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setErrorMessage(null)}
-              className="text-red-300 hover:text-white font-medium cursor-pointer"
-            >
-              Dismiss
-            </button>
+            </div>
           </div>
+          {lastFailedAnalysis && lastFailedAnalysis.attempts.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-red-900/50">
+              {lastFailedAnalysis.attempts.map((a, idx) => (
+                <span
+                  key={`${a.provider}-${a.model}-${idx}`}
+                  className="inline-flex items-center gap-1 rounded bg-red-950/80 border border-red-800/60 px-2 py-0.5 text-[11px] text-red-100"
+                >
+                  <strong className="uppercase">{a.provider}</strong>
+                  <span className="text-red-300">{a.model}</span>
+                  <span>— {a.error || `HTTP ${a.status || 'error'}`}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -3471,7 +3575,31 @@ export default function App() {
             analyzingStage={analyzingStage}
             sampleLoading={sampleLoading}
             errorMessage={errorMessage}
-            onDismissError={() => setErrorMessage(null)}
+            errorAttempts={lastFailedAnalysis?.attempts}
+            onRetryAi={
+              lastFailedAnalysis
+                ? () => {
+                    const target = lastFailedAnalysis;
+                    void runAnalysis(target.projectId, {
+                      ...target.settings,
+                      aiMode: settings.aiMode || target.settings.aiMode,
+                      aiModel: settings.aiModel || target.settings.aiModel,
+                    });
+                  }
+                : undefined
+            }
+            onOpenManualStudio={
+              lastFailedAnalysis?.projectId
+                ? () => {
+                    setActiveProjectId(lastFailedAnalysis.projectId);
+                    setActiveTab('studio');
+                  }
+                : undefined
+            }
+            onDismissError={() => {
+              setErrorMessage(null);
+              setLastFailedAnalysis(null);
+            }}
             fileInputRef={fileInputRef}
             aiModels={aiModels}
             aiModel={settings.aiModel || 'auto'}

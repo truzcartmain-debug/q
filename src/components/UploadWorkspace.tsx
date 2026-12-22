@@ -133,6 +133,9 @@ interface UploadWorkspaceProps {
   analyzingStage: string | null;
   sampleLoading: boolean;
   errorMessage: string | null;
+  errorAttempts?: Array<{ model: string; provider: string; ok: boolean; status?: number; errorKind?: string; error?: string }>;
+  onRetryAi?: () => void;
+  onOpenManualStudio?: () => void;
   onDismissError: () => void;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   aiModels?: AiModelOption[];
@@ -186,6 +189,9 @@ export function UploadWorkspace({
   analyzingStage,
   sampleLoading,
   errorMessage,
+  errorAttempts,
+  onRetryAi,
+  onOpenManualStudio,
   onDismissError,
   fileInputRef,
   aiModels = [],
@@ -545,45 +551,89 @@ export function UploadWorkspace({
           {errorMessage && (
             <div
               role="alert"
-              className="animate-ui-enter flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/35 bg-red-500/15 px-4 py-3 text-sm text-red-200"
+              className="animate-ui-enter flex flex-col gap-3 rounded-xl border border-red-500/35 bg-red-500/15 px-4 py-3 text-sm text-red-200"
             >
-              <div className="flex items-start gap-3">
-                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{errorMessage}</span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {onAiModeChange && aiMode !== 'resilient' && (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{errorMessage}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onRetryAi && (
+                    <button
+                      type="button"
+                      disabled={Boolean(analyzingStage)}
+                      onClick={onRetryAi}
+                      className="px-2.5 py-1 rounded-md bg-red-500/35 hover:bg-red-500/50 border border-red-400/50 text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      Retry AI
+                    </button>
+                  )}
+                  {onOpenManualStudio && (
+                    <button
+                      type="button"
+                      onClick={onOpenManualStudio}
+                      className="px-2.5 py-1 rounded-md border border-red-400/40 bg-red-950/60 hover:bg-red-900/60 text-xs font-semibold text-red-100 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      Edit Manually in Studio
+                    </button>
+                  )}
+                  {onAiModeChange && aiMode !== 'free_only' && (
+                    <button
+                      type="button"
+                      onClick={() => onAiModeChange('free_only')}
+                      className="px-2.5 py-1 rounded-md border border-emerald-500/45 bg-emerald-950/50 hover:bg-emerald-900/50 text-xs font-semibold text-emerald-200 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      Free Models Only
+                    </button>
+                  )}
+                  {onAiModeChange && aiMode !== 'resilient' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAiModeChange('resilient');
+                        onDismissError();
+                      }}
+                      className="ui-btn-primary px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      Use Smart Hybrid Mode
+                    </button>
+                  )}
+                  {onAiModeChange && aiMode !== 'offline' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAiModeChange('offline');
+                        onDismissError();
+                      }}
+                      className="px-2.5 py-1 rounded-md border border-red-400/40 bg-red-950/60 hover:bg-red-900/60 text-xs font-semibold text-red-100 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      Offline Mode (No AI)
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      onAiModeChange('resilient');
-                      onDismissError();
-                    }}
-                    className="ui-btn-primary px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    onClick={onDismissError}
+                    className="text-xs font-medium text-red-300 hover:text-red-100 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Use Smart Hybrid Mode
+                    Dismiss
                   </button>
-                )}
-                {onAiModeChange && aiMode !== 'offline' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAiModeChange('offline');
-                      onDismissError();
-                    }}
-                    className="px-2.5 py-1 rounded-md border border-red-400/40 bg-red-950/60 hover:bg-red-900/60 text-xs font-semibold text-red-100 whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    Offline Mode (No AI)
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onDismissError}
-                  className="text-xs font-medium text-red-300 hover:text-red-100 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Dismiss
-                </button>
+                </div>
               </div>
+              {errorAttempts && errorAttempts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-red-500/25">
+                  {errorAttempts.map((a, idx) => (
+                    <span
+                      key={`${a.provider}-${a.model}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-md bg-red-950/70 border border-red-500/30 px-2 py-0.5 text-[11px] text-red-100"
+                    >
+                      <strong className="uppercase">{a.provider}</strong>
+                      <span className="text-red-300">{a.model}</span>
+                      <span>— {a.error || `HTTP ${a.status || 'error'}`}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -1531,11 +1581,13 @@ export function UploadWorkspace({
                             <span className="text-[11px] font-mono text-slate-400">
                               {aiProviderStatus.hasGeminiKey ||
                               aiProviderStatus.hasOpenAiKey ||
-                              aiProviderStatus.hasGroqKey
+                              aiProviderStatus.hasGroqKey ||
+                              aiProviderStatus.hasOpenRouterKey
                                 ? `${[
                                     aiProviderStatus.hasGeminiKey ? 'Gemini' : null,
                                     aiProviderStatus.hasOpenAiKey ? 'OpenAI' : null,
                                     aiProviderStatus.hasGroqKey ? 'Groq' : null,
+                                    aiProviderStatus.hasOpenRouterKey ? 'OpenRouter' : null,
                                   ]
                                     .filter(Boolean)
                                     .join(' + ')} Ready`
@@ -1551,21 +1603,21 @@ export function UploadWorkspace({
                             [
                               {
                                 id: 'normal',
-                                title: 'Normal',
-                                desc: 'Auto healthy non-limited model',
+                                title: 'AUTO – Best',
+                                desc: 'Best healthy compatible model',
                                 icon: Cpu,
+                              },
+                              {
+                                id: 'free_only',
+                                title: 'Free Only',
+                                desc: 'Verified $0 OpenRouter models',
+                                icon: ShieldCheck,
                               },
                               {
                                 id: 'pro',
                                 title: 'Pro Mode',
                                 desc: 'Flagship models & deep frames',
                                 icon: Crown,
-                              },
-                              {
-                                id: 'resilient',
-                                title: 'Smart Hybrid',
-                                desc: 'AI + auto local spike fallback',
-                                icon: ShieldCheck,
                               },
                               {
                                 id: 'offline',
@@ -1718,13 +1770,19 @@ export function UploadWorkspace({
                               className="w-full rounded-lg border border-[#312C56] bg-[#1B1833] px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
                             >
                               <option value="auto">
-                                {aiMode === 'pro'
-                                  ? 'Auto (Pro — Best Flagship Models First)'
+                                {aiMode === 'pro' || aiMode === 'best_quality'
+                                  ? 'Auto (Best Quality Compatible Models First)'
+                                  : aiMode === 'free_only'
+                                  ? 'Auto (Free Models Only — Rate Limits Apply)'
+                                  : aiMode === 'cheapest'
+                                  ? 'Auto (Cheapest Compatible Model)'
+                                  : aiMode === 'fastest'
+                                  ? 'Auto (Fastest Compatible Model)'
                                   : aiMode === 'resilient'
                                   ? 'Auto (Smart Hybrid — Cross-Provider + Spike Shield)'
-                                  : 'Auto (Normal — Best Available Non-Limited Model)'}
+                                  : 'AUTO – Best Model'}
                               </option>
-                              {(['gemini', 'openai', 'groq'] as const).map((providerKey) => {
+                              {(['gemini', 'openai', 'groq', 'openrouter'] as const).map((providerKey) => {
                                 const providerModels = aiModels.filter(
                                   (m) => m.provider === providerKey
                                 );
@@ -1734,6 +1792,8 @@ export function UploadWorkspace({
                                     ? 'Gemini API'
                                     : providerKey === 'openai'
                                     ? 'OpenAI'
+                                    : providerKey === 'openrouter'
+                                    ? 'OpenRouter'
                                     : 'Groq';
                                 return (
                                   <optgroup key={providerKey} label={groupLabel}>

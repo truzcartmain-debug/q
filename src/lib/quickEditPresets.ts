@@ -335,7 +335,7 @@ export function applyQuickEditPresetToClip(
     );
     nextOnScreenTexts =
       existingNonClickbait.length > 0
-        ? sanitizeRelatableOnScreenTexts(existingNonClickbait, relCtx, { continuous: true })
+        ? sanitizeRelatableOnScreenTexts(existingNonClickbait, relCtx, { continuous: false })
         : buildContinuousRelatableOnScreenTexts(relCtx);
   } else if (preset.settings.onScreenTextEnabled) {
     if (!Array.isArray(clip.onScreenTexts) || clip.onScreenTexts.length === 0) {

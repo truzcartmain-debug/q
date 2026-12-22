@@ -137,8 +137,8 @@ test('buildContextAwareRelatableFallback derives distinct context-relevant lines
   assert.ok(emptyCapItems[0].start >= 5 && emptyCapItems[0].end <= 15);
 });
 
-test('continuous relatable mode covers the entire clip with varied lines and no blank gaps', () => {
-  const continuous = buildContextAwareRelatableFallback(
+test('relatable mode outputs a single full-clip on-screen text even when continuous is requested', () => {
+  const result = buildContextAwareRelatableFallback(
     {
       startTime: 10,
       endTime: 26,
@@ -148,15 +148,9 @@ test('continuous relatable mode covers the entire clip with varied lines and no 
     },
     { continuous: true }
   );
-  assert.ok(continuous.length >= 3);
-  assert.equal(continuous[0].start, 10);
-  assert.equal(continuous[continuous.length - 1].end, 26);
-
-  const uniqueTexts = new Set(continuous.map((i) => i.text.toLowerCase()));
-  assert.equal(uniqueTexts.size, continuous.length);
-
-  for (let i = 1; i < continuous.length; i++) {
-    assert.ok(Math.abs(continuous[i].start - continuous[i - 1].end) <= 0.05);
-  }
+  assert.equal(result.length, 1);
+  assert.equal(result[0].start, 10);
+  assert.equal(result[0].end, 26);
+  assert.equal(isGenericClickbaitText(result[0].text), false);
 });
 

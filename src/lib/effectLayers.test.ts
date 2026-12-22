@@ -74,3 +74,28 @@ test('sanitizeEffectLayers drops invalid types and clamps bounds', () => {
   assert.equal(clean[0].startTime, 0);
   assert.equal(clean[0].position, 'top');
 });
+
+test('buildEffectLayersFfmpegFilters emits zoompan expression for zoom-punch and camera-shake layers', () => {
+  const filters = buildEffectLayersFfmpegFilters(
+    [
+      createEffectLayer('zoom-punch', {
+        startTime: 0.5,
+        duration: 1.5,
+        intensity: 80,
+        params: { zoomScale: 1.2 },
+      }),
+      createEffectLayer('camera-shake', {
+        startTime: 0.5,
+        duration: 1.0,
+        intensity: 60,
+      }),
+    ],
+    4,
+    { outW: 720, outH: 1280, fps: 30 }
+  );
+  assert.equal(filters.length, 1);
+  assert.match(filters[0], /^fps=30,zoompan=z='min\(2\.5\\,max\(1\.0360\\,/);
+  assert.match(filters[0], /:s=720x1280:fps=30,setpts=PTS-STARTPTS$/);
+  assert.match(filters[0], /sin\(it\*42/);
+  assert.match(filters[0], /cos\(it\*37/);
+});

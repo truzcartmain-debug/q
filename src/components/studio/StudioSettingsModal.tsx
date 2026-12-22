@@ -44,9 +44,13 @@ interface StudioSettingsModalProps {
 }
 
 const AI_MODES: Array<{ id: AiExecutionMode; label: string; desc: string }> = [
-  { id: 'normal', label: 'Normal (Fast Auto)', desc: 'Fast low-latency cloud routing with smart fallbacks' },
-  { id: 'resilient', label: 'Resilient Auto', desc: 'Balances fast transcription with top multi-provider fallbacks' },
-  { id: 'pro', label: 'Pro Quality', desc: 'Prioritizes highest accuracy reasoning & vision models' },
+  { id: 'normal', label: 'AUTO – Best Model', desc: 'Best healthy compatible model by capability, cost & latency' },
+  { id: 'free_only', label: 'Free Models Only', desc: 'Verified $0 OpenRouter models only; rate limits apply' },
+  { id: 'cheapest', label: 'Cheapest Compatible', desc: 'Lowest-cost compatible model from live pricing metadata' },
+  { id: 'fastest', label: 'Fastest Compatible', desc: 'Lowest-latency model for quick clip turnarounds' },
+  { id: 'best_quality', label: 'Best Quality', desc: 'Top-scoring reasoning & vision models across providers' },
+  { id: 'resilient', label: 'Resilient Auto', desc: 'Cross-provider AI with local spike fallback shield' },
+  { id: 'pro', label: 'Pro Flagship', desc: 'Highest-accuracy flagship multimodal models' },
   { id: 'offline', label: 'Offline Local', desc: 'Zero cloud API calls; deterministic local DSP heuristics' },
 ];
 
@@ -88,6 +92,91 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   onReanalyzeProject,
   reanalyzing,
 }) => {
+  const [orTestStatus, setOrTestStatus] = React.useState<{ ok: boolean; message: string } | null>(null);
+  const [orBusy, setOrBusy] = React.useState<'test' | 'refresh' | null>(null);
+  const [orSummary, setOrSummary] = React.useState<{
+    freeCount: number;
+    paidCuratedCount: number;
+    totalCatalogCount: number;
+    fetchedAt: string | null;
+    source: string;
+    lastError: string | null;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch('/api/ai/openrouter/catalog', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.catalog) {
+          setOrSummary({
+            freeCount: Number(data.catalog.freeCount || 0),
+            paidCuratedCount: Number(data.catalog.paidCuratedCount || 0),
+            totalCatalogCount: Number(data.catalog.totalCatalogCount || 0),
+            fetchedAt: data.catalog.fetchedAt || null,
+            source: String(data.catalog.source || 'empty'),
+            lastError: data.catalog.lastError || null,
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const handleOpenRouterTest = async () => {
+    setOrBusy('test');
+    setOrTestStatus(null);
+    try {
+      const res = await fetch('/api/ai/openrouter/test', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = await res.json();
+      setOrTestStatus({
+        ok: Boolean(data?.ok),
+        message: String(data?.message || 'OpenRouter check completed.'),
+      });
+    } catch {
+      setOrTestStatus({ ok: false, message: 'Failed to reach OpenRouter test endpoint.' });
+    } finally {
+      setOrBusy(null);
+    }
+  };
+
+  const handleOpenRouterRefresh = async () => {
+    setOrBusy('refresh');
+    try {
+      const res = await fetch('/api/ai/openrouter/refresh', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = await res.json();
+      if (data?.catalog) {
+        setOrSummary({
+          freeCount: Number(data.catalog.freeCount || 0),
+          paidCuratedCount: Number(data.catalog.paidCuratedCount || 0),
+          totalCatalogCount: Number(data.catalog.totalCatalogCount || 0),
+          fetchedAt: data.catalog.fetchedAt || null,
+          source: String(data.catalog.source || 'live'),
+          lastError: data.catalog.lastError || null,
+        });
+        setOrTestStatus({
+          ok: !data.catalog.lastError,
+          message: data.catalog.lastError
+            ? `Catalogue refresh error: ${data.catalog.lastError}`
+            : `Loaded ${data.catalog.freeCount} free and ${data.catalog.paidCuratedCount} curated paid OpenRouter models.`,
+        });
+      }
+    } catch {
+      setOrTestStatus({ ok: false, message: 'Failed to refresh OpenRouter model catalogue.' });
+    } finally {
+      setOrBusy(null);
+    }
+  };
+
   if (!open) return null;
 
   return (
@@ -110,7 +199,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
             <div>
               <h2 className="text-sm font-bold text-white">Studio & AI Settings</h2>
               <p className="text-[11px] text-slate-400">
-                Configure AI routing, provider quota health, workflow layout, and project reanalysis.
+                Configure AI routing, OpenRouter catalogue, provider quota health, and workflow layout.
               </p>
             </div>
           </div>
@@ -155,14 +244,14 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     type="button"
                     disabled={!onAiModeChange}
                     onClick={() => onAiModeChange?.(m.id)}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
                       active
                         ? 'border-violet-500 bg-violet-600/15 ring-1 ring-violet-500/40'
                         : 'border-[#252142] bg-[#16132B] hover:border-violet-400/45'
                     }`}
                   >
                     <div className="text-xs font-semibold text-white">{m.label}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">{m.desc}</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{m.desc}</div>
                   </button>
                 );
               })}
@@ -176,21 +265,55 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 <Cpu className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
                 Model Routing &amp; Provider Health
               </div>
-              {onProbeModels && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={onProbeModels}
-                  disabled={probingModels}
-                  className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  onClick={() => void handleOpenRouterTest()}
+                  disabled={orBusy !== null}
+                  className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {orBusy === 'test' ? 'Testing...' : 'Test OpenRouter'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenRouterRefresh()}
+                  disabled={orBusy !== null}
+                  className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw
-                    className={`w-3 h-3 ${probingModels ? 'animate-spin' : ''}`}
+                    className={`w-3 h-3 ${orBusy === 'refresh' ? 'animate-spin' : ''}`}
                     aria-hidden="true"
                   />
-                  {probingModels ? 'Probing Providers...' : 'Probe Models'}
+                  Refresh Catalogue
                 </button>
-              )}
+                {onProbeModels && (
+                  <button
+                    type="button"
+                    onClick={onProbeModels}
+                    disabled={probingModels}
+                    className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${probingModels ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    {probingModels ? 'Probing...' : 'Probe Models'}
+                  </button>
+                )}
+              </div>
             </div>
+
+            {orTestStatus && (
+              <div
+                className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                  orTestStatus.ok
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                    : 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                }`}
+              >
+                {orTestStatus.message}
+              </div>
+            )}
 
             {aiModels.length > 0 && onAiModelChange && (
               <div className="space-y-1">
@@ -200,22 +323,35 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   onChange={(e) => onAiModelChange(e.target.value)}
                   className="w-full h-9 rounded-lg border border-[#2B264E] bg-[#0F0D1D] px-3 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
                 >
-                  <option value="auto">Auto Best Available</option>
-                  {aiModels.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label} ({opt.provider}) — {opt.status}
-                    </option>
-                  ))}
+                  <option value="auto">
+                    {aiMode === 'free_only'
+                      ? 'Auto (Free Models Only)'
+                      : aiMode === 'cheapest'
+                      ? 'Auto (Cheapest Compatible)'
+                      : aiMode === 'fastest'
+                      ? 'Auto (Fastest Compatible)'
+                      : aiMode === 'best_quality'
+                      ? 'Auto (Best Quality Compatible)'
+                      : 'AUTO – Best Model'}
+                  </option>
+                  {aiModels
+                    .filter((opt) => opt.id !== 'auto')
+                    .map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label} ({opt.provider}{opt.isFree ? ' · Free' : ''}) — {opt.status || 'ready'}
+                      </option>
+                    ))}
                 </select>
               </div>
             )}
 
             {aiProviderStatus && (
-              <div className="grid grid-cols-3 gap-2 text-[11px]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                 {[
                   { label: 'Gemini', active: Boolean(aiProviderStatus.hasGeminiKey) },
                   { label: 'Groq LPU', active: Boolean(aiProviderStatus.hasGroqKey) },
                   { label: 'OpenAI', active: Boolean(aiProviderStatus.hasOpenAiKey) },
+                  { label: 'OpenRouter', active: Boolean(aiProviderStatus.hasOpenRouterKey) },
                 ].map((p) => (
                   <div
                     key={p.label}
@@ -231,6 +367,23 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     </span>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {orSummary && (
+              <div className="rounded-lg border border-[#262244] bg-[#0F0D1D]/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                <span>
+                  OpenRouter catalogue: <span className="text-emerald-300 font-semibold">{orSummary.freeCount} free</span>
+                  {' · '}
+                  <span className="text-violet-300 font-semibold">{orSummary.paidCuratedCount} curated paid</span>
+                  {orSummary.totalCatalogCount > 0 ? ` (of ${orSummary.totalCatalogCount} live)` : ''}
+                </span>
+                <span>
+                  Source: {orSummary.source}
+                  {orSummary.fetchedAt
+                    ? ` · ${new Date(orSummary.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                    : ''}
+                </span>
               </div>
             )}
           </section>

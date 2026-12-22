@@ -727,7 +727,15 @@ export interface TranscriptLine {
 
 export type VideoMode = 'standard' | 'streamer' | 'gaming-hook';
 
-export type AiExecutionMode = 'normal' | 'pro' | 'offline' | 'resilient';
+export type AiExecutionMode =
+  | 'normal'
+  | 'pro'
+  | 'offline'
+  | 'resilient'
+  | 'free_only'
+  | 'cheapest'
+  | 'fastest'
+  | 'best_quality';
 
 export type AiModelLiveStatus =
   | 'available'
@@ -739,24 +747,93 @@ export type AiModelLiveStatus =
 export interface AiModelOption {
   id: string;
   label: string;
-  provider: 'auto' | 'gemini' | 'openai' | 'groq';
+  provider: 'auto' | 'gemini' | 'openai' | 'groq' | 'openrouter';
   description: string;
   supportsAudio: boolean;
+  supportsVision?: boolean;
+  supportsVideo?: boolean;
+  supportsJson?: boolean;
+  isFree?: boolean;
+  promptPricePerMillion?: number | null;
+  completionPricePerMillion?: number | null;
+  contextLength?: number | null;
   tier?: 'flagship' | 'fast' | 'specialized';
   status?: AiModelLiveStatus;
   cooldownRemainingSec?: number;
   limitHit?: boolean;
 }
 
+export interface OpenRouterModelSummary {
+  id: string;
+  name: string;
+  contextLength: number;
+  inputModalities: string[];
+  outputModalities: string[];
+  supportsVision: boolean;
+  supportsVideo: boolean;
+  supportsAudioInput: boolean;
+  supportsJson: boolean;
+  supportsStructuredOutputs: boolean;
+  supportsTools: boolean;
+  supportsReasoning: boolean;
+  isFree: boolean;
+  promptPricePerMillion: number;
+  completionPricePerMillion: number;
+  qualityScore: number;
+  speedScore: number;
+  candidateFamily: string | null;
+}
+
+export interface OpenRouterCatalogSummary {
+  fetchedAt: string | null;
+  source: 'live' | 'cache' | 'empty';
+  stale: boolean;
+  lastError: string | null;
+  totalCatalogCount: number;
+  usableCount: number;
+  freeCount: number;
+  paidCuratedCount: number;
+  dynamicFreeRouterAvailable: boolean;
+  freeModels: OpenRouterModelSummary[];
+  paidModels: OpenRouterModelSummary[];
+}
+
+export interface AiRequestLogEntry {
+  id: string;
+  timestamp: string;
+  provider: string;
+  model: string;
+  task: string;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  isFree: boolean;
+  durationMs: number;
+  ok: boolean;
+  fallbackUsed: boolean;
+  fallbackFrom?: string;
+  error?: string;
+}
+
+export interface AiFailureAttempt {
+  model: string;
+  provider: string;
+  ok: boolean;
+  status?: number;
+  errorKind?: string;
+  error?: string;
+}
+
 export interface AiProviderStatus {
   hasGeminiKey: boolean;
   hasOpenAiKey?: boolean;
   hasGroqKey?: boolean;
+  hasOpenRouterKey?: boolean;
   activeBestModel?: string | null;
   probedAt?: string;
 }
 
-export type AiProvider = 'gemini' | 'openai' | 'groq';
+export type AiProvider = 'gemini' | 'openai' | 'groq' | 'openrouter';
 
 export interface AiTaskRoutingEntry {
   activeBest: string | null;
@@ -790,9 +867,15 @@ export interface AiModelQuotaSummary {
   tier: 'flagship' | 'fast' | 'specialized';
   tasks: string[];
   supportsVision: boolean;
+  supportsVideo?: boolean;
   supportsAudioInput: boolean;
   supportsAudioTranscription: boolean;
+  supportsJson?: boolean;
   supportsTts: boolean;
+  isFree?: boolean;
+  promptPricePerMillion?: number | null;
+  completionPricePerMillion?: number | null;
+  contextLength?: number | null;
   status: AiModelLiveStatus;
   limitHit: boolean;
   configured: boolean;
@@ -834,6 +917,8 @@ export interface AiUsageSnapshot {
   providers: AiProviderUsageSummary[];
   taskRouting: Record<string, AiTaskRoutingEntry>;
   models: AiModelQuotaSummary[];
+  openRouterCatalog?: OpenRouterCatalogSummary;
+  recentRequests?: AiRequestLogEntry[];
   stats: {
     cacheHits: number;
     dedupHits: number;

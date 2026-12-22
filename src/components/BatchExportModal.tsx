@@ -51,6 +51,7 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
       hasAutoStartedRef.current = false;
       return;
     }
+    if (hasAutoStartedRef.current) return;
     cancelRef.current = false;
     setZipError(null);
     setJobs(clips.map((clip) => ({ clip, status: 'queued' })));

@@ -2,10 +2,11 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
-export type QuotaProvider = "gemini" | "openai" | "groq";
+export type QuotaProvider = "gemini" | "openai" | "groq" | "openrouter";
 
 export type QuotaErrorKind =
   | "auth"
+  | "forbidden"
   | "billing"
   | "rate_limit"
   | "not_found"
@@ -132,6 +133,13 @@ export function getProviderCredentialIdentity(provider: QuotaProvider): {
       process.env.OPENAI_ORG_ID?.trim() ||
       observedOrgByProvider.get("openai") ||
       "openai-default-org";
+  } else if (provider === "openrouter") {
+    const k = process.env.OPENROUTER_API_KEY?.trim() || "";
+    rawKey = k && !k.startsWith("YOUR_") ? k : "";
+    explicitScope =
+      process.env.OPENROUTER_WORKSPACE_ID?.trim() ||
+      observedOrgByProvider.get("openrouter") ||
+      "openrouter-default";
   } else {
     const k = process.env.GROQ_API_KEY?.trim() || "";
     rawKey = k && !k.startsWith("YOUR_") ? k : "";
@@ -461,7 +469,10 @@ export function getEffectiveLimitsForModel(
   resetRequestsAt?: number;
   resetTokensAt?: number;
 } {
-  const base = DEFAULT_MODEL_QUOTA_LIMITS[modelId] || { rpm: 15, rpd: 1500, tpm: 250_000 };
+  const isFreeOr = provider === "openrouter" && modelId.endsWith(":free");
+  const base =
+    DEFAULT_MODEL_QUOTA_LIMITS[modelId] ||
+    (isFreeOr ? { rpm: 18, rpd: 50, tpm: 120_000 } : { rpm: 15, rpd: 1500, tpm: 250_000 });
   const cred = getProviderCredentialIdentity(provider);
   const acctKey = makeAccountBucketKey(provider, cred.accountScope, modelId);
   const acct = buckets.get(acctKey);
@@ -740,14 +751,23 @@ export function getModelQuotaSnapshot(provider: QuotaProvider, modelId: string, 
   const limits = getEffectiveLimitsForModel(provider, modelId, now);
   const h = getPersistedHealth(modelId);
   const provHard = getProviderHardDisableUntil(provider);
-  const nextResetAt = Math.max(
+  const reqExhaustedReset =
+    limits.remainingRequests !== undefined && limits.remainingRequests <= 0 && limits.resetRequestsAt
+      ? limits.resetRequestsAt
+      : 0;
+  const tokExhaustedReset =
+    limits.remainingTokens !== undefined && limits.remainingTokens <= 100 && limits.resetTokensAt
+      ? limits.resetTokensAt
+      : 0;
+  const activeCooldownUntil = Math.max(
     h.limitHitUntil || 0,
     h.cooldownUntil || 0,
     h.hardDisabledUntil || 0,
     provHard || 0,
-    limits.resetRequestsAt || 0,
-    limits.resetTokensAt || 0
+    reqExhaustedReset,
+    tokExhaustedReset
   );
+  const nextResetAt = activeCooldownUntil;
 
   return {
     provider,

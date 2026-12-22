@@ -53,9 +53,12 @@ import type {
   PodcastWorkspaceSession,
 } from "../src/types.ts";
 import {
+  AiAllModelsFailedError,
+  classifyError,
   getProviderKeys,
   recordExternalModelFailure,
   recordExternalModelSuccess,
+  redactSecretsFromError,
   transcribeAudioWithWordTimestamps,
   type AiExecutionMode,
   type runTaskWithFallback as RunTaskFn,
@@ -133,43 +136,61 @@ function formatPodcastAiError(
   if (err instanceof EmergencySpendCapError) {
     return { status: err.statusCode, message: err.message };
   }
-  const raw = err instanceof Error ? err.message : String(err || fallback);
+  if (err instanceof AiAllModelsFailedError) {
+    return {
+      status: err.httpStatus,
+      message: redactSecretsFromError(err.message),
+    };
+  }
+  const raw = redactSecretsFromError(err instanceof Error ? err.message : String(err || fallback));
   let msg = raw;
   try {
     const jsonStart = raw.indexOf("{");
     const candidate = jsonStart >= 0 ? raw.slice(jsonStart) : raw;
     const parsed = JSON.parse(candidate) as { error?: { message?: string } };
     if (parsed?.error?.message) {
-      msg = parsed.error.message;
+      msg = redactSecretsFromError(parsed.error.message);
     }
   } catch {
     // non-JSON error text
   }
-  const lower = `${raw} ${msg}`.toLowerCase();
-  if (
-    raw.includes("429") ||
-    raw.includes("RESOURCE_EXHAUSTED") ||
-    lower.includes("quota") ||
-    lower.includes("rate limit") ||
-    lower.includes("limit: 0")
-  ) {
+  const info = classifyError(err);
+  if (info.kind === "rate_limit") {
     return {
       status: 429,
       message: opts?.isImageGeneration
         ? "Gemini image generation quota is exhausted or unavailable on the current API key. Use Stock Search or upload a custom B-roll image/video instead."
-        : "AI rate limit or quota reached. Please wait a moment and retry, or switch AI mode.",
+        : `${info.shortReason}. Please wait a moment and retry, or switch AI mode.`,
     };
   }
-  if (raw.includes("401") || raw.includes("403") || lower.includes("api key") || lower.includes("permission_denied")) {
+  if (info.kind === "billing") {
+    return {
+      status: 402,
+      message: `${info.shortReason}. Add credits or switch to Free Models Only (OpenRouter).`,
+    };
+  }
+  if (info.kind === "auth") {
     return {
       status: 401,
       message: "AI provider authentication failed. Check server API key configuration.",
     };
   }
-  if (raw.includes("503") || raw.includes("UNAVAILABLE") || lower.includes("overloaded")) {
+  if (info.kind === "forbidden") {
     return {
-      status: 503,
-      message: "AI provider is temporarily busy. Please try again in a few seconds.",
+      status: 403,
+      message: `${info.shortReason}. Switch AI model to Auto or try another provider.`,
+    };
+  }
+  if (info.kind === "not_found") {
+    return {
+      status: 404,
+      message: `${info.shortReason}. Switch AI model to Auto and retry.`,
+    };
+  }
+  if (info.kind === "transient") {
+    return {
+      status: info.status || 503,
+      message: `${info.shortReason}. Please try again in a few seconds.`,
     };
   }
   return { status: 502, message: msg || fallback };

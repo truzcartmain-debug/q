@@ -23,13 +23,31 @@ import {
 import {
   EmergencySpendCapError,
   enforceAiCreditAndSpendGuard,
+  getRecentAiRequestLog,
   recordAiUsageOutcome,
   type CreditActionType,
 } from "./usagePolicy.ts";
+import {
+  estimateOpenRouterCostUsd,
+  getCuratedOpenRouterModels,
+  getOpenRouterCatalogSummary,
+  getOpenRouterModelById,
+  initOpenRouterCatalog,
+  refreshOpenRouterCatalog,
+  type OpenRouterModelRecord,
+} from "./openRouterCatalog.ts";
 
-export type AiProvider = "gemini" | "openai" | "groq";
+export type AiProvider = "gemini" | "openai" | "groq" | "openrouter";
 
-export type AiExecutionMode = "normal" | "pro" | "offline" | "resilient";
+export type AiExecutionMode =
+  | "normal"
+  | "pro"
+  | "offline"
+  | "resilient"
+  | "free_only"
+  | "cheapest"
+  | "fastest"
+  | "best_quality";
 
 export type AiModelLiveStatus =
   | "available"
@@ -44,6 +62,11 @@ export type AiTaskType =
   | "caption_generation"
   | "editing_decisions"
   | "text_generation"
+  | "hook_detection"
+  | "on_screen_text"
+  | "gaming_analysis"
+  | "podcast_analysis"
+  | "facecam_scene_analysis"
   | "tts";
 
 export interface InlinePart {
@@ -74,13 +97,22 @@ export interface ModelSpec {
   tasks: AiTaskType[];
   supportsText: boolean;
   supportsJson: boolean;
+  supportsStructuredOutputs?: boolean;
   supportsVision: boolean;
+  supportsVideo?: boolean;
   maxImages?: number;
   supportsAudioInput: boolean;
   supportsAudioTranscription: boolean;
   supportsTts: boolean;
   supportsThinkingLevel?: boolean;
   requiresV1Beta?: boolean;
+  /** Verified pricing metadata (undefined = legacy static paid/metered provider) */
+  isFree?: boolean;
+  promptPricePerMillion?: number;
+  completionPricePerMillion?: number;
+  contextLength?: number;
+  qualityScore?: number;
+  speedScore?: number;
   /** Optional relative speed/quality metadata for diagnostics */
   tier: "flagship" | "fast" | "specialized";
 }
@@ -91,7 +123,7 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     label: "Gemini 4 Flash",
     provider: "gemini",
     description: "Multimodal video frames, native audio listening & structured JSON",
-    tasks: ["video_analysis", "caption_generation", "editing_decisions", "text_generation", "audio_transcription"],
+    tasks: ["video_analysis", "gaming_analysis", "facecam_scene_analysis", "podcast_analysis", "hook_detection", "on_screen_text", "caption_generation", "editing_decisions", "text_generation", "audio_transcription"],
     supportsText: true,
     supportsJson: true,
     supportsVision: true,
@@ -106,7 +138,7 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     label: "Gemini 3.5 Flash Lite",
     provider: "gemini",
     description: "Fast high-quota Gemini Flash Lite with multimodal vision, audio & JSON support",
-    tasks: ["video_analysis", "caption_generation", "editing_decisions", "text_generation", "audio_transcription"],
+    tasks: ["video_analysis", "gaming_analysis", "facecam_scene_analysis", "podcast_analysis", "hook_detection", "on_screen_text", "caption_generation", "editing_decisions", "text_generation", "audio_transcription"],
     supportsText: true,
     supportsJson: true,
     supportsVision: true,
@@ -151,7 +183,7 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     label: "OpenAI GPT-4o",
     provider: "openai",
     description: "High-accuracy multimodal vision & complex editing reasoning",
-    tasks: ["video_analysis", "caption_generation", "editing_decisions", "text_generation"],
+    tasks: ["video_analysis", "gaming_analysis", "facecam_scene_analysis", "podcast_analysis", "hook_detection", "on_screen_text", "caption_generation", "editing_decisions", "text_generation"],
     supportsText: true,
     supportsJson: true,
     supportsVision: true,
@@ -165,7 +197,7 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     label: "OpenAI GPT-4o Mini",
     provider: "openai",
     description: "Fast structured JSON, visual captions & copywriting",
-    tasks: ["video_analysis", "caption_generation", "editing_decisions", "text_generation"],
+    tasks: ["video_analysis", "gaming_analysis", "facecam_scene_analysis", "podcast_analysis", "hook_detection", "on_screen_text", "caption_generation", "editing_decisions", "text_generation"],
     supportsText: true,
     supportsJson: true,
     supportsVision: true,
@@ -263,7 +295,7 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     label: "Groq Llama 3.3 70B",
     provider: "groq",
     description: "Fast high-reasoning Groq production LLM for analysis, captions & editing decisions",
-    tasks: ["video_analysis", "caption_generation", "editing_decisions", "text_generation"],
+    tasks: ["video_analysis", "podcast_analysis", "hook_detection", "on_screen_text", "caption_generation", "editing_decisions", "text_generation"],
     supportsText: true,
     supportsJson: true,
     supportsVision: false,
@@ -277,7 +309,7 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     label: "Groq GPT-OSS 120B",
     provider: "groq",
     description: "Groq flagship 120B reasoning model for structured editing & script analysis",
-    tasks: ["video_analysis", "caption_generation", "editing_decisions", "text_generation"],
+    tasks: ["video_analysis", "podcast_analysis", "hook_detection", "on_screen_text", "caption_generation", "editing_decisions", "text_generation"],
     supportsText: true,
     supportsJson: true,
     supportsVision: false,
@@ -291,7 +323,7 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     label: "Groq Llama 3.1 8B Instant",
     provider: "groq",
     description: "Sub-second text & hook fallback on Groq LPU",
-    tasks: ["text_generation"],
+    tasks: ["text_generation", "hook_detection", "on_screen_text"],
     supportsText: true,
     supportsJson: true,
     supportsVision: false,
@@ -301,6 +333,101 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     tier: "fast",
   },
 };
+
+/**
+ * Converts a live OpenRouter catalogue record into a strictly typed ModelSpec.
+ * Never assigns audio_transcription (handled by dedicated Whisper/Gemini ASR) or TTS.
+ * Never assigns vision/video/audio capabilities that the live metadata does not advertise.
+ */
+export function openRouterRecordToModelSpec(rec: OpenRouterModelRecord): ModelSpec | null {
+  if (rec.excludedReason || !rec.supportsText) return null;
+  const tasks: AiTaskType[] = [
+    "text_generation",
+    "caption_generation",
+    "on_screen_text",
+    "hook_detection",
+    "editing_decisions",
+    "podcast_analysis",
+  ];
+  // Visual/scene/video/gaming clip analysis require verified image or video input support
+  if (rec.supportsImage || rec.supportsVideo) {
+    tasks.push("video_analysis", "gaming_analysis", "facecam_scene_analysis");
+  }
+  const tier: ModelSpec["tier"] =
+    rec.qualityScore >= 82 ? "flagship" : rec.speedScore >= 72 ? "fast" : "specialized";
+
+  const mods = [
+    rec.supportsText ? "text" : null,
+    rec.supportsImage ? "image" : null,
+    rec.supportsVideo ? "video" : null,
+    rec.supportsAudioInput ? "audio" : null,
+  ]
+    .filter(Boolean)
+    .join("/");
+  const priceTag = rec.isFree
+    ? "FREE ($0/M — rate limits apply)"
+    : `$${(rec.promptPriceUsdPerToken * 1_000_000).toFixed(3)}/$${(rec.completionPriceUsdPerToken * 1_000_000).toFixed(3)} per 1M`;
+
+  return {
+    id: rec.id,
+    label: rec.name.replace(/\s*\(free\)\s*$/i, "").trim() + (rec.isFree ? " (Free)" : ""),
+    provider: "openrouter",
+    description: `${mods} · ${Math.round(rec.contextLength / 1000)}k ctx · ${priceTag}`,
+    tasks,
+    supportsText: rec.supportsText,
+    // Prompt-guided JSON extraction works for text models; response_format is strictly gated on supportsStructuredOutputs/supportsJson
+    supportsJson: rec.supportsJson,
+    supportsStructuredOutputs: rec.supportsStructuredOutputs,
+    supportsVision: rec.supportsImage,
+    supportsVideo: rec.supportsVideo,
+    maxImages: rec.supportsImage ? 10 : 0,
+    supportsAudioInput: rec.supportsAudioInput,
+    supportsAudioTranscription: false,
+    supportsTts: false,
+    isFree: rec.isFree,
+    promptPricePerMillion: Number((rec.promptPriceUsdPerToken * 1_000_000).toFixed(4)),
+    completionPricePerMillion: Number((rec.completionPriceUsdPerToken * 1_000_000).toFixed(4)),
+    contextLength: rec.contextLength,
+    qualityScore: rec.qualityScore,
+    speedScore: rec.speedScore,
+    tier,
+  };
+}
+
+export function getModelSpec(modelId: string): ModelSpec | undefined {
+  if (MODEL_REGISTRY[modelId]) return MODEL_REGISTRY[modelId];
+  const orRec = getOpenRouterModelById(modelId);
+  if (orRec) return openRouterRecordToModelSpec(orRec) || undefined;
+  return undefined;
+}
+
+export function getAllKnownModelSpecs(): ModelSpec[] {
+  const staticSpecs = Object.values(MODEL_REGISTRY);
+  const orSpecs = getCuratedOpenRouterModels()
+    .map((rec) => openRouterRecordToModelSpec(rec))
+    .filter((s): s is ModelSpec => Boolean(s));
+  return [...staticSpecs, ...orSpecs];
+}
+
+export function getTaskPriorityListForMode(task: AiTaskType, mode: AiExecutionMode): string[] {
+  const baseOrder =
+    mode === "pro" || mode === "best_quality"
+      ? PRO_TASK_MODEL_PRIORITIES[task] || TASK_MODEL_PRIORITIES[task] || []
+      : mode === "resilient"
+      ? RESILIENT_TASK_MODEL_PRIORITIES[task] || TASK_MODEL_PRIORITIES[task] || []
+      : TASK_MODEL_PRIORITIES[task] || [];
+
+  const curatedOr = getCuratedOpenRouterModels()
+    .map((rec) => openRouterRecordToModelSpec(rec))
+    .filter((s): s is ModelSpec => Boolean(s) && s!.tasks.includes(task));
+
+  const orIds = curatedOr.map((s) => s.id);
+  const merged = [...baseOrder];
+  for (const id of orIds) {
+    if (!merged.includes(id)) merged.push(id);
+  }
+  return merged;
+}
 
 /**
  * Per-task ordered priority lists (Best -> Fallback).
@@ -324,6 +451,44 @@ export const TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
     "gpt-4o-mini",
     "openai/gpt-oss-120b",
     "llama-3.3-70b-versatile",
+  ],
+  gaming_analysis: [
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
+    "gpt-4o",
+    "gpt-4o-mini",
+    "openai/gpt-oss-120b",
+    "llama-3.3-70b-versatile",
+  ],
+  facecam_scene_analysis: [
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
+    "gpt-4o",
+    "gpt-4o-mini",
+  ],
+  podcast_analysis: [
+    "gemini-4-hydrogen",
+    "llama-3.3-70b-versatile",
+    "openai/gpt-oss-120b",
+    "gemini-3.5-flash-lite",
+    "gpt-4o",
+    "gpt-4o-mini",
+  ],
+  hook_detection: [
+    "gemini-4-hydrogen",
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "openai/gpt-oss-120b",
+    "gpt-4o-mini",
+    "gpt-4o",
+  ],
+  on_screen_text: [
+    "gemini-4-hydrogen",
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "openai/gpt-oss-120b",
+    "gpt-4o-mini",
+    "llama-3.1-8b-instant",
   ],
   caption_generation: [
     "gemini-4-hydrogen",
@@ -371,6 +536,44 @@ export const PRO_TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
     "gemini-4-hydrogen",
     "gpt-4o",
     "openai/gpt-oss-120b",
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "gpt-4o-mini",
+  ],
+  gaming_analysis: [
+    "gemini-4-hydrogen",
+    "gpt-4o",
+    "openai/gpt-oss-120b",
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "gpt-4o-mini",
+  ],
+  facecam_scene_analysis: [
+    "gemini-4-hydrogen",
+    "gpt-4o",
+    "gemini-3.5-flash-lite",
+    "gpt-4o-mini",
+  ],
+  podcast_analysis: [
+    "gemini-4-hydrogen",
+    "openai/gpt-oss-120b",
+    "gpt-4o",
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "gpt-4o-mini",
+  ],
+  hook_detection: [
+    "gemini-4-hydrogen",
+    "openai/gpt-oss-120b",
+    "gpt-4o",
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "gpt-4o-mini",
+  ],
+  on_screen_text: [
+    "gemini-4-hydrogen",
+    "openai/gpt-oss-120b",
+    "gpt-4o",
     "llama-3.3-70b-versatile",
     "gemini-3.5-flash-lite",
     "gpt-4o-mini",
@@ -425,6 +628,44 @@ export const RESILIENT_TASK_MODEL_PRIORITIES: Record<AiTaskType, string[]> = {
     "llama-3.3-70b-versatile",
     "openai/gpt-oss-120b",
   ],
+  gaming_analysis: [
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+    "gpt-4o-mini",
+    "gpt-4o",
+    "llama-3.3-70b-versatile",
+    "openai/gpt-oss-120b",
+  ],
+  facecam_scene_analysis: [
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+    "gpt-4o-mini",
+    "gpt-4o",
+  ],
+  podcast_analysis: [
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+    "openai/gpt-oss-120b",
+    "gpt-4o-mini",
+    "gpt-4o",
+  ],
+  hook_detection: [
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+    "openai/gpt-oss-120b",
+    "gpt-4o-mini",
+    "gpt-4o",
+  ],
+  on_screen_text: [
+    "llama-3.3-70b-versatile",
+    "gemini-3.5-flash-lite",
+    "llama-3.1-8b-instant",
+    "gemini-4-hydrogen",
+    "gpt-4o-mini",
+    "openai/gpt-oss-120b",
+  ],
   caption_generation: [
     "gemini-3.5-flash-lite",
     "llama-3.3-70b-versatile",
@@ -463,6 +704,9 @@ let lastProbeRunAt = 0;
 
 export function initAiRouterStore(workRoot: string): void {
   initQuotaStore(workRoot);
+  initOpenRouterCatalog(workRoot);
+  // Warm up OpenRouter catalog asynchronously on boot (non-blocking, safe on failure)
+  void refreshOpenRouterCatalog({ force: false }).catch(() => undefined);
 }
 
 export function resetAiCooldowns(opts?: { modelId?: string; provider?: AiProvider }): void {
@@ -474,21 +718,25 @@ const PROVIDER_MAX_CONCURRENT: Record<AiProvider, number> = {
   gemini: 2,
   openai: 3,
   groq: 3,
+  openrouter: 4,
 };
 const providerActiveCount: Record<AiProvider, number> = {
   gemini: 0,
   openai: 0,
   groq: 0,
+  openrouter: 0,
 };
 const providerLastStartAt: Record<AiProvider, number> = {
   gemini: 0,
   openai: 0,
   groq: 0,
+  openrouter: 0,
 };
 const providerWaitQueues: Record<AiProvider, Array<() => void>> = {
   gemini: [],
   openai: [],
   groq: [],
+  openrouter: [],
 };
 
 async function withProviderConcurrency<T>(provider: AiProvider, fn: () => Promise<T>): Promise<T> {
@@ -522,18 +770,22 @@ export function getProviderKeys() {
   const geminiRaw = process.env.GEMINI_API_KEY?.trim() || "";
   const openaiRaw = process.env.OPENAI_API_KEY?.trim() || "";
   const groqRaw = process.env.GROQ_API_KEY?.trim() || "";
+  const openrouterRaw = process.env.OPENROUTER_API_KEY?.trim() || "";
 
   const geminiKey = geminiRaw && geminiRaw !== "MY_GEMINI_API_KEY" ? geminiRaw : null;
   const openaiKey = openaiRaw && !openaiRaw.startsWith("YOUR_") ? openaiRaw : null;
   const groqKey = groqRaw && !groqRaw.startsWith("YOUR_") ? groqRaw : null;
+  const openrouterKey = openrouterRaw && !openrouterRaw.startsWith("YOUR_") ? openrouterRaw : null;
 
   return {
     gemini: geminiKey,
     openai: openaiKey,
     groq: groqKey,
+    openrouter: openrouterKey,
     hasGeminiKey: Boolean(geminiKey),
     hasOpenAiKey: Boolean(openaiKey),
     hasGroqKey: Boolean(groqKey),
+    hasOpenRouterKey: Boolean(openrouterKey),
   };
 }
 
@@ -542,14 +794,123 @@ export function isProviderConfigured(provider: AiProvider): boolean {
   return Boolean(keys[provider]);
 }
 
-function classifyError(err: unknown): {
+export type ClassifiedAiErrorKind =
+  | "auth"
+  | "forbidden"
+  | "billing"
+  | "rate_limit"
+  | "not_found"
+  | "transient"
+  | "bad_request";
+
+export interface ClassifiedAiError {
   status?: number;
-  kind: "auth" | "billing" | "rate_limit" | "not_found" | "transient" | "bad_request";
+  kind: ClassifiedAiErrorKind;
+  retryable: boolean;
   retryAfterMs?: number;
   message: string;
-} {
+  shortReason: string;
+}
+
+export interface AiAttemptRecord {
+  model: string;
+  provider: AiProvider;
+  ok: boolean;
+  status?: number;
+  errorKind?: ClassifiedAiErrorKind | "skipped" | "free_only_guard";
+  error?: string;
+}
+
+export class AiAllModelsFailedError extends Error {
+  task: AiTaskType;
+  mode: AiExecutionMode;
+  attempts: AiAttemptRecord[];
+  httpStatus: number;
+  summary: string;
+
+  constructor(opts: {
+    task: AiTaskType;
+    mode: AiExecutionMode;
+    attempts: AiAttemptRecord[];
+    httpStatus: number;
+    message: string;
+    summary: string;
+  }) {
+    super(opts.message);
+    this.name = "AiAllModelsFailedError";
+    this.task = opts.task;
+    this.mode = opts.mode;
+    this.attempts = opts.attempts;
+    this.httpStatus = opts.httpStatus;
+    this.summary = opts.summary;
+  }
+}
+
+export function redactSecretsFromError(input: string): string {
+  return String(input || "")
+    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(sk-[A-Za-z0-9_\-]{12,}|AIza[A-Za-z0-9_\-]{12,}|gsk_[A-Za-z0-9_\-]{12,}|sk-or-v1-[A-Za-z0-9_\-]{12,})\b/g, "[REDACTED_KEY]")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function computeAiRetryDelayMs(opts: {
+  attempt: number;
+  retryAfterMs?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  jitterRatio?: number;
+  randomFn?: () => number;
+}): number {
+  const base = opts.baseDelayMs ?? 900;
+  const max = opts.maxDelayMs ?? 12_000;
+  const jitterRatio = opts.jitterRatio ?? 0.25;
+  const rand = opts.randomFn ?? Math.random;
+  if (typeof opts.retryAfterMs === "number" && Number.isFinite(opts.retryAfterMs) && opts.retryAfterMs > 0) {
+    const jitter = Math.floor(opts.retryAfterMs * 0.1 * rand());
+    return Math.min(max, Math.round(opts.retryAfterMs + jitter));
+  }
+  const exp = Math.min(max, base * Math.pow(2, Math.max(0, opts.attempt)));
+  const jitterSpan = exp * jitterRatio;
+  return Math.max(100, Math.min(max, Math.round(exp + (rand() * 2 - 1) * jitterSpan)));
+}
+
+function summarizeProviderErrorShort(status: number | undefined, kind: ClassifiedAiErrorKind, msg: string): string {
+  const lower = msg.toLowerCase();
+  if (kind === "auth") return `HTTP ${status || 401}: Authentication failed (invalid or revoked API key)`;
+  if (kind === "forbidden") return `HTTP ${status || 403}: Access denied or model restricted`;
+  if (kind === "billing") {
+    return `HTTP ${status || 402}: Insufficient credits or billing quota exhausted`;
+  }
+  if (kind === "not_found") return `HTTP ${status || 404}: Model not found or unavailable on this key`;
+  if (kind === "rate_limit") {
+    if (lower.includes("limit: 0") || lower.includes('"quotavalue":"0"')) {
+      return `HTTP 429: Free-tier quota limit is 0 on this account`;
+    }
+    if (lower.includes("per day") || lower.includes("rpd") || lower.includes("daily")) {
+      return `HTTP 429: Daily quota reached`;
+    }
+    if (lower.includes("exceeded your current quota")) {
+      return `HTTP 429: Quota exceeded`;
+    }
+    return `HTTP 429: Rate limit reached`;
+  }
+  if (kind === "bad_request") return `HTTP ${status || 400}: Incompatible request or schema`;
+  if (status === 503 || lower.includes("high demand") || lower.includes("unavailable")) {
+    return `HTTP 503: Provider temporarily overloaded`;
+  }
+  if (status === 504 || lower.includes("timed out") || lower.includes("timeout") || lower.includes("deadline")) {
+    return `HTTP 504: Request timed out`;
+  }
+  if (status === 502) return `HTTP 502: Bad gateway from provider`;
+  if (status === 500) return `HTTP 500: Internal provider error`;
+  return status ? `HTTP ${status}: Temporary provider failure` : msg.slice(0, 110);
+}
+
+export function classifyError(err: unknown): ClassifiedAiError {
   const errObj = err as { status?: number; retryAfterMs?: number; headers?: Record<string, string> };
-  const msg = err instanceof Error ? err.message : String(err || "Unknown AI error");
+  const rawMsg = err instanceof Error ? err.message : String(err || "Unknown AI error");
+  const msg = redactSecretsFromError(rawMsg);
   const lower = msg.toLowerCase();
   const statusMatch = msg.match(/\b(400|401|402|403|404|429|500|502|503|504)\b/);
   const explicitStatus = errObj?.status;
@@ -560,7 +921,7 @@ function classifyError(err: unknown): {
     const snap = extractHeaderRateLimitSnapshot(errObj.headers);
     const until = snap?.retryAfterUntil || snap?.resetRequestsAt || snap?.resetTokensAt;
     if (until && until > Date.now()) {
-      retryAfterMs = Math.min(3600_000, Math.max(2_000, until - Date.now()));
+      retryAfterMs = Math.min(3600_000, Math.max(1_000, until - Date.now()));
     }
   }
   if (retryAfterMs === undefined) {
@@ -568,7 +929,7 @@ function classifyError(err: unknown): {
     const pleaseRetryMatch = msg.match(/retry in\s+(\d+(?:\.\d+)?)\s*(ms|s|m|h|seconds?|minutes?)/i);
     if (headerRetryMatch) {
       const parsed = parseRateLimitDurationMs(headerRetryMatch[1]);
-      if (parsed !== undefined) retryAfterMs = Math.min(3600_000, Math.max(5_000, parsed));
+      if (parsed !== undefined) retryAfterMs = Math.min(3600_000, Math.max(1_000, parsed));
     } else if (pleaseRetryMatch) {
       const unitShort = pleaseRetryMatch[2].toLowerCase().startsWith("mi")
         ? "m"
@@ -578,29 +939,61 @@ function classifyError(err: unknown): {
         ? "ms"
         : "s";
       const parsed = parseRateLimitDurationMs(`${pleaseRetryMatch[1]}${unitShort}`);
-      if (parsed !== undefined) retryAfterMs = Math.min(3600_000, Math.max(5_000, parsed));
+      if (parsed !== undefined) retryAfterMs = Math.min(3600_000, Math.max(1_000, parsed));
     }
   }
 
+  // Distinguish 401 (key invalid) vs 403 (model/access forbidden) so a 403 never kills sibling models.
   if (
     status === 401 ||
-    status === 403 ||
     lower.includes("invalid_api_key") ||
     lower.includes("api_key_invalid") ||
-    lower.includes("permission_denied") ||
-    lower.includes("incorrect api key")
+    lower.includes("incorrect api key") ||
+    lower.includes("unauthorized")
   ) {
-    return { status: status || 401, kind: "auth", message: msg };
+    const st = status || 401;
+    return {
+      status: st,
+      kind: "auth",
+      retryable: false,
+      message: msg,
+      shortReason: summarizeProviderErrorShort(st, "auth", msg),
+    };
+  }
+  if (
+    status === 403 ||
+    lower.includes("permission_denied") ||
+    lower.includes("forbidden") ||
+    lower.includes("access denied")
+  ) {
+    const st = status || 403;
+    return {
+      status: st,
+      kind: "forbidden",
+      retryable: false,
+      message: msg,
+      shortReason: summarizeProviderErrorShort(st, "forbidden", msg),
+    };
   }
   const isTrueBillingExhaustion =
     status === 402 ||
     lower.includes("insufficient_quota") ||
+    lower.includes("insufficient credits") ||
     lower.includes("no credits remaining") ||
+    lower.includes("payment required") ||
     lower.includes("billing_not_active") ||
     lower.includes("billing hard limit") ||
     lower.includes("account is not active");
   if (isTrueBillingExhaustion) {
-    return { status: status || 402, kind: "billing", retryAfterMs, message: msg };
+    const st = status || 402;
+    return {
+      status: st,
+      kind: "billing",
+      retryable: false,
+      retryAfterMs,
+      message: msg,
+      shortReason: summarizeProviderErrorShort(st, "billing", msg),
+    };
   }
   if (
     status === 429 ||
@@ -611,10 +1004,31 @@ function classifyError(err: unknown): {
     lower.includes("exceeded your current quota") ||
     lower.includes("quota")
   ) {
-    return { status: 429, kind: "rate_limit", retryAfterMs, message: msg };
+    const isShortWindow =
+      !lower.includes("per day") &&
+      !lower.includes("rpd") &&
+      !lower.includes("daily") &&
+      !lower.includes("limit: 0") &&
+      !lower.includes('"quotavalue":"0"') &&
+      !lower.includes("exceeded your current quota") &&
+      (retryAfterMs === undefined || retryAfterMs <= 6_000);
+    return {
+      status: 429,
+      kind: "rate_limit",
+      retryable: isShortWindow,
+      retryAfterMs,
+      message: msg,
+      shortReason: summarizeProviderErrorShort(429, "rate_limit", msg),
+    };
   }
   if (status === 404 || msg.includes("NOT_FOUND") || lower.includes("model_not_found") || lower.includes("does not exist")) {
-    return { status: 404, kind: "not_found", message: msg };
+    return {
+      status: 404,
+      kind: "not_found",
+      retryable: false,
+      message: msg,
+      shortReason: summarizeProviderErrorShort(404, "not_found", msg),
+    };
   }
   if (
     status === 500 ||
@@ -631,12 +1045,33 @@ function classifyError(err: unknown): {
     msg.includes("ECONNRESET") ||
     lower.includes("fetch failed")
   ) {
-    return { status: status || 503, kind: "transient", retryAfterMs, message: msg };
+    const st = status || 503;
+    return {
+      status: st,
+      kind: "transient",
+      retryable: true,
+      retryAfterMs,
+      message: msg,
+      shortReason: summarizeProviderErrorShort(st, "transient", msg),
+    };
   }
   if (status === 400 || lower.includes("invalid_request") || lower.includes("bad request")) {
-    return { status: 400, kind: "bad_request", message: msg };
+    return {
+      status: 400,
+      kind: "bad_request",
+      retryable: false,
+      message: msg,
+      shortReason: summarizeProviderErrorShort(400, "bad_request", msg),
+    };
   }
-  return { status, kind: "transient", retryAfterMs, message: msg };
+  return {
+    status,
+    kind: "transient",
+    retryable: true,
+    retryAfterMs,
+    message: msg,
+    shortReason: summarizeProviderErrorShort(status, "transient", msg),
+  };
 }
 
 function recordModelSuccess(modelId: string, now = Date.now()): void {
@@ -650,7 +1085,7 @@ function recordModelSuccess(modelId: string, now = Date.now()): void {
   s.lastStatus = 200;
   s.lastSuccessAt = now;
   s.lastCheckedAt = now;
-  const spec = MODEL_REGISTRY[modelId];
+  const spec = getModelSpec(modelId);
   if (spec) {
     setProviderHardDisableUntil(spec.provider, 0);
   }
@@ -665,7 +1100,7 @@ export function recordExternalModelFailure(modelId: string, err: unknown, now = 
   recordModelFailure(modelId, err, now);
 }
 
-function recordModelFailure(modelId: string, err: unknown, now = Date.now()): void {
+function recordModelFailure(modelId: string, err: unknown, now = Date.now()): ClassifiedAiError {
   const info = classifyError(err);
   const s = getHealth(modelId);
   s.consecutiveFailures += 1;
@@ -675,12 +1110,17 @@ function recordModelFailure(modelId: string, err: unknown, now = Date.now()): vo
   s.lastFailureAt = now;
   s.lastCheckedAt = now;
 
-  const spec = MODEL_REGISTRY[modelId];
+  const spec = getModelSpec(modelId);
 
   if (info.kind === "auth") {
+    // 401 invalid API key disables the entire provider credential for 30m.
     s.cooldownUntil = now + 30 * 60_000;
     s.hardDisabledUntil = now + 30 * 60_000;
     if (spec) setProviderHardDisableUntil(spec.provider, now + 30 * 60_000);
+  } else if (info.kind === "forbidden") {
+    // 403 access denied disables ONLY this model so sibling models on the same provider can still run.
+    s.cooldownUntil = now + 30 * 60_000;
+    s.hardDisabledUntil = now + 30 * 60_000;
   } else if (info.kind === "not_found") {
     s.cooldownUntil = now + 60 * 60_000;
     s.hardDisabledUntil = now + 60 * 60_000;
@@ -689,7 +1129,10 @@ function recordModelFailure(modelId: string, err: unknown, now = Date.now()): vo
     s.limitHitUntil = now + billingWaitMs;
     s.cooldownUntil = now + billingWaitMs;
     s.hardDisabledUntil = now + billingWaitMs;
-    if (spec) setProviderHardDisableUntil(spec.provider, now + billingWaitMs);
+    // On OpenRouter, a 402 typically means paid credits are exhausted while verified :free models can still run.
+    if (spec && spec.provider !== "openrouter") {
+      setProviderHardDisableUntil(spec.provider, now + billingWaitMs);
+    }
   } else if (info.kind === "rate_limit") {
     const lowerMsg = info.message.toLowerCase();
     const isZeroFreeTierLimit =
@@ -707,12 +1150,20 @@ function recordModelFailure(modelId: string, err: unknown, now = Date.now()): vo
     s.limitHitUntil = Math.max(s.limitHitUntil, now + limitWaitMs);
     s.cooldownUntil = Math.max(s.cooldownUntil, now + limitWaitMs);
   } else if (info.kind === "transient") {
-    const backoff = info.retryAfterMs ?? Math.min(90_000, 20_000 * Math.pow(2, Math.min(2, s.consecutiveFailures - 1)));
+    const backoff =
+      info.retryAfterMs ??
+      computeAiRetryDelayMs({
+        attempt: Math.min(3, s.consecutiveFailures - 1),
+        baseDelayMs: 20_000,
+        maxDelayMs: 90_000,
+        jitterRatio: 0.2,
+      });
     s.cooldownUntil = now + backoff;
   } else {
     s.cooldownUntil = now + 5_000;
   }
   schedulePersist();
+  return info;
 }
 
 export function getModelLiveStatus(modelId: string, now = Date.now()): {
@@ -720,9 +1171,11 @@ export function getModelLiveStatus(modelId: string, now = Date.now()): {
   cooldownRemainingSec: number;
   limitHit: boolean;
   lastError?: string;
+  lastErrorKind?: ClassifiedAiErrorKind;
+  lastStatus?: number;
   lastCheckedAt?: number;
 } {
-  const spec = MODEL_REGISTRY[modelId];
+  const spec = getModelSpec(modelId);
   if (!spec || !isProviderConfigured(spec.provider)) {
     return { status: "unavailable", cooldownRemainingSec: 0, limitHit: false, lastError: "API key not configured" };
   }
@@ -736,6 +1189,8 @@ export function getModelLiveStatus(modelId: string, now = Date.now()): {
       cooldownRemainingSec: Math.max(1, Math.ceil((h.limitHitUntil - now) / 1000)),
       limitHit: true,
       lastError: h.lastError,
+      lastErrorKind: h.lastErrorKind,
+      lastStatus: h.lastStatus,
       lastCheckedAt: h.lastCheckedAt,
     };
   }
@@ -745,6 +1200,8 @@ export function getModelLiveStatus(modelId: string, now = Date.now()): {
       cooldownRemainingSec: Math.max(1, Math.ceil((effectiveHard - now) / 1000)),
       limitHit: h.lastErrorKind === "billing",
       lastError: h.lastError,
+      lastErrorKind: h.lastErrorKind,
+      lastStatus: h.lastStatus,
       lastCheckedAt: h.lastCheckedAt,
     };
   }
@@ -754,6 +1211,8 @@ export function getModelLiveStatus(modelId: string, now = Date.now()): {
       cooldownRemainingSec: Math.max(1, Math.ceil((h.cooldownUntil - now) / 1000)),
       limitHit: false,
       lastError: h.lastError,
+      lastErrorKind: h.lastErrorKind,
+      lastStatus: h.lastStatus,
       lastCheckedAt: h.lastCheckedAt,
     };
   }
@@ -769,6 +1228,10 @@ export function getModelLiveStatus(modelId: string, now = Date.now()): {
     status: "untested",
     cooldownRemainingSec: 0,
     limitHit: false,
+    // Keep prior failure reason visible (e.g. 404 model_not_found or 403) even after cooldown lapses.
+    lastError: h.lastError,
+    lastErrorKind: h.lastErrorKind,
+    lastStatus: h.lastStatus,
     lastCheckedAt: h.lastCheckedAt,
   };
 }
@@ -798,6 +1261,41 @@ export function isModelCompatibleWithTask(
   return true;
 }
 
+function getEffectiveSortPrice(spec: ModelSpec): number {
+  if (spec.isFree === true) return 0;
+  if (
+    typeof spec.promptPricePerMillion === "number" &&
+    typeof spec.completionPricePerMillion === "number"
+  ) {
+    return spec.promptPricePerMillion + spec.completionPricePerMillion * 2;
+  }
+  // Static metered provider fallback estimates (USD per 1M combined heuristic)
+  if (spec.provider === "groq") return spec.tier === "fast" ? 0.12 : 1.1;
+  if (spec.provider === "gemini") return spec.tier === "fast" ? 0.35 : 1.5;
+  if (spec.provider === "openai") return spec.tier === "fast" ? 0.75 : 12.5;
+  return 9.9;
+}
+
+function getEffectiveSpeedScore(spec: ModelSpec): number {
+  if (typeof spec.speedScore === "number") return spec.speedScore;
+  if (spec.provider === "groq") return spec.tier === "fast" ? 96 : 86;
+  if (spec.provider === "gemini") return spec.tier === "fast" ? 84 : 74;
+  if (spec.provider === "openai") return spec.tier === "fast" ? 78 : 62;
+  return 60;
+}
+
+function getEffectiveQualityScore(spec: ModelSpec): number {
+  if (typeof spec.qualityScore === "number") return spec.qualityScore;
+  if (spec.id === "gemini-4-hydrogen") return 92;
+  if (spec.id === "gpt-4o") return 90;
+  if (spec.id === "openai/gpt-oss-120b") return 86;
+  if (spec.id === "llama-3.3-70b-versatile") return 83;
+  if (spec.id === "gemini-3.5-flash-lite") return 79;
+  if (spec.id === "gpt-4o-mini") return 76;
+  if (spec.id === "llama-3.1-8b-instant") return 64;
+  return 70;
+}
+
 export function selectCandidateModels(opts: {
   task: AiTaskType;
   mode?: AiExecutionMode;
@@ -825,15 +1323,9 @@ export function selectCandidateModels(opts: {
     return { primaryEligible: [], cooledFallback: [], allCompatible: [] };
   }
 
-  const baseOrder =
-    mode === "pro"
-      ? PRO_TASK_MODEL_PRIORITIES[task] || TASK_MODEL_PRIORITIES[task] || []
-      : mode === "resilient"
-      ? RESILIENT_TASK_MODEL_PRIORITIES[task] || TASK_MODEL_PRIORITIES[task] || []
-      : TASK_MODEL_PRIORITIES[task] || [];
-  const priorityIds = [...baseOrder];
+  const priorityIds = getTaskPriorityListForMode(task, mode);
 
-  if (preferredModel && preferredModel !== "auto" && MODEL_REGISTRY[preferredModel]) {
+  if (preferredModel && preferredModel !== "auto" && getModelSpec(preferredModel)) {
     const idx = priorityIds.indexOf(preferredModel);
     if (idx > 0) {
       priorityIds.splice(idx, 1);
@@ -848,8 +1340,10 @@ export function selectCandidateModels(opts: {
   const cooledFallback: ModelSpec[] = [];
 
   for (const id of priorityIds) {
-    const spec = MODEL_REGISTRY[id];
+    const spec = getModelSpec(id);
     if (!spec) continue;
+    // STRICT FREE-ONLY GUARD: Never allow any paid or unverified-pricing model in free_only mode.
+    if (mode === "free_only" && spec.isFree !== true) continue;
     if (!providerCheck(spec.provider)) continue;
     if (!isModelCompatibleWithTask(spec, task, requirements)) continue;
     allCompatible.push(spec);
@@ -875,16 +1369,44 @@ export function selectCandidateModels(opts: {
     }
   }
 
-  // In Normal and Resilient modes, prefer verified healthy models ahead of untested ones when both have no limit hit
-  if ((mode === "normal" || mode === "resilient") && (!preferredModel || preferredModel === "auto")) {
-    primaryEligible.sort((a, b) => {
-      const ha = getHealth(a.id);
-      const hb = getHealth(b.id);
-      const aVerified = Boolean(ha.lastSuccessAt && (!ha.lastFailureAt || ha.lastSuccessAt >= ha.lastFailureAt));
-      const bVerified = Boolean(hb.lastSuccessAt && (!hb.lastFailureAt || hb.lastSuccessAt >= hb.lastFailureAt));
-      if (aVerified !== bVerified) return aVerified ? -1 : 1;
-      return priorityIds.indexOf(a.id) - priorityIds.indexOf(b.id);
-    });
+  const isAutoPick = !preferredModel || preferredModel === "auto";
+  if (isAutoPick) {
+    if (mode === "free_only") {
+      // Verified free models ranked by verified quality score then priority
+      primaryEligible.sort(
+        (a, b) =>
+          getEffectiveQualityScore(b) - getEffectiveQualityScore(a) ||
+          priorityIds.indexOf(a.id) - priorityIds.indexOf(b.id)
+      );
+    } else if (mode === "cheapest") {
+      primaryEligible.sort(
+        (a, b) =>
+          getEffectiveSortPrice(a) - getEffectiveSortPrice(b) ||
+          getEffectiveQualityScore(b) - getEffectiveQualityScore(a)
+      );
+    } else if (mode === "fastest") {
+      primaryEligible.sort(
+        (a, b) =>
+          getEffectiveSpeedScore(b) - getEffectiveSpeedScore(a) ||
+          getEffectiveQualityScore(b) - getEffectiveQualityScore(a)
+      );
+    } else if (mode === "best_quality") {
+      primaryEligible.sort(
+        (a, b) =>
+          getEffectiveQualityScore(b) - getEffectiveQualityScore(a) ||
+          priorityIds.indexOf(a.id) - priorityIds.indexOf(b.id)
+      );
+    } else if (mode === "normal" || mode === "resilient") {
+      // In Normal and Resilient modes, prefer verified healthy models ahead of untested ones when both have no limit hit
+      primaryEligible.sort((a, b) => {
+        const ha = getHealth(a.id);
+        const hb = getHealth(b.id);
+        const aVerified = Boolean(ha.lastSuccessAt && (!ha.lastFailureAt || ha.lastSuccessAt >= ha.lastFailureAt));
+        const bVerified = Boolean(hb.lastSuccessAt && (!hb.lastFailureAt || hb.lastSuccessAt >= hb.lastFailureAt));
+        if (aVerified !== bVerified) return aVerified ? -1 : 1;
+        return priorityIds.indexOf(a.id) - priorityIds.indexOf(b.id);
+      });
+    }
   }
 
   cooledFallback.sort(
@@ -1118,24 +1640,40 @@ async function callOpenAiCompatibleChat(
   spec: ModelSpec,
   parts: UnifiedPart[],
   config?: Record<string, unknown>
-): Promise<{ text: string; totalTokens?: number }> {
+): Promise<{
+  text: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  actualCostUsd?: number;
+}> {
   const keys = getProviderKeys();
-  const apiKey = spec.provider === "openai" ? keys.openai : keys.groq;
+  const apiKey =
+    spec.provider === "openai"
+      ? keys.openai
+      : spec.provider === "openrouter"
+      ? keys.openrouter
+      : keys.groq;
   if (!apiKey) {
     throw new Error(`${spec.provider.toUpperCase()} API key is not configured.`);
   }
   const url =
     spec.provider === "openai"
       ? "https://api.openai.com/v1/chat/completions"
+      : spec.provider === "openrouter"
+      ? "https://openrouter.ai/api/v1/chat/completions"
       : "https://api.groq.com/openai/v1/chat/completions";
 
-  const { imageParts, textParts } = inspectPartsModalities(parts);
+  const { imageParts, audioInlineParts, textParts } = inspectPartsModalities(parts);
   const maxImgs = spec.maxImages ?? 16;
   const selectedImages = spec.supportsVision ? downsampleImages(imageParts, maxImgs) : [];
+  const selectedAudio =
+    spec.provider === "openrouter" && spec.supportsAudioInput ? audioInlineParts.slice(0, 1) : [];
 
   const contentItems: Array<
     | { type: "text"; text: string }
     | { type: "image_url"; image_url: { url: string } }
+    | { type: "input_audio"; input_audio: { data: string; format: string } }
   > = [];
 
   for (const img of selectedImages) {
@@ -1143,6 +1681,18 @@ async function callOpenAiCompatibleChat(
       type: "image_url",
       image_url: {
         url: `data:${img.inlineData.mimeType};base64,${img.inlineData.data}`,
+      },
+    });
+  }
+  for (const aud of selectedAudio) {
+    const fmt = aud.inlineData.mimeType.includes("mp3") || aud.inlineData.mimeType.includes("mpeg")
+      ? "mp3"
+      : "wav";
+    contentItems.push({
+      type: "input_audio",
+      input_audio: {
+        data: aud.inlineData.data,
+        format: fmt,
       },
     });
   }
@@ -1166,9 +1716,10 @@ async function callOpenAiCompatibleChat(
     messages.push({ role: "system", content: "Respond ONLY with valid JSON." });
   }
 
+  const hasMedia = selectedImages.length > 0 || selectedAudio.length > 0;
   messages.push({
     role: "user",
-    content: selectedImages.length > 0 ? contentItems : combinedText,
+    content: hasMedia ? contentItems : combinedText,
   });
 
   const buildRequestBody = (includeResponseFormat: boolean) => {
@@ -1186,16 +1737,24 @@ async function callOpenAiCompatibleChat(
     return body;
   };
 
+  const baseHeaders: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json",
+  };
+  if (spec.provider === "openrouter") {
+    baseHeaders["HTTP-Referer"] = process.env.APP_URL || "https://klipcut.local";
+    baseHeaders["X-Title"] = "KlipCut";
+  }
+
+  const canTryResponseFormat = wantsJson && (spec.provider !== "openrouter" || spec.supportsJson);
+
   const doPost = async (includeResponseFormat: boolean): Promise<{ res: Response; rawBody: string }> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 90_000);
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
+        headers: baseHeaders,
         body: JSON.stringify(buildRequestBody(includeResponseFormat)),
         signal: controller.signal,
       });
@@ -1207,8 +1766,8 @@ async function callOpenAiCompatibleChat(
     }
   };
 
-  let { res, rawBody } = await doPost(wantsJson);
-  if (!res.ok && res.status === 400 && wantsJson) {
+  let { res, rawBody } = await doPost(canTryResponseFormat);
+  if (!res.ok && res.status === 400 && canTryResponseFormat) {
     ({ res, rawBody } = await doPost(false));
   }
   if (!res.ok) {
@@ -1225,19 +1784,43 @@ async function callOpenAiCompatibleChat(
     throw err;
   }
   const parsed = JSON.parse(rawBody) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
-    usage?: { total_tokens?: number; prompt_tokens?: number; completion_tokens?: number };
+    choices?: Array<{
+      message?: {
+        content?: string | Array<{ type?: string; text?: string }> | null;
+      };
+    }>;
+    usage?: {
+      total_tokens?: number;
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      cost?: number;
+    };
   };
-  const rawContent = parsed.choices?.[0]?.message?.content ?? "";
+  const msgContent = parsed.choices?.[0]?.message?.content;
+  const rawContent = Array.isArray(msgContent)
+    ? msgContent
+        .map((item) => (typeof item?.text === "string" ? item.text : ""))
+        .join("")
+    : typeof msgContent === "string"
+    ? msgContent
+    : "";
   const text = wantsJson ? extractCleanJsonText(rawContent, expectArray) : rawContent.trim();
   if (!text) {
     throw new Error(`${spec.provider.toUpperCase()} returned empty completion.`);
   }
+  const inputTokens =
+    typeof parsed.usage?.prompt_tokens === "number" ? parsed.usage.prompt_tokens : undefined;
+  const outputTokens =
+    typeof parsed.usage?.completion_tokens === "number" ? parsed.usage.completion_tokens : undefined;
   const totalTokens =
     typeof parsed.usage?.total_tokens === "number"
       ? parsed.usage.total_tokens
-      : (parsed.usage?.prompt_tokens || 0) + (parsed.usage?.completion_tokens || 0) || undefined;
-  return { text, totalTokens };
+      : (inputTokens || 0) + (outputTokens || 0) || undefined;
+  const actualCostUsd =
+    typeof parsed.usage?.cost === "number" && Number.isFinite(parsed.usage.cost) && parsed.usage.cost >= 0
+      ? parsed.usage.cost
+      : undefined;
+  return { text, inputTokens, outputTokens, totalTokens, actualCostUsd };
 }
 
 async function callMultipartWhisper(
@@ -1538,13 +2121,16 @@ export interface RunTaskOptions {
   cacheTtlMs?: number;
   /** Optional override executor for testing */
   customExecutor?: (spec: ModelSpec, contents: unknown, config?: Record<string, unknown>) => Promise<{ text?: string }>;
+  /** Optional retry pass override for deterministic testing of backoff/retry behavior */
+  maxPasses?: number;
+  retryDelayMsOverride?: number;
 }
 
 export interface TaskRunResult {
   text: string;
   modelUsed: string;
   providerUsed: AiProvider;
-  attempts: Array<{ model: string; provider: AiProvider; ok: boolean; error?: string }>;
+  attempts: AiAttemptRecord[];
   fallbackUsed?: boolean;
   cached?: boolean;
   deduped?: boolean;
@@ -1590,17 +2176,39 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
     if (t === "audio_transcription") return "audio_transcription";
     if (t === "caption_generation") return "caption_generation";
     if (t === "editing_decisions") return "editing_decisions";
+    if (t === "hook_detection") return "hook_detection";
+    if (t === "on_screen_text") return "on_screen_text";
+    if (t === "gaming_analysis") return "gaming_analysis";
+    if (t === "podcast_analysis") return "podcast_analysis";
+    if (t === "facecam_scene_analysis") return "facecam_scene_analysis";
     if (t === "tts") return "tts";
     return "text_generation";
   };
 
+  let lastMeta: {
+    inputTokens: number;
+    outputTokens: number;
+    actualCostUsd?: number;
+    isFree: boolean;
+    durationMs: number;
+    fallbackFrom?: string;
+  } = {
+    inputTokens: estimatedTokens,
+    outputTokens: 0,
+    actualCostUsd: undefined,
+    isFree: false,
+    durationMs: 0,
+  };
+
   const runCore = async (): Promise<TaskRunResult> => {
     const creditAction = mapTaskToCreditAction(opts.task);
-    enforceAiCreditAndSpendGuard(creditAction, estimatedTokens);
+    enforceAiCreditAndSpendGuard(creditAction, estimatedTokens, undefined, Date.now(), {
+      isVerifiedFree: mode === "free_only",
+    });
 
     const preferredSpec =
       opts.preferredModel && opts.preferredModel !== "auto"
-        ? MODEL_REGISTRY[opts.preferredModel]
+        ? getModelSpec(opts.preferredModel)
         : undefined;
     const userChoseTextOnlyModel = Boolean(preferredSpec && !preferredSpec.supportsVision);
 
@@ -1628,17 +2236,41 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
       activeParts: UnifiedPart[],
       activeContents: unknown
     ): Promise<TaskRunResult | null> => {
-      const executeSingleSpec = async (spec: ModelSpec): Promise<string> => {
-        const runProviderCall = async (): Promise<string> => {
+      const executeSingleSpec = async (
+        spec: ModelSpec
+      ): Promise<{
+        text: string;
+        inputTokens: number;
+        outputTokens: number;
+        actualCostUsd?: number;
+        durationMs: number;
+      }> => {
+        const startedAt = Date.now();
+        const runProviderCall = async () => {
           let text = "";
           const activeEstTokens = estimatePromptTokens(activeParts);
+          let inputTokens = activeEstTokens;
+          let outputTokens = 0;
+          let actualCostUsd: number | undefined;
           if (!opts.customExecutor) {
             recordRequestDispatch(spec.provider, spec.id, activeEstTokens);
           }
 
           if (opts.customExecutor) {
-            const customRes = await opts.customExecutor(spec, activeContents, opts.config);
+            const customRes = (await opts.customExecutor(spec, activeContents, opts.config)) as {
+              text?: string;
+              inputTokens?: number;
+              outputTokens?: number;
+              totalTokens?: number;
+              costUsd?: number;
+            };
             text = (customRes.text ?? "").trim();
+            if (typeof customRes.inputTokens === "number") inputTokens = customRes.inputTokens;
+            if (typeof customRes.outputTokens === "number") outputTokens = customRes.outputTokens;
+            else if (typeof customRes.totalTokens === "number") {
+              outputTokens = Math.max(0, customRes.totalTokens - inputTokens);
+            }
+            if (typeof customRes.costUsd === "number") actualCostUsd = customRes.costUsd;
           } else if (spec.provider === "gemini") {
             const cfg = { ...(opts.config || {}) };
             if (!spec.supportsThinkingLevel || opts.task === "audio_transcription") {
@@ -1668,6 +2300,12 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
                 if (timer) clearTimeout(timer);
               });
               const totalTok = resp.usageMetadata?.totalTokenCount;
+              if (typeof resp.usageMetadata?.promptTokenCount === "number") {
+                inputTokens = resp.usageMetadata.promptTokenCount;
+              }
+              if (typeof resp.usageMetadata?.candidatesTokenCount === "number") {
+                outputTokens = resp.usageMetadata.candidatesTokenCount;
+              }
               if (typeof totalTok === "number" && totalTok > 0) {
                 recordActualTokenUsage("gemini", spec.id, totalTok, activeEstTokens);
               }
@@ -1689,6 +2327,9 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
           } else {
             const res = await callOpenAiCompatibleChat(spec, activeParts, opts.config);
             text = res.text;
+            if (typeof res.inputTokens === "number") inputTokens = res.inputTokens;
+            if (typeof res.outputTokens === "number") outputTokens = res.outputTokens;
+            if (typeof res.actualCostUsd === "number") actualCostUsd = res.actualCostUsd;
             if (typeof res.totalTokens === "number" && res.totalTokens > 0) {
               recordActualTokenUsage(spec.provider, spec.id, res.totalTokens, activeEstTokens);
             }
@@ -1708,7 +2349,16 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
               throw new Error(`${spec.id} returned invalid JSON output.`);
             }
           }
-          return text;
+          if (outputTokens === 0 && text.length > 0) {
+            outputTokens = Math.max(1, Math.ceil(text.length / 4));
+          }
+          return {
+            text,
+            inputTokens,
+            outputTokens,
+            actualCostUsd,
+            durationMs: Math.max(1, Date.now() - startedAt),
+          };
         };
 
         return opts.customExecutor
@@ -1717,28 +2367,79 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
       };
 
       let currentPassQueue = queue;
-      const maxPasses = opts.customExecutor ? 1 : 3;
+      const maxPasses = opts.maxPasses ?? (opts.customExecutor ? 1 : 3);
+      let nextPassRetryAfterMs: number | undefined;
 
       for (let pass = 0; pass < maxPasses && currentPassQueue.length > 0; pass++) {
         if (pass > 0) {
-          const baseDelay = pass === 1 ? 1400 : 2800;
-          const delayMs = baseDelay + Math.floor(Math.random() * 500);
-          await new Promise((r) => setTimeout(r, delayMs));
+          const delayMs =
+            typeof opts.retryDelayMsOverride === "number"
+              ? opts.retryDelayMsOverride
+              : computeAiRetryDelayMs({
+                  attempt: pass - 1,
+                  retryAfterMs: nextPassRetryAfterMs,
+                  baseDelayMs: 1200,
+                  maxDelayMs: 8000,
+                  jitterRatio: 0.25,
+                });
+          nextPassRetryAfterMs = undefined;
+          if (delayMs > 0) {
+            await new Promise((r) => setTimeout(r, delayMs));
+          }
         }
         const nextRetryable: ModelSpec[] = [];
         for (let i = 0; i < currentPassQueue.length; i++) {
           const spec = currentPassQueue[i];
+          // Belt-and-suspenders guard: NEVER dispatch a paid model in free_only mode.
+          if (mode === "free_only" && spec.isFree !== true) {
+            attempts.push({
+              model: spec.id,
+              provider: spec.provider,
+              ok: false,
+              errorKind: "free_only_guard",
+              error: "Blocked by Free Models Only mode (not a verified zero-price model)",
+            });
+            continue;
+          }
           const providerDisabled = getProviderHardDisableUntil(spec.provider);
           if (Date.now() < providerDisabled) {
+            attempts.push({
+              model: spec.id,
+              provider: spec.provider,
+              ok: false,
+              errorKind: "skipped",
+              error: `Skipped: ${spec.provider.toUpperCase()} credential disabled after prior auth/billing error`,
+            });
             continue;
           }
           try {
-            const text = await executeSingleSpec(spec);
+            const execOut = await executeSingleSpec(spec);
             recordModelSuccess(spec.id);
-            const fallbackUsed = attempts.some((a) => !a.ok);
-            attempts.push({ model: spec.id, provider: spec.provider, ok: true });
+            const firstFailure = attempts.find((a) => !a.ok);
+            const fallbackUsed = Boolean(firstFailure);
+            attempts.push({ model: spec.id, provider: spec.provider, ok: true, status: 200 });
+
+            // Compute exact cost & free status (never label a paid request as free!)
+            let resolvedCostUsd = execOut.actualCostUsd;
+            let isFree = false;
+            if (spec.provider === "openrouter") {
+              const est = estimateOpenRouterCostUsd(spec.id, execOut.inputTokens, execOut.outputTokens);
+              if (resolvedCostUsd === undefined) {
+                resolvedCostUsd = est.costUsd;
+              }
+              isFree = est.isFree && (resolvedCostUsd === 0);
+            }
+            lastMeta = {
+              inputTokens: execOut.inputTokens,
+              outputTokens: execOut.outputTokens,
+              actualCostUsd: resolvedCostUsd,
+              isFree,
+              durationMs: execOut.durationMs,
+              fallbackFrom: firstFailure ? `${firstFailure.provider}/${firstFailure.model}` : undefined,
+            };
+
             return {
-              text,
+              text: execOut.text,
               modelUsed: spec.id,
               providerUsed: spec.provider,
               attempts,
@@ -1746,27 +2447,54 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
             };
           } catch (err) {
             lastErr = err;
-            const info = classifyError(err);
-            recordModelFailure(spec.id, err);
+            const info = recordModelFailure(spec.id, err);
             attempts.push({
               model: spec.id,
               provider: spec.provider,
               ok: false,
-              error: info.message.slice(0, 160),
+              status: info.status,
+              errorKind: info.kind,
+              error: info.shortReason,
             });
-            // Never hammer rate-limited or billing/auth failed models again in the same request!
-            if (info.kind === "transient") {
+            recordAiUsageOutcome({
+              action: creditAction,
+              inputTokens: estimatedTokens,
+              outputTokens: 0,
+              isFree: spec.provider === "openrouter" && spec.isFree === true,
+              ok: false,
+              fallbackUsed: attempts.length > 1,
+              modelUsed: spec.id,
+              providerUsed: spec.provider,
+              error: `${info.shortReason} — ${info.message.slice(0, 140)}`,
+            });
+            // Retry only 5xx/timeout transient errors and short-window 429 bursts; never hammer 401/402/403/404/daily quota.
+            if (info.retryable) {
               nextRetryable.push(spec);
+              if (info.retryAfterMs && info.retryAfterMs <= 8_000) {
+                nextPassRetryAfterMs = Math.max(nextPassRetryAfterMs || 0, info.retryAfterMs);
+              }
             }
             const nextSpec = i + 1 < currentPassQueue.length ? currentPassQueue[i + 1] : null;
-            if (!opts.customExecutor && info.kind === "transient" && nextSpec && nextSpec.provider === spec.provider) {
-              await new Promise((r) => setTimeout(r, 420 + Math.floor(Math.random() * 220)));
+            if (
+              !opts.customExecutor &&
+              typeof opts.retryDelayMsOverride !== "number" &&
+              info.retryable &&
+              nextSpec &&
+              nextSpec.provider === spec.provider
+            ) {
+              const sameProviderDelay = computeAiRetryDelayMs({
+                attempt: 0,
+                baseDelayMs: 420,
+                maxDelayMs: 900,
+                jitterRatio: 0.25,
+              });
+              await new Promise((r) => setTimeout(r, sameProviderDelay));
             }
             if (process.env.DEBUG_AI_ROUTER === "1") {
               const hasMoreInPass = Boolean(nextSpec);
               const willRetry = !hasMoreInPass && pass + 1 < maxPasses && nextRetryable.length > 0;
               console.debug(
-                `[AI Router] mode=${mode} task=${opts.task} model=${spec.id} (${spec.provider}) unavailable [${info.kind}]${
+                `[AI Router] mode=${mode} task=${opts.task} model=${spec.id} (${spec.provider}) unavailable [${info.kind} ${info.status || ""}]${
                   hasMoreInPass
                     ? ` -> switching to ${nextSpec!.id}`
                     : willRetry
@@ -1870,14 +2598,64 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
     }
 
     if (queue.length === 0 && allCompatible.length === 0 && !lastErr) {
+      if (mode === "free_only") {
+        throw new Error(
+          `No verified free OpenRouter model is currently compatible with task "${opts.task}" (free-only mode blocks all paid models, and free access is subject to provider availability & rate limits). Refresh the OpenRouter catalogue or switch to Auto/Normal mode.`
+        );
+      }
       throw new Error(
         `No compatible AI model is configured for task "${opts.task}" with current provider keys.`
       );
     }
 
-    throw lastErr instanceof Error
-      ? lastErr
-      : new Error(String(lastErr || `All compatible models failed for ${opts.task}.`));
+    // Build accurate, deduplicated summary of every failed/skipped model so callers & users see exact causes.
+    const seenFailure = new Set<string>();
+    const uniqueFailures = attempts.filter((a) => {
+      if (a.ok) return false;
+      const key = `${a.provider}:${a.model}:${a.errorKind}:${a.status}`;
+      if (seenFailure.has(key)) return false;
+      seenFailure.add(key);
+      return true;
+    });
+    const hasKind = (k: AiAttemptRecord["errorKind"]) => uniqueFailures.some((a) => a.errorKind === k);
+    const httpStatus =
+      hasKind("rate_limit")
+        ? 429
+        : hasKind("billing")
+        ? 402
+        : hasKind("transient")
+        ? 503
+        : hasKind("auth")
+        ? 401
+        : hasKind("forbidden")
+        ? 403
+        : 502;
+    const summaryParts = uniqueFailures
+      .slice(0, 6)
+      .map((a) => `${a.provider}/${a.model} (${a.error || "failed"})`);
+    const summary = summaryParts.join("; ");
+    const headline =
+      mode === "free_only" && uniqueFailures.length > 0
+        ? `No compatible free AI model succeeded for ${opts.task} (Free Models Only blocks paid models).`
+        : hasKind("rate_limit") && !hasKind("billing") && !hasKind("auth") && !hasKind("not_found") && !hasKind("transient")
+        ? `All compatible AI models reached their rate limit for ${opts.task}.`
+        : hasKind("billing") && uniqueFailures.every((a) => a.errorKind === "billing" || a.errorKind === "skipped")
+        ? `Configured AI providers have insufficient credits/billing quota for ${opts.task}.`
+        : hasKind("auth") && uniqueFailures.every((a) => a.errorKind === "auth" || a.errorKind === "skipped")
+        ? `AI provider authentication failed for ${opts.task}. Check API key configuration.`
+        : `All compatible AI models failed for ${opts.task}.`;
+    const fullMessage = summary
+      ? `${headline} Failed: ${summary}. Retry AI or edit manually in Studio.`
+      : `${headline} Retry AI or edit manually in Studio.`;
+
+    throw new AiAllModelsFailedError({
+      task: opts.task,
+      mode,
+      attempts: uniqueFailures,
+      httpStatus,
+      summary,
+      message: fullMessage,
+    });
   };
 
   if (effectiveCacheKey) {
@@ -1885,7 +2663,15 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
     if (!out.cached && !out.deduped) {
       recordAiUsageOutcome({
         action: mapTaskToCreditAction(opts.task),
-        estimatedTokens,
+        estimatedTokens: lastMeta.inputTokens + lastMeta.outputTokens,
+        inputTokens: lastMeta.inputTokens,
+        outputTokens: lastMeta.outputTokens,
+        actualCostUsd: lastMeta.actualCostUsd,
+        isFree: lastMeta.isFree,
+        durationMs: lastMeta.durationMs,
+        ok: true,
+        fallbackUsed: Boolean(out.value.fallbackUsed),
+        fallbackFrom: lastMeta.fallbackFrom,
         modelUsed: out.value.modelUsed,
         providerUsed: out.value.providerUsed,
       });
@@ -1899,7 +2685,15 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
   const directRes = await runCore();
   recordAiUsageOutcome({
     action: mapTaskToCreditAction(opts.task),
-    estimatedTokens,
+    estimatedTokens: lastMeta.inputTokens + lastMeta.outputTokens,
+    inputTokens: lastMeta.inputTokens,
+    outputTokens: lastMeta.outputTokens,
+    actualCostUsd: lastMeta.actualCostUsd,
+    isFree: lastMeta.isFree,
+    durationMs: lastMeta.durationMs,
+    ok: true,
+    fallbackUsed: Boolean(directRes.fallbackUsed),
+    fallbackFrom: lastMeta.fallbackFrom,
     modelUsed: directRes.modelUsed,
     providerUsed: directRes.providerUsed,
   });
@@ -2058,8 +2852,13 @@ export async function probeModelsHealth(force = false): Promise<{
 export function getPublicModelCatalog(mode: AiExecutionMode = "normal") {
   const now = Date.now();
   const keys = getProviderKeys();
-  const availableModels = Object.values(MODEL_REGISTRY).filter((m) => Boolean(keys[m.provider]));
-  const videoModels = availableModels.filter((m) => m.tasks.includes("video_analysis"));
+  const allSpecs = getAllKnownModelSpecs();
+  const availableModels = allSpecs.filter((m) => Boolean(keys[m.provider]));
+  const videoModels = availableModels.filter((m) =>
+    mode === "free_only"
+      ? m.isFree === true && m.tasks.includes("text_generation")
+      : m.tasks.includes("video_analysis") || (m.provider === "openrouter" && m.isFree === true)
+  );
 
   const taskRouting = Object.fromEntries(
     (Object.keys(TASK_MODEL_PRIORITIES) as AiTaskType[]).map((task) => {
@@ -2096,6 +2895,14 @@ export function getPublicModelCatalog(mode: AiExecutionMode = "normal") {
       label: m.label,
       provider: m.provider,
       tier: m.tier,
+      isFree: m.isFree,
+      supportsVision: m.supportsVision,
+      supportsVideo: m.supportsVideo,
+      supportsAudioInput: m.supportsAudioInput,
+      supportsJson: m.supportsJson,
+      promptPricePerMillion: m.promptPricePerMillion,
+      completionPricePerMillion: m.completionPricePerMillion,
+      contextLength: m.contextLength,
       status: live.status,
       cooldownRemainingSec: live.cooldownRemainingSec,
       limitHit: live.limitHit,
@@ -2104,35 +2911,53 @@ export function getPublicModelCatalog(mode: AiExecutionMode = "normal") {
     };
   });
 
+  const autoLabel =
+    mode === "pro" || mode === "best_quality"
+      ? "Auto (Best Quality Compatible)"
+      : mode === "free_only"
+      ? "Auto (Free Models Only — Rate Limits Apply)"
+      : mode === "cheapest"
+      ? "Auto (Cheapest Compatible)"
+      : mode === "fastest"
+      ? "Auto (Fastest Compatible)"
+      : mode === "offline"
+      ? "Offline (No AI Models)"
+      : mode === "resilient"
+      ? "Auto (Smart Hybrid — AI + Local Spike Shield)"
+      : "AUTO – Best Model";
+
+  const autoDesc =
+    mode === "pro" || mode === "best_quality"
+      ? "Prioritizes highest quality compatible models across Gemini, OpenAI, Groq & OpenRouter"
+      : mode === "free_only"
+      ? "Uses strictly verified $0 OpenRouter models only — never switches to a paid model"
+      : mode === "cheapest"
+      ? "Selects the lowest-cost compatible model based on live pricing metadata"
+      : mode === "fastest"
+      ? "Selects the lowest-latency compatible model for fast turnarounds"
+      : mode === "offline"
+      ? "All AI models disabled — local editing & FFmpeg export only"
+      : mode === "resilient"
+      ? "Tries healthy non-limited AI across providers and auto-switches to local smart processing during demand spikes"
+      : "Selects the best healthy compatible model by capability, health, cost & latency";
+
   return {
     providers: {
       hasGeminiKey: keys.hasGeminiKey,
       hasOpenAiKey: keys.hasOpenAiKey,
       hasGroqKey: keys.hasGroqKey,
+      hasOpenRouterKey: keys.hasOpenRouterKey,
     },
     activeBestModel,
     modelStatuses,
     taskRouting,
+    openRouterCatalog: getOpenRouterCatalogSummary(),
     selectableModels: [
       {
         id: "auto",
-        label:
-          mode === "pro"
-            ? "Auto (Pro Flagship Best)"
-            : mode === "offline"
-            ? "Offline (No AI Models)"
-            : mode === "resilient"
-            ? "Auto (Smart Hybrid — AI + Local Spike Shield)"
-            : "Auto (Best Non-Limited AI)",
+        label: autoLabel,
         provider: "auto" as const,
-        description:
-          mode === "pro"
-            ? "Prioritizes flagship Pro-tier AI models for maximum reasoning & multimodal accuracy"
-            : mode === "offline"
-            ? "All AI models disabled — local editing & FFmpeg export only"
-            : mode === "resilient"
-            ? "Tries healthy non-limited AI across providers and auto-switches to local smart processing during demand spikes"
-            : "Auto-detects models whose limit is not hit and selects the best available one",
+        description: autoDesc,
         supportsAudio: true,
       },
       ...videoModels.map((m) => {
@@ -2143,6 +2968,13 @@ export function getPublicModelCatalog(mode: AiExecutionMode = "normal") {
           provider: m.provider,
           description: m.description,
           supportsAudio: m.supportsAudioInput || m.supportsAudioTranscription,
+          supportsVision: m.supportsVision,
+          supportsVideo: m.supportsVideo,
+          supportsJson: m.supportsJson,
+          isFree: m.isFree,
+          promptPricePerMillion: m.promptPricePerMillion,
+          completionPricePerMillion: m.completionPricePerMillion,
+          contextLength: m.contextLength,
           tier: m.tier,
           status: live.status,
           cooldownRemainingSec: live.cooldownRemainingSec,
@@ -2156,9 +2988,10 @@ export function getPublicModelCatalog(mode: AiExecutionMode = "normal") {
 export function getDetailedAiUsageSnapshot(mode: AiExecutionMode = "normal", selectedModel = "auto") {
   const now = Date.now();
   const catalog = getPublicModelCatalog(mode);
-  const providers: Array<AiProvider> = ["gemini", "groq", "openai"];
+  const providers: Array<AiProvider> = ["gemini", "groq", "openai", "openrouter"];
+  const allSpecs = getAllKnownModelSpecs();
 
-  const modelQuotaList = Object.values(MODEL_REGISTRY).map((spec) => {
+  const modelQuotaList = allSpecs.map((spec) => {
     const live = getModelLiveStatus(spec.id, now);
     const quota = getModelQuotaSnapshot(spec.provider, spec.id, now);
     return {
@@ -2169,9 +3002,15 @@ export function getDetailedAiUsageSnapshot(mode: AiExecutionMode = "normal", sel
       tier: spec.tier,
       tasks: spec.tasks,
       supportsVision: spec.supportsVision,
+      supportsVideo: Boolean(spec.supportsVideo),
       supportsAudioInput: spec.supportsAudioInput,
       supportsAudioTranscription: spec.supportsAudioTranscription,
+      supportsJson: spec.supportsJson,
       supportsTts: spec.supportsTts,
+      isFree: Boolean(spec.isFree),
+      promptPricePerMillion: spec.promptPricePerMillion ?? null,
+      completionPricePerMillion: spec.completionPricePerMillion ?? null,
+      contextLength: spec.contextLength ?? null,
       status: live.status,
       limitHit: live.limitHit,
     };
@@ -2185,7 +3024,7 @@ export function getDetailedAiUsageSnapshot(mode: AiExecutionMode = "normal", sel
     const tpmUsed = provModels.reduce((s, m) => s + m.tpmUsed, 0);
     const totalTokensToday = provModels.reduce((s, m) => s + m.rpdTokens, 0);
     const anyLimitHit = provModels.some((m) => m.limitHit || m.status === "limit_hit");
-    const allUnavailable = !cred.configured || provModels.every((m) => m.status === "unavailable");
+    const allUnavailable = !cred.configured || (provModels.length > 0 && provModels.every((m) => m.status === "unavailable"));
     const anyAvailable = provModels.some((m) => m.status === "available" || m.status === "untested");
     const maxCooldown = Math.max(
       0,
@@ -2214,7 +3053,14 @@ export function getDetailedAiUsageSnapshot(mode: AiExecutionMode = "normal", sel
 
     return {
       provider: prov,
-      label: prov === "gemini" ? "Google Gemini" : prov === "groq" ? "Groq LPU" : "OpenAI",
+      label:
+        prov === "gemini"
+          ? "Google Gemini"
+          : prov === "groq"
+          ? "Groq LPU"
+          : prov === "openrouter"
+          ? "OpenRouter"
+          : "OpenAI",
       configured: cred.configured,
       keyFingerprint: cred.keyFingerprint,
       accountScope: cred.accountScope,
@@ -2239,13 +3085,16 @@ export function getDetailedAiUsageSnapshot(mode: AiExecutionMode = "normal", sel
     providers: providerSummaries,
     taskRouting: catalog.taskRouting,
     models: modelQuotaList,
+    openRouterCatalog: catalog.openRouterCatalog,
+    recentRequests: getRecentAiRequestLog(40),
     stats: getQuotaStatsSummary(),
   };
 }
 
 export function getRouterHealthSnapshot(now = Date.now()) {
   const out: Record<string, { healthy: boolean; limitHit: boolean; status: AiModelLiveStatus; cooldownRemainingMs: number; consecutiveFailures: number; lastError?: string }> = {};
-  for (const id of Object.keys(MODEL_REGISTRY)) {
+  for (const spec of getAllKnownModelSpecs()) {
+    const id = spec.id;
     const h = getHealth(id);
     const live = getModelLiveStatus(id, now);
     out[id] = {

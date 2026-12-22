@@ -446,18 +446,30 @@ export function evaluateEffectLayersAtTime(
   };
 }
 
+export interface EffectLayersFfmpegOptions {
+  outW?: number;
+  outH?: number;
+  fps?: number;
+}
+
 /**
  * Builds deterministic FFmpeg filter expressions for stacked EffectLayers
  * so exported MP4s match the layered preview stack in order.
  */
 export function buildEffectLayersFfmpegFilters(
   layers: EffectLayer[] | undefined,
-  clipDurationSec: number
+  clipDurationSec: number,
+  options?: EffectLayersFfmpegOptions
 ): string[] {
   const safeLayers = Array.isArray(layers) ? layers : [];
   const filters: string[] = [];
+  const zoomExprFactors: string[] = [];
+  const shakeXTerms: string[] = [];
+  const shakeYTerms: string[] = [];
+  let maxShakeHeadroom = 0;
 
-  for (const layer of safeLayers) {
+  for (let idx = 0; idx < safeLayers.length; idx++) {
+    const layer = safeLayers[idx];
     if (!layer.enabled || layer.intensity <= 0) continue;
     const k = clampNum(layer.intensity, 0, 100, 50) / 100;
     const start = Math.max(0, layer.startTime || 0);
@@ -535,13 +547,56 @@ export function buildEffectLayersFfmpegFilters(
         filters.push(`gblur=sigma=${sigma}${enableClause}`);
         break;
       }
-      case 'zoom-punch':
-      case 'camera-shake':
-        // Geometric zoom/shake layers are folded into the crop/scale expression stage by the pipeline
+      case 'zoom-punch': {
+        const target = clampNum(layer.params?.zoomScale ?? 1.14, 1.0, 2.0, 1.14);
+        const amp = (target - 1) * k;
+        if (amp > 0.002) {
+          const durSafe = Math.max(0.1, end - start).toFixed(3);
+          const s = start.toFixed(2);
+          const e = end.toFixed(2);
+          zoomExprFactors.push(
+            `if(between(it\\,${s}\\,${e})\\,1+${amp.toFixed(4)}*max(0.2\\,sin(PI*(it-${s})/${durSafe}))\\,1)`
+          );
+        }
         break;
+      }
+      case 'camera-shake': {
+        const s = start.toFixed(2);
+        const e = end.toFixed(2);
+        const phase1 = (idx * 1.7).toFixed(2);
+        const phase2 = (idx * 2.3).toFixed(2);
+        const normAmpX = (0.025 * k).toFixed(4);
+        const normAmpY = (0.017 * k).toFixed(4);
+        maxShakeHeadroom = Math.max(maxShakeHeadroom, 0.06 * k);
+        shakeXTerms.push(
+          `if(between(it\\,${s}\\,${e})\\,iw*${normAmpX}*sin(it*42+${phase1})\\,0)`
+        );
+        shakeYTerms.push(
+          `if(between(it\\,${s}\\,${e})\\,ih*${normAmpY}*cos(it*37+${phase2})\\,0)`
+        );
+        break;
+      }
       default:
         break;
     }
+  }
+
+  if (zoomExprFactors.length > 0 || shakeXTerms.length > 0) {
+    const outW = Math.max(2, Math.round(Number(options?.outW) || 720));
+    const outH = Math.max(2, Math.round(Number(options?.outH) || 1280));
+    const safeFps = Math.round(clampNum(options?.fps ?? 30, 24, 60, 30));
+    const baseZ = zoomExprFactors.length > 0 ? zoomExprFactors.join('*') : '1';
+    const zExpr =
+      maxShakeHeadroom > 0
+        ? `min(2.5\\,max(${(1 + maxShakeHeadroom).toFixed(4)}\\,${baseZ}))`
+        : `min(2.5\\,${baseZ})`;
+    const xOffset = shakeXTerms.length > 0 ? `+${shakeXTerms.join('+')}` : '';
+    const yOffset = shakeYTerms.length > 0 ? `+${shakeYTerms.join('+')}` : '';
+    const xExpr = `max(0\\,min(iw-iw/zoom\\,(iw-iw/zoom)/2${xOffset}))`;
+    const yExpr = `max(0\\,min(ih-ih/zoom\\,(ih-ih/zoom)/2${yOffset}))`;
+    filters.push(
+      `fps=${safeFps},zoompan=z='${zExpr}':d=1:x='${xExpr}':y='${yExpr}':s=${outW}x${outH}:fps=${safeFps},setpts=PTS-STARTPTS`
+    );
   }
 
   return filters;
