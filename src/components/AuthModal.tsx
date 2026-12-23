@@ -14,6 +14,13 @@ import {
   GoogleSignInButton,
 } from './GoogleSignInButton';
 import { useGoogleOneTap } from '../hooks/useGoogleOneTap';
+import {
+  isSupabaseClientConfigured,
+  sendSupabasePasswordReset,
+  signInWithSupabaseEmail,
+  signInWithSupabaseGoogle,
+  signUpWithSupabaseEmail,
+} from '../lib/supabaseClient';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -51,6 +58,8 @@ export function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [resetMode, setResetMode] = useState(false);
   const [googleConfig, setGoogleConfig] = useState<GoogleAuthConfigResponse | null>(null);
 
   // Explicit account-linking state when Google email matches an existing password account
@@ -62,6 +71,8 @@ export function AuthModal({
     if (!isOpen) return;
     setMode(initialMode);
     setError(null);
+    setInfoMessage(null);
+    setResetMode(false);
     if (pendingLinkPayload) {
       setLinkingState(pendingLinkPayload);
       setLinkConsent(false);
@@ -188,14 +199,31 @@ export function AuthModal({
     e.preventDefault();
     if (submitting) return;
     setError(null);
+    setInfoMessage(null);
 
     const trimmedEmail = email.trim();
-    if (mode === 'register' && name.trim().length < 2) {
-      setError('Please enter your name (at least 2 characters).');
-      return;
-    }
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
       setError('Please enter a valid email address.');
+      return;
+    }
+
+    if (resetMode) {
+      setSubmitting(true);
+      try {
+        const res = await sendSupabasePasswordReset(trimmedEmail);
+        if (res.error) throw new Error(res.error);
+        setInfoMessage('Password reset email sent. Check your inbox for the reset link.');
+        setResetMode(false);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not send reset email.');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (mode === 'register' && name.trim().length < 2) {
+      setError('Please enter your name (at least 2 characters).');
       return;
     }
     if (password.length < 8) {
@@ -205,6 +233,41 @@ export function AuthModal({
 
     setSubmitting(true);
     try {
+      if (isSupabaseClientConfigured) {
+        const sbRes =
+          mode === 'register'
+            ? await signUpWithSupabaseEmail({ email: trimmedEmail, password, name: name.trim() })
+            : await signInWithSupabaseEmail({ email: trimmedEmail, password });
+        if (sbRes.error) {
+          throw new Error(sbRes.error);
+        }
+        if ('needsVerification' in sbRes && sbRes.needsVerification) {
+          setInfoMessage('Account created! Please check your email inbox to verify your address before signing in.');
+          setPassword('');
+          return;
+        }
+        if (sbRes.accessToken) {
+          const bridgeRes = await apiFetch('/api/auth/supabase/session', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${sbRes.accessToken}` },
+          });
+          const bridgeJson = await safeParseJson<{
+            error?: string;
+            user?: AuthUser;
+            token?: string;
+            mediaToken?: string;
+            data?: UserSavedData;
+          }>(bridgeRes);
+          if (!bridgeRes.ok || !bridgeJson.user || !bridgeJson.token) {
+            throw new Error(bridgeJson.error || 'Could not establish server session.');
+          }
+          setPassword('');
+          onAuthSuccess(bridgeJson.user, bridgeJson.token, bridgeJson.data || { presets: [] }, bridgeJson.mediaToken);
+          onClose();
+          return;
+        }
+      }
+
       const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
       const payload =
         mode === 'register'
@@ -488,6 +551,30 @@ export function AuthModal({
                 <span className="h-px flex-1 bg-[#E3EAF1]" />
               </div>
 
+              {isSupabaseClientConfigured && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    void signInWithSupabaseGoogle().then((r) => {
+                      if (r.error) setError(r.error);
+                    });
+                  }}
+                  className="w-full rounded-lg border border-[#E3EAF1] bg-white px-3 py-2 text-xs font-semibold text-[#172033] hover:border-[#1599D6] transition cursor-pointer"
+                >
+                  Continue with Google (Supabase)
+                </button>
+              )}
+
+              {infoMessage && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900"
+                >
+                  {infoMessage}
+                </div>
+              )}
+
               {error && (
                 <div
                   role="alert"
@@ -544,40 +631,70 @@ export function AuthModal({
                   </div>
                 </div>
 
-                <div>
-                  <label htmlFor="auth-password" className="block text-xs font-semibold text-[#172033] mb-1">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <Lock
-                      className="w-3.5 h-3.5 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="auth-password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                      required
-                      minLength={8}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
-                      className="hc-input w-full rounded-lg pl-9 pr-9 py-2 text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#718096] hover:text-[#172033] cursor-pointer"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                {!resetMode && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="auth-password" className="block text-xs font-semibold text-[#172033]">
+                        Password
+                      </label>
+                      {isSupabaseClientConfigured && mode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetMode(true);
+                            setError(null);
+                            setInfoMessage(null);
+                          }}
+                          className="text-[11px] font-medium text-[#1599D6] hover:underline cursor-pointer"
+                        >
+                          Forgot password?
+                        </button>
                       )}
-                    </button>
+                    </div>
+                    <div className="relative">
+                      <Lock
+                        className="w-3.5 h-3.5 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="auth-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                        required
+                        minLength={8}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 8 characters"
+                        className="hc-input w-full rounded-lg pl-9 pr-9 py-2 text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#718096] hover:text-[#172033] cursor-pointer"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {resetMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetMode(false);
+                      setError(null);
+                    }}
+                    className="text-[11px] font-medium text-[#718096] hover:text-[#172033] cursor-pointer"
+                  >
+                    ← Back to Sign In
+                  </button>
+                )}
 
                 <button
                   type="submit"
@@ -585,9 +702,13 @@ export function AuthModal({
                   className="ui-btn-primary w-full py-2.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {submitting
-                    ? mode === 'register'
+                    ? resetMode
+                      ? 'Sending Reset Link...'
+                      : mode === 'register'
                       ? 'Creating Account...'
                       : 'Signing In...'
+                    : resetMode
+                    ? 'Send Password Reset Email'
                     : mode === 'register'
                     ? 'Create Account & Sync Data'
                     : 'Sign In'}

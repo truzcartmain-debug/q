@@ -17,6 +17,7 @@ import {
   Upload,
   Zap,
 } from 'lucide-react';
+import { PRIMARY_AI_MODES, normalizePrimaryAiMode } from '../lib/aiMode';
 import type {
   AiEditStyle,
   AiExecutionMode,
@@ -88,13 +89,7 @@ const EDIT_STYLE_OPTIONS: Array<{ value: AiEditStyle; label: string; hint: strin
   },
 ];
 
-const AI_MODE_CHOICES: Array<{ id: AiExecutionMode; label: string }> = [
-  { id: 'normal', label: 'Auto' },
-  { id: 'free_only', label: 'Free Only' },
-  { id: 'pro', label: 'Pro' },
-  { id: 'ai_hunt', label: 'AI Hunt' },
-  { id: 'offline', label: 'Offline' },
-];
+const AI_MODE_CHOICES = PRIMARY_AI_MODES;
 
 export const AiEditWorkspace: React.FC<AiEditWorkspaceProps> = ({
   stage,
@@ -135,7 +130,7 @@ export const AiEditWorkspace: React.FC<AiEditWorkspaceProps> = ({
     return '';
   }, [savedOptions.templateId, savedPresets]);
 
-  const effectiveAiMode: AiExecutionMode = savedOptions.aiMode || defaultAiMode || 'normal';
+  const effectiveAiMode: AiExecutionMode = normalizePrimaryAiMode(savedOptions.aiMode || defaultAiMode);
   const isUploading = Boolean(uploadProgress?.active);
   const isAnalyzing = Boolean(analyzingStage);
 
@@ -1003,14 +998,15 @@ const SettingsFields: React.FC<SettingsFieldsProps> = ({
       </div>
 
       <div className="space-y-1.5">
-        <span className="block text-xs font-semibold text-[#172033]">AI Mode</span>
-        <div className="grid grid-cols-5 gap-1">
+        <span className="block text-xs font-semibold text-[#172033]">AI Execution Mode</span>
+        <div className="grid grid-cols-2 gap-1.5">
           {AI_MODE_CHOICES.map((m) => (
             <button
               key={m.id}
               type="button"
               onClick={() => onAiModeSelect(m.id)}
-              className={`cursor-pointer rounded-lg border px-1.5 py-1.5 text-[11px] font-semibold transition-colors ${
+              title={m.desc}
+              className={`cursor-pointer rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
                 effectiveAiMode === m.id
                   ? 'border-[#1599D6] bg-[#1599D6] text-white'
                   : 'border-[#E3EAF1] bg-[#F5F8FC] text-[#172033] hover:border-[#B9E0F4]'
@@ -1020,6 +1016,9 @@ const SettingsFields: React.FC<SettingsFieldsProps> = ({
             </button>
           ))}
         </div>
+        <p className="text-[10px] text-[#718096]">
+          {AI_MODE_CHOICES.find((m) => m.id === effectiveAiMode)?.desc}
+        </p>
       </div>
 
       <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC]">

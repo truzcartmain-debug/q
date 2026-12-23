@@ -729,7 +729,7 @@ export const PodcastStudioWorkspace: React.FC<PodcastStudioWorkspaceProps> = ({
                     : 'border-[#E3EAF1] bg-[#F0F5FA] text-[#172033] hover:border-[#1599D6] hover:text-[#172033]'
                 }`}
               >
-                AI: {aiMode === 'resilient' ? 'Smart Hybrid' : aiMode.charAt(0).toUpperCase() + aiMode.slice(1)}
+                AI: {aiMode === 'offline' ? 'Offline AI' : 'Hybrid AI'}
               </button>
             </div>
             <p className="text-[11px] text-[#718096] truncate">

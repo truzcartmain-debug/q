@@ -25,6 +25,11 @@ import {
   type BuiltInHopeTemplate,
 } from '../lib/builtInTemplates';
 import { apiFetch, safeParseJson } from '../lib/api';
+import {
+  analyzeReferenceVideo,
+  type ReferenceVideoAnalysis,
+} from '../lib/referenceVideoAnalyzer';
+import { getColorGradeCssFilter } from '../lib/templateValidation';
 
 type TemplatesSubTab = 'marketplace' | 'builtin' | 'mine' | 'ai-creator';
 
@@ -92,10 +97,14 @@ export const TemplatesHubPage: React.FC<TemplatesHubPageProps> = ({
   const [creatorInput, setCreatorInput] = useState('');
   const [referenceSummary, setReferenceSummary] = useState('');
   const [referenceFilename, setReferenceFilename] = useState('');
+  const [referenceAnalysis, setReferenceAnalysis] = useState<ReferenceVideoAnalysis | null>(null);
+  const [referenceBusy, setReferenceBusy] = useState(false);
   const [creatorHistory, setCreatorHistory] = useState<CreatorChatMessage[]>([]);
   const [creatorBusy, setCreatorBusy] = useState(false);
   const [draftTemplate, setDraftTemplate] = useState<Record<string, unknown> | null>(null);
   const [draftRationale, setDraftRationale] = useState('');
+  const [draftObservations, setDraftObservations] = useState<string[]>([]);
+  const [draftWarnings, setDraftWarnings] = useState<string[]>([]);
   const [draftModelUsed, setDraftModelUsed] = useState('');
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<any>(null);
@@ -309,25 +318,27 @@ export const TemplatesHubPage: React.FC<TemplatesHubPageProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleReferenceFile = (file: File | null) => {
+  const handleReferenceFile = async (file: File | null) => {
     if (!file) return;
     setReferenceFilename(file.name);
-    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-    const video = document.createElement('video');
-    video.preload = 'metadata';
-    const url = URL.createObjectURL(file);
-    video.onloadedmetadata = () => {
-      const duration = Number.isFinite(video.duration) ? video.duration.toFixed(1) : 'unknown';
-      setReferenceSummary(
-        `Reference file: ${file.name} (${sizeMb} MB, ${video.videoWidth}x${video.videoHeight}, ${duration}s, type: ${file.type || 'video'})`
-      );
-      URL.revokeObjectURL(url);
-    };
-    video.onerror = () => {
+    setReferenceBusy(true);
+    setStatusBanner(null);
+    try {
+      const analysis = await analyzeReferenceVideo(file, 6);
+      setReferenceAnalysis(analysis);
+      setReferenceSummary(analysis.summaryText);
+      if (!creatorInput.trim()) {
+        setCreatorInput(
+          `Analyze this reference video and recreate its ${analysis.colorMood} lighting, ${analysis.pacingLabel} pacing, caption style, and ${analysis.aspectRatio} layout as an editable Hope Clips template.`
+        );
+      }
+    } catch {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      setReferenceAnalysis(null);
       setReferenceSummary(`Reference file: ${file.name} (${sizeMb} MB, type: ${file.type || 'video'})`);
-      URL.revokeObjectURL(url);
-    };
-    video.src = url;
+    } finally {
+      setReferenceBusy(false);
+    }
   };
 
   const toggleVoiceInput = () => {
@@ -375,6 +386,25 @@ export const TemplatesHubPage: React.FC<TemplatesHubPageProps> = ({
         body: JSON.stringify({
           message: prompt,
           referenceSummary,
+          referenceMetrics: referenceAnalysis
+            ? {
+                aspectRatio: referenceAnalysis.aspectRatio,
+                durationSec: referenceAnalysis.durationSec,
+                colorMood: referenceAnalysis.colorMood,
+                avgBrightness: referenceAnalysis.avgBrightness,
+                avgContrast: referenceAnalysis.avgContrast,
+                avgSaturation: referenceAnalysis.avgSaturation,
+                pacingLabel: referenceAnalysis.pacingLabel,
+                pacingScore: referenceAnalysis.pacingScore,
+                dominantPalette: referenceAnalysis.dominantPalette,
+              }
+            : undefined,
+          referenceFrames: referenceAnalysis
+            ? referenceAnalysis.frames.map((f) => ({
+                mimeType: f.mimeType,
+                dataBase64: f.dataBase64,
+              }))
+            : undefined,
           currentTemplate: draftTemplate,
           history: nextHistory,
         }),
@@ -384,6 +414,9 @@ export const TemplatesHubPage: React.FC<TemplatesHubPageProps> = ({
         reply?: string;
         rationale?: string;
         modelUsed?: string;
+        framesAnalyzed?: number;
+        analysisObservations?: string[];
+        validationWarnings?: string[];
         template?: Record<string, unknown>;
         error?: string;
       }>(res);
@@ -399,12 +432,18 @@ export const TemplatesHubPage: React.FC<TemplatesHubPageProps> = ({
       }
       setDraftTemplate(data.template);
       setDraftRationale(data.rationale || '');
+      setDraftObservations(Array.isArray(data.analysisObservations) ? data.analysisObservations : []);
+      setDraftWarnings(Array.isArray(data.validationWarnings) ? data.validationWarnings : []);
       setDraftModelUsed(data.modelUsed || '');
       setCreatorHistory((prev) => [
         ...prev,
         {
           role: 'assistant',
-          text: data.reply || 'Updated your Hope Clips template preview.',
+          text:
+            (data.reply || 'Updated your Hope Clips template preview.') +
+            (data.framesAnalyzed && data.framesAnalyzed > 0
+              ? ` (Analyzed ${data.framesAnalyzed} video frames.)`
+              : ''),
           modelUsed: data.modelUsed,
         },
       ]);
@@ -796,9 +835,45 @@ export const TemplatesHubPage: React.FC<TemplatesHubPageProps> = ({
               </label>
             </div>
 
-            {referenceFilename && (
+            {referenceBusy && (
               <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
-                Using reference metadata: <span className="font-semibold">{referenceFilename}</span>
+                Sampling keyframes, lighting, color palette &amp; pacing from <span className="font-semibold">{referenceFilename}</span>...
+              </div>
+            )}
+
+            {referenceFilename && !referenceBusy && (
+              <div className="mt-3 space-y-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-950">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Reference analyzed: <span className="font-semibold">{referenceFilename}</span>
+                    {referenceAnalysis ? ` · ${referenceAnalysis.aspectRatio} · ${referenceAnalysis.durationSec}s · ${referenceAnalysis.pacingLabel} pacing` : ''}
+                  </span>
+                  {referenceAnalysis && referenceAnalysis.dominantPalette.length > 0 && (
+                    <span className="inline-flex items-center gap-1" title="Extracted dominant palette">
+                      {referenceAnalysis.dominantPalette.map((hex) => (
+                        <span
+                          key={hex}
+                          className="h-3.5 w-3.5 rounded border border-white shadow-xs"
+                          style={{ backgroundColor: hex }}
+                          title={hex}
+                        />
+                      ))}
+                    </span>
+                  )}
+                </div>
+                {referenceAnalysis && referenceAnalysis.frames.length > 0 && (
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {referenceAnalysis.frames.map((fr, idx) => (
+                      <div key={idx} className="overflow-hidden rounded border border-sky-200/80 bg-slate-900">
+                        <img
+                          src={fr.dataUrl}
+                          alt={`Frame ${idx + 1} at ${fr.timestampSec}s`}
+                          className="h-12 w-full object-cover"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -887,12 +962,87 @@ export const TemplatesHubPage: React.FC<TemplatesHubPageProps> = ({
               </div>
             ) : (
               <div className="mt-4 flex flex-1 flex-col space-y-3">
-                <div className="rounded-xl bg-[#0D1117] p-4 text-slate-100">
+                {/* Live Interactive Template Test-Clip Preview */}
+                {(() => {
+                  const s = (draftTemplate.settings as Record<string, unknown>) || {};
+                  const gradeFilter = getColorGradeCssFilter(String(s.colorGrade || 'natural-clean'));
+                  const highlight = String(s.captionHighlightColor || '#facc15');
+                  const capY = Math.min(86, Math.max(14, Number(s.captionYPct) || 72));
+                  const upper = Boolean(s.captionUppercase);
+                  const sizePct = Math.min(130, Math.max(75, Number(s.captionFontSizePct) || 100));
+                  const sampleFrame = referenceAnalysis?.frames?.[Math.floor(referenceAnalysis.frames.length / 2)]?.dataUrl;
+                  return (
+                    <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
+                      <div
+                        className={`relative mx-auto overflow-hidden ${
+                          draftTemplate.aspectRatio === '16:9'
+                            ? 'aspect-video w-full'
+                            : draftTemplate.aspectRatio === '1:1'
+                            ? 'aspect-square max-h-56'
+                            : 'aspect-[9/16] max-h-64'
+                        }`}
+                      >
+                        {sampleFrame ? (
+                          <img
+                            src={sampleFrame}
+                            alt="Template test-clip preview"
+                            className="h-full w-full object-cover transition-all"
+                            style={{ filter: gradeFilter }}
+                          />
+                        ) : (
+                          <div
+                            className="h-full w-full"
+                            style={{
+                              filter: gradeFilter,
+                              background:
+                                'radial-gradient(circle at 30% 30%, #1e3a5f, #0f172a 65%, #020617 100%)',
+                            }}
+                          />
+                        )}
+                        <div className="pointer-events-none absolute inset-x-3 text-center" style={{ top: `${capY}%`, transform: 'translateY(-50%)' }}>
+                          <span
+                            className={`inline-block rounded px-2 py-1 font-extrabold leading-tight shadow ${
+                              s.captionStyle === 'karaoke-box'
+                                ? 'bg-black/75 text-white'
+                                : s.captionStyle === 'minimal-clean'
+                                ? 'bg-transparent text-white drop-shadow'
+                                : 'bg-black/45 text-white'
+                            } ${upper ? 'uppercase tracking-wide' : ''}`}
+                            style={{ fontSize: `${Math.round(13 * (sizePct / 100))}px` }}
+                          >
+                            Sample{' '}
+                            <span style={{ color: highlight }}>caption</span>{' '}
+                            preview
+                          </span>
+                        </div>
+                        <div className="absolute left-2 top-2 flex gap-1">
+                          {Boolean(s.autoZoomEnabled) && (
+                            <span className="rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              Zoom {String(s.zoomIntensity || 1.1)}x
+                            </span>
+                          )}
+                          {Boolean(s.flashEnabled) && (
+                            <span className="rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                              Flash
+                            </span>
+                          )}
+                          {Boolean(s.shakeEnabled) && (
+                            <span className="rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                              Shake
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div className="rounded-xl bg-[#0D1117] p-3.5 text-slate-100">
                   <div className="flex items-center justify-between text-[11px] text-sky-400">
                     <span className="uppercase">{String(draftTemplate.category || 'custom')}</span>
-                    <span>{String(draftTemplate.aspectRatio || '9:16')}</span>
+                    <span>{String(draftTemplate.aspectRatio || '9:16')} · {String(draftTemplate.videoMode || 'standard')}</span>
                   </div>
-                  <h4 className="mt-1.5 text-base font-bold text-white">
+                  <h4 className="mt-1 text-base font-bold text-white">
                     {String(draftTemplate.name || 'Custom AI Template')}
                   </h4>
                   <p className="mt-1 text-xs text-slate-300">{String(draftTemplate.description || '')}</p>
@@ -903,8 +1053,25 @@ export const TemplatesHubPage: React.FC<TemplatesHubPageProps> = ({
                   )}
                 </div>
 
+                {draftObservations.length > 0 && (
+                  <div className="rounded-lg border border-sky-100 bg-sky-50/60 p-2.5 text-xs text-slate-700">
+                    <p className="font-semibold text-sky-900">Reference Analysis Notes</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px]">
+                      {draftObservations.map((obs, idx) => (
+                        <li key={idx}>{obs}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {draftWarnings.length > 0 && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900">
+                    Validated &amp; adjusted: {draftWarnings.join(' · ')}
+                  </div>
+                )}
+
                 {draftRationale && (
-                  <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{draftRationale}</p>
+                  <p className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">{draftRationale}</p>
                 )}
 
                 <div className="flex flex-wrap gap-1.5">

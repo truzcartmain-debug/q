@@ -144,7 +144,7 @@ export async function fetchAndResearchUrl(
       method: "GET",
       redirect: "manual",
       headers: {
-        "User-Agent": "KlipCut-AI-Hunt-Research/1.0",
+        "User-Agent": "HopeClips-AI-Hunt-Research/1.0",
         Accept: "text/html,application/json,text/plain;q=0.9",
       },
       signal: controller.signal,

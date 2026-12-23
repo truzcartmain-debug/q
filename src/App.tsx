@@ -22,6 +22,7 @@ import { PublishPage } from './components/PublishPage';
 import { AiHubPage } from './components/AiHubPage';
 import { AiEditDrawer, type AiEditRunOptions } from './components/AiEditDrawer';
 import { AiEditWorkspace } from './components/AiEditWorkspace';
+import { FindViralClipsWorkspace } from './components/FindViralClipsWorkspace';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -357,12 +358,10 @@ export default function App() {
           ? 'gemini-3.5-flash-lite'
           : rawSaved;
       const rawMode = localStorage.getItem('klipcut_ai_mode');
-      if (rawMode === 'pro' || rawMode === 'offline' || rawMode === 'resilient' || rawMode === 'normal') {
-        savedMode = rawMode;
-      }
+      savedMode = rawMode === 'offline' ? 'offline' : 'hybrid';
     } catch {
       savedModel = 'auto';
-      savedMode = 'normal';
+      savedMode = 'hybrid';
     }
     setSelectedAiModelHeader(savedModel);
     setSelectedAiModeHeader(savedMode);
@@ -795,18 +794,7 @@ export default function App() {
 
   const handleAiModeChange = useCallback(
     (nextMode: AiExecutionMode) => {
-      const validModes: AiExecutionMode[] = [
-        'normal',
-        'pro',
-        'offline',
-        'resilient',
-        'free_only',
-        'cheapest',
-        'fastest',
-        'best_quality',
-        'ai_hunt',
-      ];
-      const cleaned: AiExecutionMode = validModes.includes(nextMode) ? nextMode : 'normal';
+      const cleaned: AiExecutionMode = nextMode === 'offline' ? 'offline' : 'hybrid';
       setSelectedAiModeHeader(cleaned);
       try {
         localStorage.setItem('klipcut_ai_mode', cleaned);
@@ -1045,25 +1033,16 @@ export default function App() {
               const rawPref = localStorage.getItem('klipcut_ai_model');
               localPref = rawPref ? rawPref.trim() : null;
               const rawMode = localStorage.getItem('klipcut_ai_mode');
-              if (
-                rawMode === 'pro' ||
-                rawMode === 'offline' ||
-                rawMode === 'resilient' ||
-                rawMode === 'normal' ||
-                rawMode === 'free_only' ||
-                rawMode === 'cheapest' ||
-                rawMode === 'fastest' ||
-                rawMode === 'best_quality' ||
-                rawMode === 'ai_hunt'
-              ) {
-                localModePref = rawMode;
+              if (rawMode) {
+                localModePref = rawMode === 'offline' ? 'offline' : 'hybrid';
               }
             } catch {
               localPref = null;
               localModePref = null;
             }
             const resolved = localPref || modelData.selectedModel;
-            const resolvedMode = localModePref || modelData.selectedMode || 'normal';
+            const resolvedMode: AiExecutionMode =
+              (localModePref || modelData.selectedMode) === 'offline' ? 'offline' : 'hybrid';
             setSelectedAiModelHeader(resolved);
             setSelectedAiModeHeader(resolvedMode);
             setSettings((prev) => ({ ...prev, aiModel: resolved, aiMode: resolvedMode }));
@@ -1129,17 +1108,7 @@ export default function App() {
               const rawUserModel = userDataRes.data.settings.aiModel;
               const userModel = rawUserModel && rawUserModel.trim() ? rawUserModel.trim() : 'auto';
               const rawUm = userDataRes.data.settings.aiMode;
-              const userMode: AiExecutionMode =
-                rawUm === 'pro' ||
-                rawUm === 'offline' ||
-                rawUm === 'resilient' ||
-                rawUm === 'free_only' ||
-                rawUm === 'cheapest' ||
-                rawUm === 'fastest' ||
-                rawUm === 'best_quality' ||
-                rawUm === 'ai_hunt'
-                  ? rawUm
-                  : 'normal';
+              const userMode: AiExecutionMode = rawUm === 'offline' ? 'offline' : 'hybrid';
               setSelectedAiModelHeader(userModel);
               setSelectedAiModeHeader(userMode);
               setSettings({
@@ -1588,6 +1557,13 @@ export default function App() {
           settings: analysisPayload,
           attempts: latestAttempts,
         });
+        if (runOpts?.source === 'ai-edit') {
+          navigateTo('ai-edit', {
+            projectId,
+            aiEditStage: 'configure',
+            preservePrevious: true,
+          });
+        }
         refreshAiModelsCatalog(cfg.aiMode || 'normal');
       } finally {
         setAnalyzingStage(null);
@@ -2574,7 +2550,7 @@ export default function App() {
     if (parsed.presets.length === 0) {
       return {
         imported: [],
-        error: parsed.error || 'Could not find a valid KlipCut preset in this file.',
+        error: parsed.error || 'Could not find a valid Hope Clips preset in this file.',
       };
     }
 
@@ -3811,40 +3787,21 @@ export default function App() {
                   Edit Manually in Studio
                 </button>
               )}
-              {(settings.aiMode || 'normal') !== 'free_only' && (
+              {settings.aiMode === 'offline' ? (
                 <button
                   type="button"
-                  onClick={() => handleAiModeChange('free_only')}
-                  className="ui-btn-secondary px-2.5 py-1 rounded-md border-emerald-200 text-emerald-700 font-semibold cursor-pointer"
-                >
-                  Free Models Only
-                </button>
-              )}
-              {(settings.aiMode || 'normal') !== 'ai_hunt' && (
-                <button
-                  type="button"
-                  onClick={() => handleAiModeChange('ai_hunt')}
-                  className="ui-btn-secondary px-2.5 py-1 rounded-md border-[#B9E0F4] text-[#1599D6] font-semibold cursor-pointer"
-                >
-                  Use AI Hunt Mode
-                </button>
-              )}
-              {(settings.aiMode || 'normal') !== 'resilient' && (
-                <button
-                  type="button"
-                  onClick={() => handleAiModeChange('resilient')}
+                  onClick={() => handleAiModeChange('hybrid')}
                   className="ui-btn-primary px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer"
                 >
-                  Use Smart Hybrid Mode
+                  Switch to Hybrid AI
                 </button>
-              )}
-              {(settings.aiMode || 'normal') !== 'offline' && (
+              ) : (
                 <button
                   type="button"
                   onClick={() => handleAiModeChange('offline')}
-                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-red-800/70 text-red-200 font-semibold cursor-pointer"
+                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-red-200 text-red-700 font-semibold cursor-pointer"
                 >
-                  Offline Mode (No AI)
+                  Switch to Offline AI
                 </button>
               )}
               <button
@@ -4006,6 +3963,31 @@ export default function App() {
             aiProviderStatus={aiProviderStatus}
             onOpenAiUsageDashboard={() => setAiUsageModalOpen(true)}
             onNavigateTab={handleNavigateTab}
+          />
+        )}
+
+        {activeTab === 'find-viral-clips' && (
+          <FindViralClipsWorkspace
+            projects={projects}
+            activeProjectId={activeProjectId}
+            settings={settings}
+            onSettingsChange={handleSettingsChange}
+            autoAnalyze={autoAnalyze}
+            onAutoAnalyzeChange={handleAutoAnalyzeChange}
+            savedPresets={savedPresets}
+            selectedPresetId={selectedUploadPresetId}
+            onSelectPresetId={handleSelectUploadPresetId}
+            onSelectProject={(projectId) => setActiveProjectId(projectId)}
+            onStartAnalysis={async (projectId, nextSettings) => {
+              await runAnalysis(projectId, nextSettings);
+            }}
+            onUploadFile={(file) => {
+              void handleUploadFile(file, { skipAutoAnalyze: true }).then((proj) => {
+                if (proj) setActiveProjectId(proj.id);
+              });
+            }}
+            onBackToLibrary={() => handleNavigateTab('library')}
+            analyzingStage={analyzingStage}
           />
         )}
 

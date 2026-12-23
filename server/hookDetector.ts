@@ -19,6 +19,7 @@ import {
 } from "../src/lib/hookRanking.ts";
 import {
   getProviderKeys,
+  isHybridLikeMode,
   type AiExecutionMode,
   type AiTaskType,
   type TaskCompatibilityRequirements,
@@ -497,7 +498,7 @@ Return JSON strictly adhering to the schema:
     const canDropAudio =
       Boolean(evidence.audioPart) &&
       (evidence.frameParts.length > 0 || Boolean(evidence.openingTranscript)) &&
-      (effectiveMode === "resilient" || !deps.isRetryableError(primaryErr));
+      (isHybridLikeMode(effectiveMode) || !deps.isRetryableError(primaryErr));
     if (!canDropAudio) {
       throw primaryErr;
     }
@@ -928,7 +929,7 @@ MISSION: Find 3 to 6 standalone short-form clips across this video whose VERY FI
       const canDropAudio =
         Boolean(fullAudioPart) &&
         (frameParts.length > 0 || Boolean(existingTranscript)) &&
-        (effectiveMode === "resilient" || !deps.isRetryableError(primaryErr));
+        (isHybridLikeMode(effectiveMode) || !deps.isRetryableError(primaryErr));
       if (!canDropAudio) throw primaryErr;
       const resp = await deps.runTaskWithFallback({
         task: "video_analysis",

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 
-export type AuthProviderId = 'password' | 'google';
+export type AuthProviderId = 'password' | 'google' | 'supabase';
 
 export interface AuthUserRecord {
   id: string;

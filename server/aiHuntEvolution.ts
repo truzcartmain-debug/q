@@ -349,9 +349,9 @@ export function getPriorityOrderForRouter(task: string, mode: string): string[] 
     }
   }
 
-  // In explicit AI Hunt execution mode, independently order remaining accessible
-  // candidates using AI Hunt's persistent memory, registry, and configured policy.
-  if (mode === "ai_hunt") {
+  // Hybrid AI transparently uses AI Hunt's persistent memory, registry, and
+  // configured policy (legacy "ai_hunt" aliases are normalized to Hybrid too).
+  if (mode === "hybrid" || mode === "resilient" || mode === "ai_hunt") {
     const ranked = getTaskRankings(huntTask, {
       policy: settings.selectionPolicy,
       limit: 12,

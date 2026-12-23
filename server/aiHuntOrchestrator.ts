@@ -368,7 +368,7 @@ async function askOrchestratorLlm(
 
   const allowedKeys = new Set(shortlist.map((c) => c.modelKey));
   const prompt = [
-    `You are AI Hunt's independent model-selection orchestrator for KlipCut.`,
+    `You are AI Hunt's independent model-selection orchestrator for Hope Clips.`,
     `Task: ${task} | Video category: ${videoCategory} | Policy: ${policy}`,
     `Choose the single best candidate modelKey strictly from the verified shortlist below.`,
     `Shortlist JSON: ${JSON.stringify(shortlist)}`,

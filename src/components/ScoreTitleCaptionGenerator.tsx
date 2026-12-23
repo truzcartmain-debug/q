@@ -444,8 +444,38 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                       )}
                     </button>
                   </div>
-                  <p className="text-xs font-semibold text-slate-50 leading-snug">{opt.title}</p>
+                  <p className="text-xs font-semibold text-[#172033] leading-snug">{opt.title}</p>
                 </div>
+
+                {opt.description && opt.description.trim() !== (opt.socialCaption || opt.caption || '').trim() && (
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#718096]">
+                        Description
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => markCopied(`opt-desc-${idx}`, opt.description || '')}
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-[#718096] hover:text-[#172033] cursor-pointer"
+                      >
+                        {copiedKey === `opt-desc-${idx}` ? (
+                          <>
+                            <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                            <span className="text-emerald-700">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-2.5 h-2.5" aria-hidden="true" />
+                            <span>Copy Description</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-[#334155] leading-relaxed bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1.5">
+                      {opt.description}
+                    </p>
+                  </div>
+                )}
 
                 {fullCaption && (
                   <div className="space-y-0.5">

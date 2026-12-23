@@ -80,6 +80,7 @@ interface QuotaStoreFile {
   buckets: Record<string, UsageBucketState>;
   modelHealth: Record<string, PersistedModelHealth>;
   providerHardDisableUntil: Partial<Record<QuotaProvider, number>>;
+  providerRateLimitUntil?: Partial<Record<QuotaProvider, number>>;
   stats: {
     cacheHits: number;
     dedupHits: number;
@@ -93,6 +94,7 @@ const observedOrgByProvider = new Map<QuotaProvider, string>();
 const buckets = new Map<string, UsageBucketState>();
 const persistedHealth = new Map<string, PersistedModelHealth>();
 const providerHardDisableMap = new Map<QuotaProvider, number>();
+const providerRateLimitMap = new Map<QuotaProvider, number>();
 
 const inFlightDedup = new Map<string, Promise<unknown>>();
 const responseCache = new Map<string, { value: unknown; expiresAt: number }>();
@@ -459,6 +461,20 @@ export function setProviderHardDisableUntil(provider: QuotaProvider, until: numb
   schedulePersist();
 }
 
+export function getProviderRateLimitCooldownUntil(provider: QuotaProvider): number {
+  return providerRateLimitMap.get(provider) || 0;
+}
+
+export function setProviderRateLimitCooldownUntil(provider: QuotaProvider, until: number): void {
+  if (until <= 0) {
+    providerRateLimitMap.delete(provider);
+  } else {
+    const prev = providerRateLimitMap.get(provider) || 0;
+    providerRateLimitMap.set(provider, Math.max(prev, until));
+  }
+  schedulePersist();
+}
+
 export function getEffectiveLimitsForModel(
   provider: QuotaProvider,
   modelId: string,
@@ -509,6 +525,15 @@ export function checkQuotaPreFlight(
   const provHard = getProviderHardDisableUntil(provider);
   if (now < provHard) {
     return { allowed: false, reason: `${provider.toUpperCase()} credential disabled until reset.`, retryAt: provHard };
+  }
+
+  const provRateLimit = getProviderRateLimitCooldownUntil(provider);
+  if (now < provRateLimit) {
+    return {
+      allowed: false,
+      reason: `${provider.toUpperCase()} provider rate-limit cooldown active.`,
+      retryAt: provRateLimit,
+    };
   }
 
   const h = getPersistedHealth(modelId);
@@ -657,8 +682,10 @@ export function clearQuotaCooldowns(opts?: { modelId?: string; provider?: QuotaP
     }
     if (opts?.provider) {
       providerHardDisableMap.delete(opts.provider);
+      providerRateLimitMap.delete(opts.provider);
     } else {
       providerHardDisableMap.clear();
+      providerRateLimitMap.clear();
     }
   }
   schedulePersist();
@@ -683,6 +710,7 @@ export function flushQuotaPersistSync(): void {
       buckets: Object.fromEntries(buckets.entries()),
       modelHealth: Object.fromEntries(persistedHealth.entries()),
       providerHardDisableUntil: Object.fromEntries(providerHardDisableMap.entries()),
+      providerRateLimitUntil: Object.fromEntries(providerRateLimitMap.entries()),
       stats: { cacheHits, dedupHits },
     };
     fs.mkdirSync(path.dirname(quotaPersistPath), { recursive: true });
@@ -723,6 +751,13 @@ export function initQuotaStore(workRoot: string): void {
       for (const [p, until] of Object.entries(parsed.providerHardDisableUntil)) {
         if (typeof until === "number" && until > Date.now()) {
           providerHardDisableMap.set(p as QuotaProvider, until);
+        }
+      }
+    }
+    if (parsed.providerRateLimitUntil) {
+      for (const [p, until] of Object.entries(parsed.providerRateLimitUntil)) {
+        if (typeof until === "number" && until > Date.now()) {
+          providerRateLimitMap.set(p as QuotaProvider, until);
         }
       }
     }
@@ -768,6 +803,16 @@ export function getModelQuotaSnapshot(provider: QuotaProvider, modelId: string, 
     tokExhaustedReset
   );
   const nextResetAt = activeCooldownUntil;
+  const hasVerifiedHeaders =
+    limits.remainingRequests !== undefined || limits.remainingTokens !== undefined;
+  const hasObservedEvents = Boolean(
+    h.lastSuccessAt || h.lastFailureAt || activeCooldownUntil > now || acctMetrics.totalRequestsLifetime > 0
+  );
+  const limitSource: "verified" | "observed" | "estimated" = hasVerifiedHeaders
+    ? "verified"
+    : hasObservedEvents
+    ? "observed"
+    : "estimated";
 
   return {
     provider,
@@ -775,6 +820,7 @@ export function getModelQuotaSnapshot(provider: QuotaProvider, modelId: string, 
     configured: cred.configured,
     keyFingerprint: cred.keyFingerprint,
     accountScope: cred.accountScope,
+    limitSource,
     rpmUsed: Math.max(acctMetrics.rpmUsed, keyMetrics.rpmUsed),
     rpmLimit: limits.rpm,
     rpdUsed: Math.max(acctMetrics.rpdUsed, keyMetrics.rpdUsed),
@@ -801,6 +847,7 @@ export function _resetQuotaStoreForTests(): void {
   buckets.clear();
   persistedHealth.clear();
   providerHardDisableMap.clear();
+  providerRateLimitMap.clear();
   inFlightDedup.clear();
   responseCache.clear();
   dedupHits = 0;

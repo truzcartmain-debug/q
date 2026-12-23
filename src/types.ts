@@ -257,6 +257,8 @@ export interface SplitFacecamCandidate {
 
 export interface AiRewriteOption {
   title: string;
+  description?: string;
+  socialCaption?: string;
   caption?: string;
   hashtags?: string[];
   hook: string;
@@ -716,6 +718,26 @@ export interface ClipCandidate {
   campaignManualRuleMarks?: Record<string, CampaignRuleStatus>;
   thumbnailUrl?: string;
   isCustom?: boolean;
+  /** Phase 1: Automated editing decision validation & refinement report */
+  qualityReport?: {
+    score: number;
+    passed: boolean;
+    issues: string[];
+    refinementsApplied: string[];
+    validatedAt: string;
+  };
+  /** Phase 2: Dedicated platform-aware social content generated from actual clip transcript */
+  socialContent?: {
+    videoTitle: string;
+    videoDescription: string;
+    socialCaption: string;
+    hashtags: string[];
+    platform: 'youtube' | 'instagram' | 'tiktok';
+    strongestMoment?: string;
+    emotionalContext?: string;
+    generatedAt: string;
+    modelUsed?: string;
+  };
 }
 
 export interface TranscriptLine {
@@ -729,6 +751,7 @@ export type VideoMode = 'standard' | 'streamer' | 'gaming-hook';
 
 export type AiExecutionMode =
   | 'normal'
+  | 'hybrid'
   | 'pro'
   | 'offline'
   | 'resilient'
@@ -946,6 +969,10 @@ export interface AnalysisSettings {
   aiModel?: string;
   autoApplyAiEdits?: boolean;
   autoSfx?: boolean;
+  includeCaptions?: boolean;
+  includeSmartZoom?: boolean;
+  generateTitleDescriptionOnce?: boolean;
+  maxCostPerTaskUsd?: number;
   presetId?: string;
   presetName?: string;
   presetConfig?: Partial<ClipPresetSettings>;

@@ -29,6 +29,7 @@ export type WorkspaceTab =
   | 'transcript'
   | 'ai-hunt'
   | 'ai-rankings'
+  | 'find-viral-clips'
   | 'exports';
 
 interface TopBarProps {
@@ -48,6 +49,7 @@ interface TopBarProps {
 
 function resolvePrimaryActive(activeTab: WorkspaceTab): WorkspaceTab {
   if (activeTab === 'ai-hunt' || activeTab === 'ai-rankings') return 'ai-hub';
+  if (activeTab === 'find-viral-clips') return 'library';
   if (activeTab === 'exports') return 'publish';
   if (
     activeTab === 'quick-edit' ||

@@ -884,12 +884,13 @@ export function AiHuntDashboard() {
                 className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
               >
                 <option value="">All AI Modes</option>
-                <option value="ai_hunt">AI Hunt</option>
-                <option value="normal">AUTO – Best</option>
-                <option value="free_only">Free Only</option>
-                <option value="pro">Pro Mode</option>
-                <option value="resilient">Resilient Auto</option>
-                <option value="offline">Offline</option>
+                <option value="hybrid">Hybrid AI</option>
+                <option value="offline">Offline AI</option>
+                <option value="ai_hunt">Legacy: AI Hunt</option>
+                <option value="normal">Legacy: Auto</option>
+                <option value="free_only">Legacy: Free Only</option>
+                <option value="pro">Legacy: Pro</option>
+                <option value="resilient">Legacy: Resilient</option>
               </select>
               <select
                 aria-label="Filter executions by status"

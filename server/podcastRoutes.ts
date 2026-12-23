@@ -1132,7 +1132,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
         `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
           q
         )}&gsrlimit=10&prop=imageinfo&iiprop=url|mime|thumbmime&iiurlwidth=640&format=json&origin=*`,
-        { headers: { "User-Agent": "KlipCutStudio/1.0" } }
+        { headers: { "User-Agent": "HopeClipsStudio/1.0" } }
       );
       if (wikiResp.ok) {
         const wikiData = (await wikiResp.json()) as {
@@ -1191,7 +1191,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
     if (!isSafeRemoteHttpsUrl(downloadUrl)) {
       throw new Error("Invalid stock media URL.");
     }
-    const resp = await fetch(downloadUrl, { headers: { "User-Agent": "KlipCutStudio/1.0" } });
+    const resp = await fetch(downloadUrl, { headers: { "User-Agent": "HopeClipsStudio/1.0" } });
     if (!resp.ok) {
       throw new Error(`Stock server returned HTTP ${resp.status}.`);
     }
@@ -1667,7 +1667,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
             reasoningModelUsed = aiResp.modelUsed;
             visionModelUsed = imageFrameParts.length > 0 ? aiResp.modelUsed : undefined;
           } catch (aiErr) {
-            if (effectiveMode === "resilient") {
+            if (effectiveMode === "hybrid" || effectiveMode === "resilient") {
               usedLocalFallback = true;
             } else {
               throw aiErr;
@@ -2041,7 +2041,7 @@ export function registerPodcastRoutes(app: express.Express, deps: PodcastRoutesD
     }
 
     const keys = getProviderKeys();
-    if (!keys.hasGeminiKey && !keys.hasOpenAiKey && !keys.hasGroqKey && effectiveMode !== "resilient") {
+    if (!keys.hasGeminiKey && !keys.hasOpenAiKey && !keys.hasGroqKey && effectiveMode !== "hybrid" && effectiveMode !== "resilient") {
       res.status(400).json({
         error:
           "Configure at least one AI provider key (GEMINI_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY), or switch to Smart Hybrid mode.",

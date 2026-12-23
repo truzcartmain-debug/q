@@ -34,6 +34,7 @@ const VALID_TABS = new Set<WorkspaceTab>([
   'transcript',
   'ai-hunt',
   'ai-rankings',
+  'find-viral-clips',
   'exports',
 ]);
 
@@ -198,6 +199,8 @@ export function formatTabLabel(tab: WorkspaceTab): string {
       return 'Podcast Studio';
     case 'transcript':
       return 'Transcript';
+    case 'find-viral-clips':
+      return 'Find Viral Clips';
     default:
       return 'Library';
   }

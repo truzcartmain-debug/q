@@ -283,3 +283,49 @@ test("Healthy rolling reset headers do not report a multi-hour cooldownRemaining
     else process.env.GROQ_API_KEY = prevGroq;
   }
 });
+
+test("classifyError parses Gemini JSON retryDelay strings on 429 responses", () => {
+  const err = makeHttpError(
+    429,
+    '{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"42s"}]}}'
+  );
+  const info = classifyError(err);
+  assert.equal(info.kind, "rate_limit");
+  assert.equal(info.status, 429);
+  assert.equal(info.retryAfterMs, 42_000);
+  assert.equal(info.retryable, false);
+});
+
+test("hybrid mode falls back to sibling Gemini model when a model-scoped 429 occurs", async () => {
+  _resetRouterHealthForTests();
+  const prevGem = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "AIzaTestDummyKeyForHybridTest12345";
+  try {
+    const called: string[] = [];
+    const res = await runTaskWithFallback({
+      task: "text_generation",
+      mode: "hybrid",
+      contents: "Return JSON ok",
+      config: { responseMimeType: "application/json" },
+      maxPasses: 1,
+      retryDelayMsOverride: 0,
+      customExecutor: async (spec) => {
+        called.push(spec.id);
+        if (called.length === 1) {
+          throw makeHttpError(
+            429,
+            'RESOURCE_EXHAUSTED GenerateRequestsPerMinutePerProjectPerModel-FreeTier "retryDelay":"30s"'
+          );
+        }
+        return { text: '{"ok":true}' };
+      },
+    });
+    assert.equal(res.fallbackUsed, true);
+    assert.equal(res.text, '{"ok":true}');
+    assert.ok(called.length >= 2);
+  } finally {
+    if (prevGem === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGem;
+  }
+});
+

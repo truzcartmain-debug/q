@@ -855,7 +855,7 @@ export function parseImportedPresets(
   if (validPresets.length === 0) {
     return {
       presets: [],
-      error: "This file doesn't look like a KlipCut Studio preset. Export a preset from KlipCut first.",
+      error: "This file doesn't look like a Hope Clips Studio preset. Export a preset from Hope Clips first.",
     };
   }
 

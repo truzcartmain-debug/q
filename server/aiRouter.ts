@@ -8,6 +8,7 @@ import {
   getPersistedHealth,
   getProviderCredentialIdentity,
   getProviderHardDisableUntil,
+  getProviderRateLimitCooldownUntil,
   getQuotaStatsSummary,
   ingestProviderResponseHeaders,
   initQuotaStore,
@@ -17,6 +18,7 @@ import {
   runWithDedupAndCache,
   schedulePersist,
   setProviderHardDisableUntil,
+  setProviderRateLimitCooldownUntil,
   _resetQuotaStoreForTests,
   type PersistedModelHealth,
 } from "./aiQuota.ts";
@@ -36,11 +38,13 @@ import {
   refreshOpenRouterCatalog,
   type OpenRouterModelRecord,
 } from "./openRouterCatalog.ts";
+import { getOfflineExplanationForTask } from "./offlineEngine.ts";
 
 export type AiProvider = "gemini" | "openai" | "groq" | "openrouter";
 
 export type AiExecutionMode =
   | "normal"
+  | "hybrid"
   | "pro"
   | "offline"
   | "resilient"
@@ -49,6 +53,33 @@ export type AiExecutionMode =
   | "fastest"
   | "best_quality"
   | "ai_hunt";
+
+export function isHybridLikeMode(mode: AiExecutionMode): boolean {
+  return mode === "hybrid" || mode === "resilient";
+}
+
+export function getTaskComplexity(
+  task: AiTaskType,
+  estimatedTokens = 0
+): "low" | "medium" | "high" {
+  if (
+    task === "video_analysis" ||
+    task === "gaming_analysis" ||
+    task === "facecam_scene_analysis" ||
+    task === "editing_decisions"
+  ) {
+    return "high";
+  }
+  if (
+    task === "podcast_analysis" ||
+    task === "caption_generation" ||
+    task === "audio_transcription" ||
+    estimatedTokens > 6000
+  ) {
+    return "medium";
+  }
+  return "low";
+}
 
 export type AiModelLiveStatus =
   | "available"
@@ -464,7 +495,7 @@ export function getTaskPriorityListForMode(task: AiTaskType, mode: AiExecutionMo
   const baseOrder =
     mode === "pro" || mode === "best_quality"
       ? PRO_TASK_MODEL_PRIORITIES[task] || TASK_MODEL_PRIORITIES[task] || []
-      : mode === "resilient"
+      : isHybridLikeMode(mode)
       ? RESILIENT_TASK_MODEL_PRIORITIES[task] || TASK_MODEL_PRIORITIES[task] || []
       : TASK_MODEL_PRIORITIES[task] || [];
 
@@ -978,9 +1009,13 @@ export function classifyError(err: unknown): ClassifiedAiError {
     }
   }
   if (retryAfterMs === undefined) {
+    const jsonRetryDelayMatch = msg.match(/"retryDelay"\s*:\s*"([^"]+)"/i);
     const headerRetryMatch = msg.match(/retry[- ]after[:\s]+([^\s,;]+)/i);
     const pleaseRetryMatch = msg.match(/retry in\s+(\d+(?:\.\d+)?)\s*(ms|s|m|h|seconds?|minutes?)/i);
-    if (headerRetryMatch) {
+    if (jsonRetryDelayMatch) {
+      const parsed = parseRateLimitDurationMs(jsonRetryDelayMatch[1]);
+      if (parsed !== undefined) retryAfterMs = Math.min(3600_000, Math.max(1_000, parsed));
+    } else if (headerRetryMatch) {
       const parsed = parseRateLimitDurationMs(headerRetryMatch[1]);
       if (parsed !== undefined) retryAfterMs = Math.min(3600_000, Math.max(1_000, parsed));
     } else if (pleaseRetryMatch) {
@@ -1202,6 +1237,24 @@ function recordModelFailure(modelId: string, err: unknown, now = Date.now()): Cl
     const limitWaitMs = info.retryAfterMs ?? defaultWait;
     s.limitHitUntil = Math.max(s.limitHitUntil, now + limitWaitMs);
     s.cooldownUntil = Math.max(s.cooldownUntil, now + limitWaitMs);
+    // Cool the provider briefly on explicit Retry-After / account-wide RPM 429 bursts,
+    // while keeping sibling models eligible if the limit is strictly model-scoped.
+    const isModelScopedLimit =
+      lowerMsg.includes("permodel") ||
+      lowerMsg.includes("per_model") ||
+      lowerMsg.includes("for model ") ||
+      lowerMsg.includes("quotadimensions");
+    if (spec && !isZeroFreeTierLimit && !isModelScopedLimit) {
+      const providerCoolMs =
+        info.retryAfterMs !== undefined
+          ? Math.min(10 * 60_000, info.retryAfterMs)
+          : isDaily
+          ? 0
+          : Math.min(60_000, 15_000 * Math.min(4, s.consecutiveFailures));
+      if (providerCoolMs > 0) {
+        setProviderRateLimitCooldownUntil(spec.provider, now + providerCoolMs);
+      }
+    }
   } else if (info.kind === "transient") {
     const backoff =
       info.retryAfterMs ??
@@ -1314,8 +1367,12 @@ export function isModelCompatibleWithTask(
   return true;
 }
 
+function isModelVerifiedFree(spec: ModelSpec): boolean {
+  return spec.isFree === true;
+}
+
 function getEffectiveSortPrice(spec: ModelSpec): number {
-  if (spec.isFree === true) return 0;
+  if (isModelVerifiedFree(spec)) return 0;
   if (
     typeof spec.promptPricePerMillion === "number" &&
     typeof spec.completionPricePerMillion === "number"
@@ -1449,8 +1506,60 @@ export function selectCandidateModels(opts: {
           getEffectiveQualityScore(b) - getEffectiveQualityScore(a) ||
           priorityIds.indexOf(a.id) - priorityIds.indexOf(b.id)
       );
-    } else if (mode === "normal" || mode === "resilient") {
-      // In Normal and Resilient modes, prefer verified healthy models ahead of untested ones when both have no limit hit
+    } else if (isHybridLikeMode(mode)) {
+      // Hybrid Mode: balance quality, speed, cost, and provider health based on task complexity.
+      // Never blindly pick expensive flagships for low/medium tasks; route complex tasks to strong healthy models.
+      const complexity = getTaskComplexity(task, estimatedTokens);
+      primaryEligible.sort((a, b) => {
+        const ha = getHealth(a.id);
+        const hb = getHealth(b.id);
+        const aCooldown = Math.max(ha.cooldownUntil, ha.limitHitUntil, getProviderRateLimitCooldownUntil(a.provider));
+        const bCooldown = Math.max(hb.cooldownUntil, hb.limitHitUntil, getProviderRateLimitCooldownUntil(b.provider));
+        const aHealthy = now >= aCooldown ? 1 : 0;
+        const bHealthy = now >= bCooldown ? 1 : 0;
+        if (aHealthy !== bHealthy) return bHealthy - aHealthy;
+
+        const aVerified = ha.lastSuccessAt && (!ha.lastFailureAt || ha.lastSuccessAt >= ha.lastFailureAt) ? 1 : 0;
+        const bVerified = hb.lastSuccessAt && (!hb.lastFailureAt || hb.lastSuccessAt >= hb.lastFailureAt) ? 1 : 0;
+        const aQuality = getEffectiveQualityScore(a);
+        const bQuality = getEffectiveQualityScore(b);
+        const aSpeed = getEffectiveSpeedScore(a);
+        const bSpeed = getEffectiveSpeedScore(b);
+        const aPrice = getEffectiveSortPrice(a);
+        const bPrice = getEffectiveSortPrice(b);
+        const aFreeBonus = isModelVerifiedFree(a) ? 12 : 0;
+        const bFreeBonus = isModelVerifiedFree(b) ? 12 : 0;
+        const aExpensivePenalty =
+          complexity === "low" ? aPrice * 18 : complexity === "medium" ? aPrice * 10 : aPrice * 3;
+        const bExpensivePenalty =
+          complexity === "low" ? bPrice * 18 : complexity === "medium" ? bPrice * 10 : bPrice * 3;
+
+        const scoreA =
+          (complexity === "high"
+            ? aQuality * 1.1 + aSpeed * 0.2
+            : complexity === "medium"
+            ? aQuality * 0.75 + aSpeed * 0.45
+            : aQuality * 0.45 + aSpeed * 0.75) +
+          aVerified * 8 +
+          aFreeBonus -
+          aExpensivePenalty -
+          ha.consecutiveFailures * 12;
+        const scoreB =
+          (complexity === "high"
+            ? bQuality * 1.1 + bSpeed * 0.2
+            : complexity === "medium"
+            ? bQuality * 0.75 + bSpeed * 0.45
+            : bQuality * 0.45 + bSpeed * 0.75) +
+          bVerified * 8 +
+          bFreeBonus -
+          bExpensivePenalty -
+          hb.consecutiveFailures * 12;
+
+        if (Math.abs(scoreB - scoreA) > 0.01) return scoreB - scoreA;
+        return priorityIds.indexOf(a.id) - priorityIds.indexOf(b.id);
+      });
+    } else if (mode === "normal") {
+      // In Normal mode, prefer verified healthy models ahead of untested ones when both have no limit hit
       primaryEligible.sort((a, b) => {
         const ha = getHealth(a.id);
         const hb = getHealth(b.id);
@@ -1795,8 +1904,8 @@ async function callOpenAiCompatibleChat(
     "Content-Type": "application/json",
   };
   if (spec.provider === "openrouter") {
-    baseHeaders["HTTP-Referer"] = process.env.APP_URL || "https://klipcut.local";
-    baseHeaders["X-Title"] = "KlipCut";
+    baseHeaders["HTTP-Referer"] = process.env.APP_URL || "https://hopeclips.local";
+    baseHeaders["X-Title"] = "Hope Clips";
   }
 
   const canTryResponseFormat = wantsJson && (spec.provider !== "openrouter" || spec.supportsJson);
@@ -2195,9 +2304,9 @@ export interface TaskRunResult {
 }
 
 export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRunResult> {
-  const mode: AiExecutionMode = opts.mode || "normal";
+  const mode: AiExecutionMode = opts.mode || "hybrid";
   if (mode === "offline") {
-    throw new Error("Offline Mode is active — AI model execution is disabled.");
+    throw getOfflineExplanationForTask(opts.task);
   }
   const parts = normalizePartsInput(opts.contents);
   const { imageParts, audioInlineParts, audioFileParts, textParts } = inspectPartsModalities(parts);
@@ -2470,6 +2579,19 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
             });
             continue;
           }
+          const providerRateCool = getProviderRateLimitCooldownUntil(spec.provider);
+          if (!opts.customExecutor && Date.now() < providerRateCool) {
+            const waitSec = Math.max(1, Math.ceil((providerRateCool - Date.now()) / 1000));
+            attempts.push({
+              model: spec.id,
+              provider: spec.provider,
+              ok: false,
+              status: 429,
+              errorKind: "rate_limit",
+              error: `Skipped: ${spec.provider.toUpperCase()} rate-limit cooldown (${waitSec}s remaining)`,
+            });
+            continue;
+          }
           try {
             const execOut = await executeSingleSpec(spec);
             recordModelSuccess(spec.id);
@@ -2597,7 +2719,7 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
     }
 
     const canDegradeAudioInResilient =
-      mode === "resilient" &&
+      isHybridLikeMode(mode) &&
       inferredReqs.requiresAudioInput &&
       !inferredReqs.requiresAudioTranscription &&
       !inferredReqs.requiresTts &&
@@ -2629,10 +2751,10 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
 
     const canFallbackToTextOnly =
       (inferredReqs.requiresVision ||
-        (mode === "resilient" &&
+        (isHybridLikeMode(mode) &&
           inferredReqs.requiresAudioInput &&
           opts.requirements?.allowTextFallback === true)) &&
-      (mode === "resilient" || opts.requirements?.requiresVision !== true) &&
+      (isHybridLikeMode(mode) || opts.requirements?.requiresVision !== true) &&
       textParts.length > 0 &&
       !inferredReqs.requiresAudioTranscription &&
       !inferredReqs.requiresTts;
@@ -3049,8 +3171,8 @@ export function getPublicModelCatalog(mode: AiExecutionMode = "normal") {
       ? "Auto (Fastest Compatible)"
       : mode === "offline"
       ? "Offline (No AI Models)"
-      : mode === "resilient"
-      ? "Auto (Smart Hybrid — AI + Local Spike Shield)"
+      : isHybridLikeMode(mode)
+      ? "Auto (Hybrid — Free + Paid Cost-Smart)"
       : "AUTO – Best Model";
 
   const autoDesc =
@@ -3064,8 +3186,8 @@ export function getPublicModelCatalog(mode: AiExecutionMode = "normal") {
       ? "Selects the lowest-latency compatible model for fast turnarounds"
       : mode === "offline"
       ? "All AI models disabled — local editing & FFmpeg export only"
-      : mode === "resilient"
-      ? "Tries healthy non-limited AI across providers and auto-switches to local smart processing during demand spikes"
+      : isHybridLikeMode(mode)
+      ? "Routes simple tasks to healthy free/fast models and complex edits to best-value compatible models, with automatic 429 cooldown failover"
       : "Selects the best healthy compatible model by capability, health, cost & latency";
 
   return {

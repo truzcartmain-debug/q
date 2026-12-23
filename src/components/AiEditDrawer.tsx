@@ -71,7 +71,12 @@ export const AiEditDrawer: React.FC<AiEditDrawerProps> = ({
   const [editStyle, setEditStyle] = useState<AiEditStyle>('viral-podcast');
   const [templateKey, setTemplateKey] = useState<string>('');
   const [aiMode, setAiMode] = useState<AiExecutionMode>(
-    defaultAiMode === 'free_only' || defaultAiMode === 'pro' || defaultAiMode === 'ai_hunt'
+    defaultAiMode === 'free_only' ||
+      defaultAiMode === 'pro' ||
+      defaultAiMode === 'ai_hunt' ||
+      defaultAiMode === 'hybrid' ||
+      defaultAiMode === 'resilient' ||
+      defaultAiMode === 'offline'
       ? defaultAiMode
       : 'normal'
   );
@@ -313,28 +318,30 @@ export const AiEditDrawer: React.FC<AiEditDrawerProps> = ({
           {/* AI Mode */}
           <div className="space-y-1.5">
             <span className="block text-sm font-semibold text-slate-800">AI Mode</span>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  { id: 'normal', label: 'Auto' },
-                  { id: 'free_only', label: 'Free Only' },
-                  { id: 'pro', label: 'Pro' },
-                  { id: 'ai_hunt', label: 'AI Hunt' },
+                  { id: 'hybrid', label: 'Hybrid AI', hint: 'Smart auto-routing with background AI Hunt' },
+                  { id: 'offline', label: 'Offline AI', hint: 'Local tools only — zero cloud calls' },
                 ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setAiMode(m.id)}
-                  className={`rounded-lg border px-2 py-2 text-xs font-semibold transition ${
-                    aiMode === m.id
-                      ? 'border-sky-600 bg-sky-600 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+              ).map((m) => {
+                const active = m.id === 'offline' ? aiMode === 'offline' : aiMode !== 'offline';
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setAiMode(m.id)}
+                    title={m.hint}
+                    className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+                      active
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

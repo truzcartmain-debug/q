@@ -88,8 +88,8 @@ class AiHuntSessionRecorder {
         selectionReason = `Selected under Free Only mode (verified $0 model) for ${outcome.task}.`;
       } else if (outcome.mode === "pro") {
         selectionReason = `Selected under Pro Mode flagship priority for ${outcome.task}.`;
-      } else if (outcome.mode === "resilient") {
-        selectionReason = `Selected under Resilient Auto cross-provider routing for ${outcome.task}.`;
+      } else if (outcome.mode === "hybrid" || outcome.mode === "resilient") {
+        selectionReason = `Selected under Hybrid AI cross-provider routing for ${outcome.task}.`;
       } else if (outcome.mode === "offline") {
         selectionReason = "Offline local mode — AI models skipped.";
       } else {

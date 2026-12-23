@@ -20,6 +20,7 @@ import type {
   StudioContentType,
   VideoMode,
 } from '../../types';
+import { PRIMARY_AI_MODES, normalizePrimaryAiMode } from '../../lib/aiMode';
 
 interface StudioSettingsModalProps {
   open: boolean;
@@ -43,17 +44,7 @@ interface StudioSettingsModalProps {
   reanalyzing: boolean;
 }
 
-const AI_MODES: Array<{ id: AiExecutionMode; label: string; desc: string }> = [
-  { id: 'normal', label: 'AUTO – Best Model', desc: 'Best healthy compatible model by capability, cost & latency' },
-  { id: 'ai_hunt', label: 'AI Hunt', desc: 'Researches registry, learns from past runs & logs execution report' },
-  { id: 'free_only', label: 'Free Models Only', desc: 'Verified $0 OpenRouter models only; rate limits apply' },
-  { id: 'cheapest', label: 'Cheapest Compatible', desc: 'Lowest-cost compatible model from live pricing metadata' },
-  { id: 'fastest', label: 'Fastest Compatible', desc: 'Lowest-latency model for quick clip turnarounds' },
-  { id: 'best_quality', label: 'Best Quality', desc: 'Top-scoring reasoning & vision models across providers' },
-  { id: 'resilient', label: 'Resilient Auto', desc: 'Cross-provider AI with local spike fallback shield' },
-  { id: 'pro', label: 'Pro Flagship', desc: 'Highest-accuracy flagship multimodal models' },
-  { id: 'offline', label: 'Offline Local', desc: 'Zero cloud API calls; deterministic local DSP heuristics' },
-];
+const AI_MODES = PRIMARY_AI_MODES;
 
 const CONTENT_TYPES: Array<{
   id: StudioContentType;
@@ -238,7 +229,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {AI_MODES.map((m) => {
-                const active = aiMode === m.id;
+                const active = normalizePrimaryAiMode(aiMode) === m.id;
                 return (
                   <button
                     key={m.id}
@@ -325,17 +316,9 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   className="w-full h-9 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-3 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
                 >
                   <option value="auto">
-                    {aiMode === 'ai_hunt'
-                      ? 'Auto (AI Hunt — Learned Best Models)'
-                      : aiMode === 'free_only'
-                      ? 'Auto (Free Models Only)'
-                      : aiMode === 'cheapest'
-                      ? 'Auto (Cheapest Compatible)'
-                      : aiMode === 'fastest'
-                      ? 'Auto (Fastest Compatible)'
-                      : aiMode === 'best_quality'
-                      ? 'Auto (Best Quality Compatible)'
-                      : 'AUTO – Best Model'}
+                    {normalizePrimaryAiMode(aiMode) === 'offline'
+                      ? 'Offline Local Tools Only (No Cloud Model)'
+                      : 'Auto (Hybrid AI — Best Eligible Model)'}
                   </option>
                   {aiModels
                     .filter((opt) => opt.id !== 'auto')

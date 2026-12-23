@@ -3,7 +3,8 @@ import fs from "fs";
 import path from "path";
 import type { Express, Request, Response } from "express";
 import { recommendModelForTask } from "./aiHuntOrchestrator.ts";
-import { runTaskWithFallback } from "./aiRouter.ts";
+import { runTaskWithFallback, type AiExecutionMode } from "./aiRouter.ts";
+import { getOfflineExplanationForTask, OfflineModeError } from "./offlineEngine.ts";
 import { MarketplaceStore } from "./marketplaceStore.ts";
 import {
   buildStorageHealthReport,
@@ -15,6 +16,7 @@ import {
   ALLOWED_STUDIO_AI_TOOLS,
   validateStudioAiOperations,
 } from "../src/lib/aiEditingOps.ts";
+import { validateTemplateSettings } from "../src/lib/templateValidation.ts";
 
 export interface HopeClipsRouteOptions {
   resolvedStorage: ResolvedDataRoot;
@@ -329,8 +331,34 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
 
     const referenceSummary =
       typeof req.body?.referenceSummary === "string"
-        ? req.body.referenceSummary.trim().slice(0, 1200)
+        ? req.body.referenceSummary.trim().slice(0, 1800)
         : "";
+    const referenceMetrics =
+      req.body?.referenceMetrics && typeof req.body.referenceMetrics === "object"
+        ? (req.body.referenceMetrics as Record<string, unknown>)
+        : null;
+    const rawFrames = Array.isArray(req.body?.referenceFrames) ? req.body.referenceFrames : [];
+    const safeFrames: Array<{ inlineData: { mimeType: string; data: string } }> = [];
+    for (const f of rawFrames.slice(0, 6)) {
+      if (!f || typeof f !== "object") continue;
+      const rec = f as Record<string, unknown>;
+      const mimeType = rec.mimeType === "image/png" || rec.mimeType === "image/webp" ? rec.mimeType : "image/jpeg";
+      const data = typeof rec.dataBase64 === "string" ? rec.dataBase64.replace(/^data:[^,]+,/, "").trim() : "";
+      if (!data || data.length > 360_000) continue;
+      safeFrames.push({ inlineData: { mimeType, data } });
+    }
+    const rawMode = typeof req.body?.aiMode === "string" ? req.body.aiMode.trim().toLowerCase() : "hybrid";
+    const effectiveMode: AiExecutionMode = rawMode === "offline" ? "offline" : "hybrid";
+    if (effectiveMode === "offline") {
+      const offErr = getOfflineExplanationForTask("template_creator");
+      return res.status(offErr.statusCode).json({
+        ok: false,
+        code: offErr.code,
+        offlineMode: true,
+        localAlternative: offErr.localAlternative,
+        error: offErr.message,
+      });
+    }
     const currentTemplate =
       req.body?.currentTemplate && typeof req.body.currentTemplate === "object"
         ? req.body.currentTemplate
@@ -352,7 +380,7 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
     let selectedByAiHunt: string | null = null;
     try {
       const rec = await recommendModelForTask({
-        task: "editing_decisions",
+        task: safeFrames.length > 0 ? "video_analysis" : "editing_decisions",
         videoCategory: "mixed",
         policy: "best_quality",
         userId: opts.getUser(req)?.id || null,
@@ -364,10 +392,17 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
 
     const prompt = [
       "You are the Hope Clips AI Template Creator.",
-      "Design a REAL, immediately usable editing template compatible with the Hope Clips editing engine.",
-      "Always respond with strict JSON ONLY containing these keys:",
+      safeFrames.length > 0
+        ? `Carefully analyze the ${safeFrames.length} attached reference video frames (visual lighting, color mood, composition, visible text/caption placement, typography energy, and framing) AND the measured visual signals below to recreate a clean, editable Hope Clips template.`
+        : "Design a REAL, immediately usable editing template compatible with the Hope Clips editing engine.",
+      "Do NOT invent unsupported properties. Always respond with strict JSON ONLY containing these keys:",
       JSON.stringify({
         reply: "Friendly conversational explanation of your editing choices and why they match the user's goal.",
+        analysisObservations: [
+          "Observed color mood & lighting from the reference frames (or prompt goal)",
+          "Observed pacing & visual energy",
+          "Caption style, placement & contrast decision",
+        ],
         template: {
           name: "Short Template Name",
           description: "Concise 1-2 sentence description.",
@@ -386,7 +421,7 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
             autoZoomEnabled: true,
             zoomIntensity: 1.12,
             flashEnabled: false,
-            flashColor: "black",
+            flashColor: "black | white",
             flashIntensity: 0.24,
             flashDurationMs: 160,
             shakeEnabled: false,
@@ -404,18 +439,27 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
         rationale: "Short explanation of why these visual/pacing/caption choices fit.",
       }),
       history ? `Conversation so far:\n${history}` : "",
-      referenceSummary ? `Reference video context/metadata:\n${referenceSummary}` : "",
-      currentTemplate ? `Current draft template JSON (refine rather than discard user choices):\n${JSON.stringify(currentTemplate)}` : "",
+      referenceSummary ? `Measured reference video signals:\n${referenceSummary}` : "",
+      referenceMetrics ? `Structured reference metrics:\n${JSON.stringify(referenceMetrics)}` : "",
+      currentTemplate
+        ? `Current draft template JSON (refine incrementally rather than discarding user choices):\n${JSON.stringify(currentTemplate)}`
+        : "",
       `User request: ${message}`,
     ]
       .filter(Boolean)
       .join("\n\n");
 
+    const parts = [...safeFrames, { text: prompt }];
+
     try {
       const out = await runTaskWithFallback({
-        task: "editing_decisions",
-        mode: "ai_hunt",
-        contents: [{ text: prompt }],
+        task: safeFrames.length > 0 ? "video_analysis" : "editing_decisions",
+        mode: effectiveMode,
+        contents: parts,
+        requirements: {
+          requiresVision: safeFrames.length > 0,
+          requiresJson: true,
+        },
         maxPasses: 2,
       });
 
@@ -427,16 +471,28 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
         });
       }
 
+      const fallbackAspect =
+        referenceMetrics?.aspectRatio === "16:9" || referenceMetrics?.aspectRatio === "1:1"
+          ? (referenceMetrics.aspectRatio as "16:9" | "1:1")
+          : "9:16";
+      const validation = validateTemplateSettings(parsed.template, fallbackAspect);
+      const observations = Array.isArray(parsed.analysisObservations)
+        ? parsed.analysisObservations.map((o) => String(o || "").trim()).filter(Boolean).slice(0, 6)
+        : [];
+
       res.json({
         ok: true,
         modelUsed: out.modelUsed || selectedByAiHunt || "auto",
         providerUsed: out.providerUsed || "router",
+        framesAnalyzed: safeFrames.length,
         reply:
           typeof parsed.reply === "string" && parsed.reply.trim()
             ? parsed.reply.trim()
-            : "Created your Hope Clips template.",
+            : "Created your validated Hope Clips template.",
         rationale: typeof parsed.rationale === "string" ? parsed.rationale.trim() : "",
-        template: parsed.template,
+        analysisObservations: observations,
+        validationWarnings: validation.warnings,
+        template: validation.template,
       });
     } catch (err) {
       res.status(503).json({
@@ -511,10 +567,23 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
       .filter(Boolean)
       .join("\n");
 
+    const rawAssistantMode = typeof req.body?.aiMode === "string" ? req.body.aiMode.trim().toLowerCase() : "hybrid";
+    const assistantMode: AiExecutionMode = rawAssistantMode === "offline" ? "offline" : "hybrid";
+    if (assistantMode === "offline") {
+      const offErr = getOfflineExplanationForTask("studio_assistant");
+      return res.status(offErr.statusCode).json({
+        ok: false,
+        code: offErr.code,
+        offlineMode: true,
+        localAlternative: offErr.localAlternative,
+        error: offErr.message,
+      });
+    }
+
     try {
       const out = await runTaskWithFallback({
         task: "editing_decisions",
-        mode: "ai_hunt",
+        mode: assistantMode,
         contents: [{ text: prompt }],
         maxPasses: 2,
       });
@@ -534,6 +603,15 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
         operations: safeOps,
       });
     } catch (err) {
+      if (err instanceof OfflineModeError) {
+        return res.status(err.statusCode).json({
+          ok: false,
+          code: err.code,
+          offlineMode: true,
+          localAlternative: err.localAlternative,
+          error: err.message,
+        });
+      }
       res.status(503).json({
         ok: false,
         error:

@@ -11,8 +11,24 @@ import type { AiExecutionMode } from '../types';
 import { AiHuntDashboard } from './AiHuntDashboard';
 import { AiRankingsPage } from './AiRankingsPage';
 import { apiFetch, safeParseJson } from '../lib/api';
+import { PRIMARY_AI_MODES, normalizePrimaryAiMode } from '../lib/aiMode';
 
 type AiHubSubTab = 'hunt' | 'rankings' | 'usage';
+
+interface OfflineStatusSummary {
+  summary: string;
+  hardware: { cpuCores: number; totalRamMb: number; freeRamMb: number; diskFreeMb: number | null };
+  localModelServer: { reachable: boolean; provider: string | null; models: string[] };
+  tasks: Array<{ task: string; label: string; support: 'supported' | 'limited' | 'unavailable'; note: string }>;
+}
+
+interface IntelligenceStatusSummary {
+  registryModelsCount: number;
+  benchmarkRunsCount: number;
+  decisionRecordsCount: number;
+  registryStale: boolean;
+  lastSuccessfulDiscoveryAt: string | null;
+}
 
 interface StorageHealth {
   backend: string;
@@ -42,6 +58,8 @@ export const AiHubPage: React.FC<AiHubPageProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<AiHubSubTab>(initialTab);
   const [storage, setStorage] = useState<StorageHealth | null>(null);
+  const [offlineStatus, setOfflineStatus] = useState<OfflineStatusSummary | null>(null);
+  const [intelStatus, setIntelStatus] = useState<IntelligenceStatusSummary | null>(null);
 
   useEffect(() => {
     setSubTab(initialTab);
@@ -50,9 +68,17 @@ export const AiHubPage: React.FC<AiHubPageProps> = ({
   useEffect(() => {
     let active = true;
     void (async () => {
-      const res = await apiFetch('/api/storage/health');
-      const data = await safeParseJson<{ ok?: boolean; storage?: StorageHealth }>(res);
+      const [storageRes, offlineRes, intelRes] = await Promise.all([
+        apiFetch('/api/storage/health'),
+        apiFetch('/api/ai/offline/status'),
+        apiFetch('/api/ai/intelligence/status'),
+      ]);
+      const data = await safeParseJson<{ ok?: boolean; storage?: StorageHealth }>(storageRes);
+      const offData = await safeParseJson<{ ok?: boolean; offline?: OfflineStatusSummary }>(offlineRes);
+      const intData = await safeParseJson<{ ok?: boolean; intelligence?: IntelligenceStatusSummary }>(intelRes);
       if (active && data?.ok && data.storage) setStorage(data.storage);
+      if (active && offData?.ok && offData.offline) setOfflineStatus(offData.offline);
+      if (active && intData?.ok && intData.intelligence) setIntelStatus(intData.intelligence);
     })();
     return () => {
       active = false;
@@ -70,7 +96,7 @@ export const AiHubPage: React.FC<AiHubPageProps> = ({
             AI Hub
           </h1>
           <p className="mt-1 text-sm text-[#718096]">
-            Autonomous AI Hunt model discovery, global 3D rankings, execution mode routing, and storage health.
+            Hybrid AI &amp; Offline AI execution, internal AI Hunt intelligence &amp; benchmarks, rankings, and storage health.
           </p>
         </div>
 
@@ -83,7 +109,7 @@ export const AiHubPage: React.FC<AiHubPageProps> = ({
             }`}
           >
             <BrainCircuit className="h-4 w-4" />
-            AI Hunt
+            Intelligence Engine
           </button>
           <button
             type="button"
@@ -126,35 +152,49 @@ export const AiHubPage: React.FC<AiHubPageProps> = ({
       {subTab === 'usage' && (
         <div className="grid gap-5 md:grid-cols-2">
           <section className="rounded-2xl border border-[#E3EAF1] bg-white p-5 shadow-xs space-y-4">
-            <h2 className="text-base font-bold text-[#172033]">Active AI Routing Mode</h2>
+            <h2 className="text-base font-bold text-[#172033]">AI Execution Mode</h2>
             <p className="text-xs text-[#718096]">
-              Choose how Hope Clips selects models across all tasks. AI Hunt uses persistent real-world performance memory.
+              Hope Clips runs on two modes: Hybrid AI (uses AI Hunt invisibly behind live limits and budgets) or Offline AI (strictly local execution).
             </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {(
-                [
-                  { id: 'ai_hunt', label: 'AI Hunt' },
-                  { id: 'normal', label: 'Auto' },
-                  { id: 'free_only', label: 'Free Only' },
-                  { id: 'pro', label: 'Pro' },
-                  { id: 'fastest', label: 'Fastest' },
-                  { id: 'offline', label: 'Offline' },
-                ] as const
-              ).map((m) => (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {PRIMARY_AI_MODES.map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => onChangeAiMode(m.id)}
-                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
-                    aiMode === m.id
+                  className={`rounded-xl border px-3.5 py-3 text-left transition cursor-pointer ${
+                    normalizePrimaryAiMode(aiMode) === m.id
                       ? 'border-[#1599D6] bg-[#1599D6] text-white'
                       : 'border-[#E3EAF1] bg-[#F5F8FC] text-[#172033] hover:border-[#B9E0F4]'
                   }`}
                 >
-                  {m.label}
+                  <span className="block text-xs font-bold">{m.label}</span>
+                  <span
+                    className={`mt-0.5 block text-[10px] leading-snug ${
+                      normalizePrimaryAiMode(aiMode) === m.id ? 'text-white/90' : 'text-[#718096]'
+                    }`}
+                  >
+                    {m.desc}
+                  </span>
                 </button>
               ))}
             </div>
+            {intelStatus && (
+              <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#F5F8FC] p-3 text-[11px]">
+                <div>
+                  <div className="text-[#718096]">Registry Models</div>
+                  <div className="font-bold text-[#172033]">{intelStatus.registryModelsCount}</div>
+                </div>
+                <div>
+                  <div className="text-[#718096]">Benchmarks</div>
+                  <div className="font-bold text-[#172033]">{intelStatus.benchmarkRunsCount}</div>
+                </div>
+                <div>
+                  <div className="text-[#718096]">Decisions</div>
+                  <div className="font-bold text-[#172033]">{intelStatus.decisionRecordsCount}</div>
+                </div>
+              </div>
+            )}
             <button
               type="button"
               onClick={onOpenUsageModal}
@@ -164,6 +204,42 @@ export const AiHubPage: React.FC<AiHubPageProps> = ({
               Open Full Usage &amp; Quota Dashboard
             </button>
           </section>
+
+          {offlineStatus && (
+            <section className="rounded-2xl border border-[#E3EAF1] bg-white p-5 shadow-xs space-y-3 md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-[#172033]">Offline AI Local Capability Check</h2>
+                <span className="text-[11px] font-semibold text-[#1599D6]">
+                  {offlineStatus.hardware.cpuCores} CPU cores · {Math.round(offlineStatus.hardware.totalRamMb / 1024)} GB RAM
+                  {offlineStatus.hardware.diskFreeMb !== null
+                    ? ` · ${Math.round(offlineStatus.hardware.diskFreeMb / 1024)} GB disk free`
+                    : ''}
+                </span>
+              </div>
+              <p className="text-xs text-[#718096]">{offlineStatus.summary}</p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {offlineStatus.tasks.map((t) => (
+                  <div key={t.task} className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-2.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-[#172033]">{t.label}</span>
+                      <span
+                        className={`font-semibold capitalize ${
+                          t.support === 'supported'
+                            ? 'text-emerald-700'
+                            : t.support === 'limited'
+                            ? 'text-amber-700'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {t.support}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10px] text-[#718096] leading-snug">{t.note}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
             <div className="flex items-center gap-2">

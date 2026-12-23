@@ -154,3 +154,25 @@ test("Gemini 429 quota error on one model does not hard-disable sibling Gemini m
   assert.equal(getModelLiveStatus("gemini-4-hydrogen").status, "limit_hit");
   assert.equal(getModelLiveStatus("gemini-3.5-flash-lite").status, "available");
 });
+
+test("selectCandidateModels ranks eligible models in hybrid mode without throwing", () => {
+  const lowComplexity = selectCandidateModels({
+    task: "text_generation",
+    mode: "hybrid",
+    estimatedTokens: 200,
+  });
+  assert.ok(lowComplexity.primaryEligible.length > 0);
+
+  const highComplexity = selectCandidateModels({
+    task: "video_analysis",
+    mode: "hybrid",
+    requirements: { requiresVision: true },
+    estimatedTokens: 20_000,
+  });
+  assert.ok(highComplexity.primaryEligible.length > 0);
+  assert.equal(
+    highComplexity.primaryEligible.every((m) => m.supportsVision),
+    true
+  );
+});
+

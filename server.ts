@@ -26,6 +26,7 @@ import {
   probeModelsHealth,
   getProviderKeys,
   getModelSpec,
+  isHybridLikeMode,
   MODEL_REGISTRY,
   AiAllModelsFailedError,
   classifyError,
@@ -48,6 +49,13 @@ import { runAiHuntDiscovery } from "./server/aiHuntDiscovery.ts";
 import { recommendModelForTask } from "./server/aiHuntOrchestrator.ts";
 import { registerAiHuntRoutes } from "./server/aiHuntRoutes.ts";
 import { registerHopeClipsRoutes } from "./server/hopeClipsRoutes.ts";
+import { getOfflineCapabilityReport } from "./server/offlineEngine.ts";
+import {
+  coordinateHybridSelection,
+  getHybridIntelligenceStatus,
+  getHybridPriorityOrderFromAiHunt,
+  initHybridCheckpointStore,
+} from "./server/hybridCoordinator.ts";
 import { resolveHopeClipsDataRoot } from "./server/storageAdapter.ts";
 import {
   type AuthUserRecord,
@@ -75,6 +83,11 @@ import {
   unlinkGoogleFromUser,
   verifyGoogleIdToken,
 } from "./server/googleAuth.ts";
+import {
+  extractBearerToken,
+  getSupabaseServerConfig,
+  verifySupabaseBearerToken,
+} from "./server/supabaseAuth.ts";
 import { startAiHuntScheduler } from "./server/aiHuntScheduler.ts";
 import {
   recordNonAiToolInSession,
@@ -117,6 +130,13 @@ import {
   resolveSignatureCoordsPct,
   sanitizeSignatureConfig,
 } from "./src/lib/signatures.ts";
+import {
+  buildNormalizedSocialContent,
+  cleanNaturalCopy,
+  detectClipEnergyProfile,
+  normalizeHashtags,
+  validateAndRefineClipEdit,
+} from "./src/lib/aiEditingQuality.ts";
 import {
   computeNeonOutlineMetrics,
   getCinematicNeonWordTimeline,
@@ -565,8 +585,9 @@ for (const dir of [WORK_ROOT, UPLOAD_DIR, WORK_DIR, EXPORT_DIR]) {
 initAiRouterStore(WORK_ROOT);
 initUsagePolicyStore(WORK_ROOT);
 initAiHuntStore(WORK_ROOT);
+initHybridCheckpointStore(WORK_ROOT);
 seedRegistryFromExistingRouter();
-setAiHuntPriorityProvider((task, mode) => getPriorityOrderForRouter(task, mode));
+setAiHuntPriorityProvider((task, mode) => getHybridPriorityOrderFromAiHunt(task, mode));
 setAiHuntTaskExecutionListener((outcome) => recordTaskExecutionInActiveSession(outcome));
 startAiHuntScheduler();
 
@@ -854,6 +875,24 @@ interface ClipCandidate {
   campaignManualRuleMarks?: Record<string, CampaignRuleStatus>;
   thumbnailUrl?: string;
   isCustom?: boolean;
+  qualityReport?: {
+    score: number;
+    passed: boolean;
+    issues: string[];
+    refinementsApplied: string[];
+    validatedAt: string;
+  };
+  socialContent?: {
+    videoTitle: string;
+    videoDescription: string;
+    socialCaption: string;
+    hashtags: string[];
+    platform: "youtube" | "instagram" | "tiktok";
+    strongestMoment?: string;
+    emotionalContext?: string;
+    generatedAt: string;
+    modelUsed?: string;
+  };
 }
 
 type SfxId =
@@ -1694,15 +1733,11 @@ interface AiModelOption {
 }
 
 function sanitizeAiMode(raw: unknown): AiExecutionMode {
-  if (raw === "pro") return "pro";
   if (raw === "offline") return "offline";
-  if (raw === "resilient") return "resilient";
-  if (raw === "free_only") return "free_only";
-  if (raw === "cheapest") return "cheapest";
-  if (raw === "fastest") return "fastest";
-  if (raw === "best_quality") return "best_quality";
-  if (raw === "ai_hunt") return "ai_hunt";
-  return "normal";
+  // All legacy cloud modes (normal, pro, resilient, free_only, cheapest, fastest,
+  // best_quality, ai_hunt) normalize cleanly into Hybrid AI, where AI Hunt works
+  // invisibly behind the scenes.
+  return "hybrid";
 }
 
 function sanitizeAiModel(raw: unknown): string {
@@ -1725,7 +1760,7 @@ function loadAiSettings(): { selectedModel: string; selectedMode: AiExecutionMod
       };
       return {
         selectedModel: sanitizeAiModel(parsed?.selectedModel || process.env.SELECTED_AI_MODEL || "auto"),
-        selectedMode: sanitizeAiMode(parsed?.selectedMode || "normal"),
+        selectedMode: sanitizeAiMode(parsed?.selectedMode || "hybrid"),
       };
     }
   } catch {
@@ -1733,7 +1768,7 @@ function loadAiSettings(): { selectedModel: string; selectedMode: AiExecutionMod
   }
   return {
     selectedModel: sanitizeAiModel(process.env.SELECTED_AI_MODEL || "auto"),
-    selectedMode: "normal",
+    selectedMode: "hybrid",
   };
 }
 
@@ -6630,81 +6665,69 @@ async function analyzeWithGemini(
     },
     async (session) => {
       if (effectiveMode === "offline") {
-        session.setDiscoveryNote("Offline mode — no AI discovery or model calls performed.");
+        session.setDiscoveryNote("Offline AI mode — strictly local execution, zero remote requests.");
         return await analyzeVideoOffline(project, settings, onStage);
       }
 
-      if (effectiveMode === "ai_hunt") {
-        onStage?.("AI Hunt: checking latest model registry & researching best models...");
-        const huntStore = getAiHuntStore();
-        const lastDiscMs = huntStore.lastSuccessfulDiscoveryAt
-          ? Date.parse(huntStore.lastSuccessfulDiscoveryAt)
-          : 0;
-        const staleMs = 6 * 60 * 60 * 1000;
-        if (!lastDiscMs || Date.now() - lastDiscMs > staleMs) {
-          try {
-            const discReport = await runAiHuntDiscovery({ timeoutMs: 8000 });
-            session.setDiscoveryNote(
-              `Refreshed registry: ${discReport.totalDiscovered} models scanned (${discReport.totalNew} new).`
-            );
-          } catch (discErr) {
-            session.setDiscoveryNote(
-              `Used persisted registry (${Object.keys(huntStore.registry).length} models); live refresh skipped: ${
-                discErr instanceof Error ? discErr.message.slice(0, 120) : "unavailable"
-              }.`
-            );
-          }
-        } else {
-          session.setDiscoveryNote(
-            `Used current persisted registry (${Object.keys(huntStore.registry).length} models, last scanned ${new Date(lastDiscMs).toLocaleString()}).`
-          );
-        }
+      // Hybrid AI transparently consults AI Hunt's cached persistent intelligence,
+      // checks live provider limits/cooldowns/budget, and refreshes stale registries in the background.
+      onStage?.("Hybrid AI: checking provider capacity & selecting best eligible models...");
+      const plannedCategory =
+        settings.videoMode === "gaming-hook" || settings.videoMode === "streamer"
+          ? "gaming"
+          : "mixed";
+      const plannedTasks: Array<"audio_transcription" | "video_analysis" | "gaming_analysis"> =
+        plannedCategory === "gaming"
+          ? ["audio_transcription", "gaming_analysis", "video_analysis"]
+          : ["audio_transcription", "video_analysis"];
 
-        const plannedCategory =
-          settings.videoMode === "gaming-hook" || settings.videoMode === "streamer"
-            ? "gaming"
-            : "mixed";
-        const plannedTasks: Array<"audio_transcription" | "video_analysis" | "gaming_analysis"> =
-          plannedCategory === "gaming"
-            ? ["audio_transcription", "gaming_analysis", "video_analysis"]
-            : ["audio_transcription", "video_analysis"];
-
-        for (const t of plannedTasks) {
-          try {
-            const rec = await recommendModelForTask({
-              task: t,
-              videoCategory: plannedCategory,
-              userId: activeOwnerId,
-              useLiveReasoning: false,
-            });
-            session.recordDecision({
-              task: t,
-              recommendedModelKey: rec.selectedModel?.canonicalKey ?? null,
-              reason: rec.decision.rationale,
-              orchestratorUsed: rec.orchestratorUsed,
-            });
-          } catch {
-            // Keep going cleanly; aiRouter fallback handles execution
+      let firstPlanNote = "";
+      for (const t of plannedTasks) {
+        try {
+          const plan = await coordinateHybridSelection({
+            task: t,
+            videoCategory: plannedCategory,
+            userId: activeOwnerId,
+            estimatedTokens: t === "video_analysis" ? 1800 : 800,
+            allowBackgroundRefresh: true,
+          });
+          if (!firstPlanNote) {
+            firstPlanNote = `Hybrid ↔ AI Hunt cached registry (${plan.budgetNote}; ${
+              plan.backgroundRefreshTriggered ? "stale refresh scheduled in background" : "cache fresh"
+            }).`;
           }
+          const topModelId = plan.orderedModelIds[0] || null;
+          const topCandidate = plan.candidates.find((c) => c.modelId === topModelId);
+          session.recordDecision({
+            task: t,
+            recommendedModelKey: topCandidate?.canonicalKey ?? null,
+            reason: plan.rationale,
+            orchestratorUsed: "hybrid_ai_hunt_coordinator",
+          });
+        } catch {
+          // Keep going cleanly; aiRouter fallback handles execution
         }
+      }
+      if (firstPlanNote) {
+        session.setDiscoveryNote(firstPlanNote);
       }
 
       return aiModeContext.run(effectiveMode, async () => {
         return aiModelContext.run(effectiveModel, async () => {
-          if (effectiveMode === "resilient") {
+          if (isHybridLikeMode(effectiveMode)) {
             try {
               return await analyzeWithGeminiInner(project, { ...settings, aiMode: effectiveMode }, onStage);
             } catch (resilientErr) {
               console.warn(
-                "[Smart Hybrid Mode] AI providers busy/limited during analysis; switching to local speech segmentation:",
+                "[Hybrid AI] AI providers busy/limited during analysis; switching to local speech segmentation:",
                 resilientErr instanceof Error ? resilientErr.message.slice(0, 160) : resilientErr
               );
-              onStage?.("Smart Hybrid: AI providers busy — segmenting clips locally...");
+              onStage?.("Hybrid AI: AI providers busy — segmenting clips locally...");
               const offlineRes = await analyzeVideoOffline(project, settings, onStage);
               return {
                 ...offlineRes,
                 summary:
-                  "Smart Hybrid Mode: AI providers experienced a temporary demand spike, so clips were segmented locally via speech detection. Re-run anytime when AI demand clears.",
+                  "Hybrid AI: Cloud AI providers experienced a temporary demand spike, so clips were segmented locally via audio energy detection. Re-run anytime when providers recover.",
               };
             }
           }
@@ -6764,8 +6787,7 @@ async function analyzeWithGeminiInner(
 
   try {
     // 1 & 2. Run audio extraction + ASR and parallel keyframe sampling concurrently
-    const modeBadge =
-      effectiveMode === "pro" ? "Pro AI" : effectiveMode === "resilient" ? "Hybrid AI" : "Normal AI";
+    const modeBadge = effectiveMode === "offline" ? "Offline AI" : "Hybrid AI";
     onStage?.(
       project.hasAudio
         ? `[${modeBadge}] Extracting audio, running ASR & sampling keyframes...`
@@ -7055,6 +7077,11 @@ Instructions:
    - Score its virality (0 to 100) and breakdown (hook, flow, value, trend from 0 to 100).
    - Score its FIRST 1–2 SECONDS specifically (\`hookScore\` 0 to 100; give >80 ONLY to genuine instant scroll-stoppers), classify \`hookType\` (one of: "Shocking Statement", "Curiosity", "Strong Emotion", "Question", "Unexpected Moment", "Bold Claim", "Visual Contrast"), provide \`hookOffsetStart\` (0.0–1.2s from clip start) and \`hookOffsetEnd\` (0.6–2.2s from clip start), plus concise \`hookOpeningTranscript\`, \`hookAudioSignal\`, \`hookVisualSignal\`, and \`hookReason\`.
    - Provide focusX (0.0 = far left, 0.5 = center, 1.0 = far right) indicating where the main speaker/subject appears in the frame so vertical 9:16 cropping keeps them centered.
+   - Provide natural, human-sounding, NON-CLICKBAIT copy grounded in what actually happens in the clip (never use spammy templates like "You won't believe...", "Watch till the end!", or "This will blow your mind"):
+     * \`title\`: clear, engaging standalone title (5-11 words).
+     * \`description\`: concise context paragraph (1-2 natural sentences explaining what happens and why it matters; do not repeat the title verbatim).
+     * \`socialCaption\`: short ready-to-post caption (1 punchy natural sentence distinct from description).
+     * \`hashtags\`: 3 to 5 relevant topic hashtags starting with #.
    - ${willAutoAlignClips ? "Provide 4 to 8 key kinetic caption beats covering [startTime, endTime] with exact timestamps and an emphasisWord." : "Generate kinetic caption beats covering [startTime, endTime]: short 2 to 5 word phrases with exact timestamps within [startTime, endTime], and pick 1 punchy emphasisWord from each phrase when natural."}
 4. Also provide a chronological transcript covering the video (${verbatimFullTranscript ? "summarize into at most 20 concise timestamped segments" : "spoken content verbatim or concise visual scene log if silent"}).`;
 
@@ -7072,6 +7099,12 @@ Instructions:
             properties: {
               title: { type: Type.STRING },
               hook: { type: Type.STRING },
+              description: { type: Type.STRING },
+              socialCaption: { type: Type.STRING },
+              hashtags: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
               hookScore: { type: Type.INTEGER },
               hookType: { type: Type.STRING },
               hookOffsetStart: { type: Type.NUMBER },
@@ -7178,7 +7211,7 @@ Instructions:
       const canDropAudio =
         Boolean(fullAudioPart) &&
         Boolean(verbatimFullTranscript || frameParts.length > 0) &&
-        (effectiveMode === "resilient" || !isRetryableGeminiError(primaryErr));
+        (isHybridLikeMode(effectiveMode) || !isRetryableGeminiError(primaryErr));
       if (canDropAudio) {
         onStage?.("Switching to next best compatible AI model for video analysis...");
         const leanParts: Array<
@@ -7210,6 +7243,9 @@ Instructions:
       clips?: Array<{
         title: string;
         hook: string;
+        description?: string;
+        socialCaption?: string;
+        hashtags?: string[];
         hookScore?: number;
         hookType?: string;
         hookOffsetStart?: number;
@@ -7373,7 +7409,26 @@ Instructions:
         analysisMode: "multimodal-ai",
       });
 
-      normalizedClips.push({
+      const clipTranscriptText = captions.map((b) => b.text).join(" ");
+      const energyProfile = detectClipEnergyProfile({
+        title: clipTitleStr,
+        hook: clipHookStr,
+        reason: String(c.reason || ""),
+        category: String(c.category || ""),
+        hookType: hookAnalysis.hookType,
+        hookScore: hookAnalysis.hookScore,
+        transcriptText: clipTranscriptText,
+        videoMode: activeVideoMode,
+      });
+      const isHighEnergyMoment = energyProfile.energy === "high";
+      const isComedicFailMoment = energyProfile.isComedicFail;
+      const presetAllowsHighFx = Boolean(
+        settings.presetConfig?.beatPulse ||
+          settings.presetConfig?.impactShake ||
+          settings.presetConfig?.impactFlash
+      );
+
+      const rawClipCandidate: ClipCandidate = {
         id: clipId,
         title: clipTitleStr,
         hook: clipHookStr,
@@ -7399,29 +7454,33 @@ Instructions:
         splitRatio: 0.44,
         splitDivider: activeVideoMode !== "streamer",
         colorGrade: autoApplyAiEdits
-          ? activeVideoMode === "streamer"
+          ? activeVideoMode === "streamer" && isHighEnergyMoment
             ? "speed-crisp"
             : "viral-hdr"
           : "none",
         sharpness: autoApplyAiEdits
-          ? activeVideoMode === "streamer"
-            ? 65
-            : 35
+          ? activeVideoMode === "streamer" && isHighEnergyMoment
+            ? 50
+            : 30
           : 0,
         ccBrightness: activeVideoMode === "streamer" && autoApplyAiEdits ? 2 : 0,
-        ccContrast: activeVideoMode === "streamer" && autoApplyAiEdits ? 10 : 0,
-        ccSaturation: activeVideoMode === "streamer" && autoApplyAiEdits ? 12 : 0,
-        beatPulse: autoApplyAiEdits && activeVideoMode === "streamer",
-        impactShake: autoApplyAiEdits && activeVideoMode === "streamer",
-        impactFlash: autoApplyAiEdits && activeVideoMode === "streamer",
-        endingEffect: activeVideoMode === "streamer" ? "busted" : "none",
-        endingEmoji: activeVideoMode === "streamer" ? "😂" : "",
+        ccContrast: activeVideoMode === "streamer" && autoApplyAiEdits && isHighEnergyMoment ? 8 : 0,
+        ccSaturation: activeVideoMode === "streamer" && autoApplyAiEdits && isHighEnergyMoment ? 10 : 0,
+        beatPulse: autoApplyAiEdits && (presetAllowsHighFx || (activeVideoMode === "streamer" && isHighEnergyMoment)),
+        impactShake: autoApplyAiEdits && (Boolean(settings.presetConfig?.impactShake) || (activeVideoMode === "streamer" && isHighEnergyMoment)),
+        impactFlash: autoApplyAiEdits && (Boolean(settings.presetConfig?.impactFlash) || (activeVideoMode === "streamer" && isHighEnergyMoment)),
+        endingEffect: autoApplyAiEdits && activeVideoMode === "streamer" && isComedicFailMoment ? "busted" : "none",
+        endingEmoji: autoApplyAiEdits && activeVideoMode === "streamer" && isComedicFailMoment ? "😂" : "",
         captionStyle: autoApplyAiEdits
           ? activeVideoMode === "streamer"
             ? "speed-viral"
             : "hormozi"
           : "none",
-        captionAnimation: isGamingHookWorkflow ? "none" : activeVideoMode === "streamer" ? "blur-slam" : "word-pop",
+        captionAnimation: isGamingHookWorkflow
+          ? "none"
+          : activeVideoMode === "streamer" && isHighEnergyMoment
+          ? "blur-slam"
+          : "word-pop",
         captionMode: "phrase",
         captionOffset: 0,
         captionPosition: activeVideoMode === "streamer" ? "middle" : "bottom",
@@ -7456,10 +7515,33 @@ Instructions:
         sfxEnabled: autoApplyAiEdits && autoSfx,
         sfxCues: [],
         captions,
+        socialContent: buildNormalizedSocialContent({
+          title: clipTitleStr,
+          description: c.description,
+          socialCaption: c.socialCaption,
+          hashtags: c.hashtags,
+          hook: clipHookStr,
+          reason: String(c.reason || ""),
+          platform: "youtube",
+          modelUsed: response.modelUsed,
+          fallbackCategory: String(c.category || ""),
+        }),
         thumbnailUrl: fs.existsSync(thumbPath)
           ? `/api/videos/${project.id}/clip-thumb/${clipId}`
           : `/api/videos/${project.id}/thumbnail/0`,
+      };
+
+      const { clip: validatedClip } = validateAndRefineClipEdit({
+        clip: rawClipCandidate as unknown as import("./src/types.ts").ClipCandidate,
+        sourceDuration: project.duration,
+        videoMode: activeVideoMode,
+        autoApplyAiEdits,
+        presetForcesFx: presetAllowsHighFx,
+        targetMinDuration: minClipSeconds,
+        targetMaxDuration: maxClipSeconds > 0 ? maxClipSeconds : undefined,
       });
+
+      normalizedClips.push(validatedClip as unknown as ClipCandidate);
     }
 
     // Top up to effectiveMinClips if Gemini returned fewer clips than requested minimum
@@ -8430,7 +8512,7 @@ async function generateClipCaptionsWithGemini(
           ? normalizeAlignedBeats(parsed, [{ start: 0, end: dur }], [], startTime, dur)
           : [];
       } catch (visErr) {
-        if (getActiveAiMode() === "resilient") {
+        if (isHybridLikeMode(getActiveAiMode())) {
           return buildResilientLocalCaptions();
         }
         throw visErr;
@@ -8604,7 +8686,7 @@ async function generateClipCaptionsWithGemini(
         allAlignedBeats.push(...segBeats);
       }
     } catch (alignErr) {
-      if (getActiveAiMode() === "resilient") {
+      if (isHybridLikeMode(getActiveAiMode())) {
         return buildResilientLocalCaptions(envelope.speechWindows);
       }
       if (alignErr instanceof Error && alignErr.message.trim()) {
@@ -8869,7 +8951,7 @@ Rules:
     }
     items = parsedItems;
   } catch (err) {
-    if (getActiveAiMode() === "resilient" || mode === "relatable") {
+    if (isHybridLikeMode(getActiveAiMode()) || mode === "relatable") {
       return buildLocalOnScreenTextItems();
     }
     throw err;
@@ -9225,12 +9307,12 @@ Voiceover-Synced Placement Rules:
           }
           rawList = parsed;
         } catch (textErr) {
-          if (getActiveAiMode() === "resilient") {
+          if (isHybridLikeMode(getActiveAiMode())) {
             return buildLocalSfxCues("Smart Hybrid local fallback");
           }
           throw textErr;
         }
-      } else if (getActiveAiMode() === "resilient") {
+      } else if (isHybridLikeMode(getActiveAiMode())) {
         return buildLocalSfxCues("Smart Hybrid local fallback");
       } else {
         throw audioErr;
@@ -10157,12 +10239,12 @@ CRITICAL INSTRUCTIONS:
         });
         parsed = JSON.parse((response.text ?? "{}").trim()) as typeof parsed;
       } catch (innerErr) {
-        if (getActiveAiMode() === "resilient") {
+        if (isHybridLikeMode(getActiveAiMode())) {
           return buildLocalAutoEditFromSignals(signals, "Smart Hybrid fallback");
         }
         throw innerErr;
       }
-    } else if (getActiveAiMode() === "resilient") {
+    } else if (isHybridLikeMode(getActiveAiMode())) {
       return buildLocalAutoEditFromSignals(signals, "Smart Hybrid fallback");
     } else {
       throw err;
@@ -10990,6 +11072,29 @@ async function startServer() {
     });
   });
 
+  app.get("/api/ai/offline/status", async (req, res) => {
+    try {
+      const force = req.query.refresh === "1" || req.query.refresh === "true";
+      const report = await getOfflineCapabilityReport({
+        forceRefresh: force,
+        workDir: WORK_ROOT,
+      });
+      res.json({ ok: true, offline: report });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to inspect local offline capabilities.",
+      });
+    }
+  });
+
+  app.get("/api/ai/intelligence/status", (_req, res) => {
+    res.json({
+      ok: true,
+      intelligence: getHybridIntelligenceStatus(),
+    });
+  });
+
   // AI Hunt Intelligence, Discovery, Benchmarking & Evolution routes
   registerAiHuntRoutes(app, {
     getUserId: (req) => resolveRequestAuth(req).user?.id || null,
@@ -11010,6 +11115,60 @@ async function startServer() {
     res.json({
       user: user ? toPublicUser(user) : null,
       mediaToken: user ? signMediaToken(user.id) : null,
+    });
+  });
+
+  app.get("/api/auth/supabase/status", (_req, res) => {
+    const cfg = getSupabaseServerConfig();
+    res.json({ configured: cfg.configured });
+  });
+
+  app.post("/api/auth/supabase/session", async (req, res) => {
+    const cfg = getSupabaseServerConfig();
+    if (!cfg.configured) {
+      res.status(503).json({
+        error: "Supabase authentication is not configured on this server yet.",
+      });
+      return;
+    }
+    const bearer = extractBearerToken(req);
+    const verified = await verifySupabaseBearerToken(bearer);
+    if (!verified) {
+      res.status(401).json({
+        error: "Invalid or expired Supabase session token.",
+      });
+      return;
+    }
+    const emailLower = verified.email.trim().toLowerCase();
+    let user = usersByEmail.get(emailLower);
+    if (!user) {
+      const nowIso = new Date().toISOString();
+      const created = normalizeUserRecord({
+        id: `usr_${crypto.randomUUID().slice(0, 12)}`,
+        name: verified.name,
+        email: emailLower,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        customPicture: verified.avatarUrl,
+        authProviders: ["supabase"],
+        sessionVersion: 1,
+      });
+      if (!created) {
+        res.status(500).json({ error: "Could not create user profile from verified session." });
+        return;
+      }
+      user = created;
+      usersById.set(user.id, user);
+      usersByEmail.set(emailLower, user);
+      saveUsers();
+    }
+    const token = signSessionToken(user.id, user.sessionVersion ?? 0);
+    setSessionCookie(req, res, token);
+    res.json({
+      user: toPublicUser(user),
+      token,
+      mediaToken: signMediaToken(user.id),
+      data: getOrCreateUserData(user.id),
     });
   });
 
@@ -13717,12 +13876,8 @@ CRITICAL ACCURACY RULES:
       status: "running",
       stage:
         aiMode === "offline"
-          ? "Preparing offline local clip segmentation..."
-          : aiMode === "ai_hunt"
-          ? "AI Hunt: evaluating latest model registry & benchmarks..."
-          : aiMode === "pro"
-          ? "Starting Pro AI video analysis..."
-          : "Auto-detecting best available AI model...",
+          ? "Preparing Offline AI local clip segmentation..."
+          : "Hybrid AI: selecting best eligible models...",
     };
     analysisJobs.set(project.id, job);
 
@@ -14553,7 +14708,7 @@ Rules:
         });
         parsed = JSON.parse((response.text ?? "{}").trim()) as typeof parsed;
       } catch (trimErr) {
-        if (getActiveAiMode() === "resilient") {
+        if (isHybridLikeMode(getActiveAiMode())) {
           await runLocalTrim("Smart Hybrid: AI providers busy — applied local acoustic silence trim.");
           return;
         }
@@ -14657,22 +14812,28 @@ Rules:
       }
 
       const ai = getAiClientOrNull();
-      const prompt = `You are a viral short-form copywriter specializing in ${platformGuide}.
+      const prompt = `You are a thoughtful short-form video editor and copywriter specializing in ${platformGuide}.
 Current Title: "${title}"
 Current Hook: "${hook}"
 Spoken Clip Content: "${speech || title}"
 ${customFocus ? `User Focus / Angle Request: "${customFocus}"` : ""}
 Requested Tone: ${toneGuide}
 Output Language Rule: ${languageRule}
-Include Hashtags: ${includeHashtags ? "Yes (3-5 relevant high-signal hashtags in hashtags array, mixing local-language tags when appropriate)" : "No (return empty hashtags array)"}
+Include Hashtags: ${includeHashtags ? "Yes (3-5 relevant topic hashtags in hashtags array, mixing local-language tags when appropriate)" : "No (return empty hashtags array)"}
 
-Generate 3 distinct, scroll-stopping variations. For each option provide:
-- title: Punchy clip title (5 to 11 words, high CTR)
-- caption: Ready-to-post social caption/description (1 to 3 engaging sentences tailored for ${platformGuide} with a CTA/question, without repeating the title verbatim)
+Rules for quality:
+- Write natural, human-sounding copy grounded specifically in what happens in this clip.
+- Do NOT use spammy clickbait ("You won't believe...", "Watch till the end!", "This will blow your mind", "Shocking truth").
+- Keep title, description, and socialCaption DISTINCT from each other — do not duplicate the same sentence across fields.
+
+Generate 3 distinct variations. For each option provide:
+- title: Clear, engaging clip title (5 to 11 words)
+- description: Natural context description (2 concise sentences summarizing what happens in the clip and why it matters for ${platformGuide})
+- socialCaption: Short ready-to-post social caption (1 to 2 conversational sentences tailored for ${platformGuide}, distinct from description)
 - hashtags: ${includeHashtags ? "Array of 3 to 5 relevant hashtags starting with #" : "Empty array []"}
 - hook: Opening spoken/visual hook summary (1 crisp sentence)
-- angle: Short 2-3 word style label (e.g., "Relatable POV", "Curiosity Gap", "Pain Point", "Contrarian Take")
-- onScreenBanner: Full, scroll-stopping on-screen video headline (6 to 11 words, matching the specificity, emotional punch, and scale of a top viral title — tailored to this clip's exact moment; never output short generic 2-4 word filler like "WATCH THIS", "LOOK CLOSELY", "WAIT FOR THE TWIST", or "HOT TAKE")`;
+- angle: Short 2-3 word style label (e.g., "Relatable POV", "Clear Takeaway", "Story Moment", "Direct Perspective")
+- onScreenBanner: Crisp, natural on-screen headline (6 to 11 words tailored to this clip's exact moment; never output generic 2-4 word filler like "WATCH THIS" or "HOT TAKE")`;
 
       const schema = {
         type: Type.ARRAY,
@@ -14680,7 +14841,8 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
           type: Type.OBJECT,
           properties: {
             title: { type: Type.STRING },
-            caption: { type: Type.STRING },
+            description: { type: Type.STRING },
+            socialCaption: { type: Type.STRING },
             hashtags: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
@@ -14689,12 +14851,14 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
             angle: { type: Type.STRING },
             onScreenBanner: { type: Type.STRING },
           },
-          required: ["title", "caption", "hashtags", "hook", "angle", "onScreenBanner"],
+          required: ["title", "description", "socialCaption", "hashtags", "hook", "angle", "onScreenBanner"],
         },
       };
 
       let options: Array<{
         title: string;
+        description: string;
+        socialCaption: string;
         caption: string;
         hashtags: string[];
         hook: string;
@@ -14716,16 +14880,22 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
           throw new Error("AI rewrite returned empty options.");
         }
         options = parsedOptions.map((opt) => {
-          const resolvedTitle = String(opt?.title || title || "Viral Clip").trim();
-          const resolvedHook = String(opt?.hook || hook || "").trim();
+          const resolvedTitle = cleanNaturalCopy(String(opt?.title || title || "Key Highlight"));
+          const resolvedHook = cleanNaturalCopy(String(opt?.hook || hook || ""));
+          const resolvedDescription = cleanNaturalCopy(
+            String(opt?.description || opt?.caption || resolvedHook || resolvedTitle)
+          );
+          const resolvedSocialCaption = cleanNaturalCopy(
+            String(opt?.socialCaption || opt?.caption || resolvedHook || resolvedDescription)
+          );
           return {
             title: resolvedTitle,
-            caption: String(opt?.caption || opt?.hook || "").trim(),
-            hashtags: includeHashtags && Array.isArray(opt?.hashtags)
-              ? opt.hashtags.map((h: unknown) => String(h || "").trim()).filter(Boolean).slice(0, 6)
-              : [],
+            description: resolvedDescription,
+            socialCaption: resolvedSocialCaption,
+            caption: resolvedSocialCaption,
+            hashtags: includeHashtags ? normalizeHashtags(opt?.hashtags, 6) : [],
             hook: resolvedHook,
-            angle: String(opt?.angle || (tone === "relatable" ? "Relatable Hook" : "Viral Hook")).trim(),
+            angle: String(opt?.angle || (tone === "relatable" ? "Relatable Hook" : "Direct Hook")).trim(),
             onScreenBanner: pickFullOnScreenText(
               typeof opt?.onScreenBanner === "string" ? opt.onScreenBanner : "",
               resolvedTitle,
@@ -14734,7 +14904,7 @@ Generate 3 distinct, scroll-stopping variations. For each option provide:
           };
         });
       } catch (rwErr) {
-        if (getActiveAiMode() === "resilient") {
+        if (isHybridLikeMode(getActiveAiMode())) {
           res.json({
             options: buildLocalTitleAndCaptionOptions({
               title,
@@ -14886,7 +15056,7 @@ Rules:
         });
         raw = JSON.parse((response.text ?? "{}").trim()) as Record<string, unknown>;
       } catch (editErr) {
-        if (getActiveAiMode() === "resilient") {
+        if (isHybridLikeMode(getActiveAiMode())) {
           const lowerInst = `${mode === "custom" ? instruction : "polish"}`.toLowerCase();
           const patch: Partial<ClipCandidate> = {
             captionStyle: lowerInst.includes("speed") || lowerInst.includes("split") || lowerInst.includes("reaction")
