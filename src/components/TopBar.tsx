@@ -9,16 +9,19 @@ import {
   LogOut,
   Play,
   Send,
+  Settings,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { AuthUser } from '../types';
+import { UserAvatar } from './UserAvatar';
 
 export type WorkspaceTab =
   | 'home'
   | 'library'
   | 'quick-edit'
   | 'studio'
+  | 'ai-edit'
   | 'templates'
   | 'publish'
   | 'ai-hub'
@@ -37,6 +40,7 @@ interface TopBarProps {
   onUploadClick: () => void;
   user: AuthUser | null;
   onOpenAuth: () => void;
+  onOpenAccountSettings?: () => void;
   onSignOut: () => void;
   onOpenAiUsage?: () => void;
   aiUsageOpen?: boolean;
@@ -45,7 +49,12 @@ interface TopBarProps {
 function resolvePrimaryActive(activeTab: WorkspaceTab): WorkspaceTab {
   if (activeTab === 'ai-hunt' || activeTab === 'ai-rankings') return 'ai-hub';
   if (activeTab === 'exports') return 'publish';
-  if (activeTab === 'quick-edit' || activeTab === 'transcript' || activeTab === 'podcast') {
+  if (
+    activeTab === 'quick-edit' ||
+    activeTab === 'transcript' ||
+    activeTab === 'podcast' ||
+    activeTab === 'ai-edit'
+  ) {
     return 'studio';
   }
   return activeTab;
@@ -58,6 +67,7 @@ export function TopBar({
   onUploadClick,
   user,
   onOpenAuth,
+  onOpenAccountSettings,
   onSignOut,
   onOpenAiUsage,
 }: TopBarProps) {
@@ -129,8 +139,6 @@ export function TopBar({
     },
   ];
 
-  const userInitial = (user?.name?.trim()?.[0] || user?.email?.[0] || 'U').toUpperCase();
-
   return (
     <>
       <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#E3EAF1] bg-white/95 px-3 backdrop-blur-md sm:gap-4 sm:px-5 md:h-[62px] lg:px-6">
@@ -198,22 +206,33 @@ export function TopBar({
                 aria-label={`Account menu for ${user.name}`}
                 className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-full border border-[#E3EAF1] bg-white p-1 pr-2 text-xs font-semibold text-[#172033] transition-colors hover:border-[#B9E0F4] md:min-h-0"
               >
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1599D6] text-xs font-bold text-white">
-                  {userInitial}
-                </span>
+                <UserAvatar user={user} size="sm" />
                 <span className="hidden max-w-[100px] truncate xl:inline">{user.name}</span>
                 <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#718096]" aria-hidden="true" />
               </button>
 
               {accountMenuOpen && (
-                <div className="animate-ui-modal absolute right-0 z-50 mt-1.5 w-60 space-y-2.5 rounded-xl border border-[#E3EAF1] bg-white p-3 shadow-lg">
+                <div className="animate-ui-modal absolute right-0 z-50 mt-1.5 w-60 space-y-2 rounded-xl border border-[#E3EAF1] bg-white p-3 shadow-lg">
                   <div className="space-y-0.5 border-b border-[#E3EAF1] pb-2">
                     <p className="truncate text-xs font-semibold text-[#172033]">{user.name}</p>
                     <p className="truncate text-[11px] text-[#718096]">{user.email}</p>
                     <p className="pt-0.5 text-[10px] font-medium text-emerald-700">
-                      Templates &amp; settings synced
+                      {user.googleLinked ? 'Google linked · Synced' : 'Templates & settings synced'}
                     </p>
                   </div>
+                  {onOpenAccountSettings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenAccountSettings();
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#172033] transition-colors hover:bg-[#E5F4FC] hover:text-[#1599D6]"
+                    >
+                      <Settings className="h-3.5 w-3.5 text-[#1599D6]" aria-hidden="true" />
+                      <span>Account Settings</span>
+                    </button>
+                  )}
                   {onOpenAiUsage && (
                     <button
                       type="button"

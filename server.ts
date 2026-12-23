@@ -49,6 +49,32 @@ import { recommendModelForTask } from "./server/aiHuntOrchestrator.ts";
 import { registerAiHuntRoutes } from "./server/aiHuntRoutes.ts";
 import { registerHopeClipsRoutes } from "./server/hopeClipsRoutes.ts";
 import { resolveHopeClipsDataRoot } from "./server/storageAdapter.ts";
+import {
+  type AuthUserRecord,
+  GOOGLE_CALLBACK_PATH,
+  GOOGLE_NONCE_COOKIE_NAME,
+  GOOGLE_STATE_COOKIE_NAME,
+  type GoogleAuthStore,
+  buildGoogleAuthorizeUrl,
+  checkAndRecordTokenReplay,
+  completeGoogleAccountLinking,
+  consumeGisNonce,
+  consumeGoogleOAuthState,
+  createGisNonce,
+  createGoogleOAuthState,
+  exchangeGoogleAuthorizationCode,
+  getExpectedAppOrigin,
+  getGoogleAuthConfig,
+  getGoogleCallbackUrl,
+  linkGoogleToSignedInUser,
+  normalizeUserRecord,
+  processVerifiedGoogleIdentity,
+  renderGoogleOAuthCallbackHtml,
+  sanitizeAvatarUrl,
+  toPublicAuthUser,
+  unlinkGoogleFromUser,
+  verifyGoogleIdToken,
+} from "./server/googleAuth.ts";
 import { startAiHuntScheduler } from "./server/aiHuntScheduler.ts";
 import {
   recordNonAiToolInSession,
@@ -1024,13 +1050,7 @@ interface SavedClipPreset {
   settings: Partial<ClipCandidate> & { videoMode?: VideoMode };
 }
 
-interface UserRecord {
-  id: string;
-  name: string;
-  email: string;
-  passwordHash: string;
-  createdAt: string;
-}
+type UserRecord = AuthUserRecord;
 
 interface UserSavedDataRecord {
   presets: SavedClipPreset[];
@@ -1050,7 +1070,42 @@ const savedPresets: SavedClipPreset[] = [];
 const savedCampaigns: CampaignProfile[] = [];
 const usersById = new Map<string, UserRecord>();
 const usersByEmail = new Map<string, UserRecord>();
+const usersByGoogleSub = new Map<string, UserRecord>();
 const userDataMap = new Map<string, UserSavedDataRecord>();
+
+const googleAuthStore: GoogleAuthStore = {
+  getById: (id) => usersById.get(id),
+  getByEmail: (email) => usersByEmail.get(email.trim().toLowerCase()),
+  getByGoogleSub: (sub) => usersByGoogleSub.get(sub.trim()),
+  save: (user, previousGoogleSub) => {
+    const prev = usersById.get(user.id);
+    if (prev && prev.email !== user.email) {
+      usersByEmail.delete(prev.email);
+    }
+    if (previousGoogleSub && previousGoogleSub !== user.googleSub) {
+      usersByGoogleSub.delete(previousGoogleSub);
+    }
+    if (prev?.googleSub && prev.googleSub !== user.googleSub) {
+      usersByGoogleSub.delete(prev.googleSub);
+    }
+    usersById.set(user.id, user);
+    usersByEmail.set(user.email, user);
+    if (user.googleSub) {
+      usersByGoogleSub.set(user.googleSub, user);
+    }
+    saveUsers();
+  },
+  delete: (userId) => {
+    const existing = usersById.get(userId);
+    if (!existing) return;
+    usersById.delete(existing.id);
+    usersByEmail.delete(existing.email);
+    if (existing.googleSub) {
+      usersByGoogleSub.delete(existing.googleSub);
+    }
+    saveUsers();
+  },
+};
 
 function loadState() {
   try {
@@ -1106,14 +1161,16 @@ function loadState() {
   }
   try {
     if (fs.existsSync(USERS_DB_PATH)) {
-      const raw = JSON.parse(fs.readFileSync(USERS_DB_PATH, "utf-8")) as UserRecord[];
+      const raw = JSON.parse(fs.readFileSync(USERS_DB_PATH, "utf-8")) as Partial<UserRecord>[];
       if (Array.isArray(raw)) {
         for (const u of raw) {
-          if (u && typeof u.id === "string" && typeof u.email === "string" && typeof u.passwordHash === "string") {
-            const normEmail = u.email.trim().toLowerCase();
-            const cleanUser: UserRecord = { ...u, email: normEmail };
+          const cleanUser = normalizeUserRecord(u);
+          if (cleanUser) {
             usersById.set(cleanUser.id, cleanUser);
-            usersByEmail.set(normEmail, cleanUser);
+            usersByEmail.set(cleanUser.email, cleanUser);
+            if (cleanUser.googleSub) {
+              usersByGoogleSub.set(cleanUser.googleSub, cleanUser);
+            }
           }
         }
       }
@@ -1224,12 +1281,7 @@ function toPublicExport(exp: ExportRecord) {
 }
 
 function toPublicUser(u: UserRecord) {
-  return {
-    id: u.id,
-    name: u.name,
-    email: u.email,
-    createdAt: u.createdAt,
-  };
+  return toPublicAuthUser(u);
 }
 
 function hashPassword(password: string): string {
@@ -1253,16 +1305,16 @@ function verifyPassword(password: string, storedHash: string): boolean {
   }
 }
 
-function signSessionToken(userId: string): string {
+function signSessionToken(userId: string, sessionVersion = 0): string {
   const payload = Buffer.from(
-    JSON.stringify({ uid: userId, exp: Date.now() + SESSION_TTL_MS }),
+    JSON.stringify({ uid: userId, sv: sessionVersion, exp: Date.now() + SESSION_TTL_MS }),
     "utf-8"
   ).toString("base64url");
   const sig = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 
-function verifySessionToken(token: string): string | null {
+function verifySessionToken(token: string): { userId: string; sessionVersion: number } | null {
   if (!token || typeof token !== "string") return null;
   const dotIdx = token.indexOf(".");
   if (dotIdx <= 0) return null;
@@ -1281,12 +1333,14 @@ function verifySessionToken(token: string): string | null {
     }
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")) as {
       uid?: string;
+      sv?: number;
       exp?: number;
     };
     if (!parsed.uid || typeof parsed.exp !== "number" || Date.now() > parsed.exp) {
       return null;
     }
-    return parsed.uid;
+    const sv = typeof parsed.sv === "number" && Number.isFinite(parsed.sv) ? parsed.sv : 0;
+    return { userId: parsed.uid, sessionVersion: sv };
   } catch {
     return null;
   }
@@ -1363,18 +1417,18 @@ function resolveRequestAuth(req: express.Request): {
   const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
   if (authHeader.startsWith("Bearer ")) {
     const bearerToken = authHeader.slice(7).trim();
-    const uid = verifySessionToken(bearerToken);
-    const user = uid ? usersById.get(uid) || null : null;
-    if (user) {
+    const session = verifySessionToken(bearerToken);
+    const user = session ? usersById.get(session.userId) || null : null;
+    if (user && (user.sessionVersion ?? 0) === session!.sessionVersion) {
       return { user, viaCookieOnly: false };
     }
   }
   const cookies = parseCookies(req.headers.cookie);
   const cookieToken = cookies[SESSION_COOKIE_NAME];
   if (cookieToken) {
-    const uid = verifySessionToken(cookieToken);
-    const user = uid ? usersById.get(uid) || null : null;
-    if (user) {
+    const session = verifySessionToken(cookieToken);
+    const user = session ? usersById.get(session.userId) || null : null;
+    if (user && (user.sessionVersion ?? 0) === session!.sessionVersion) {
       return { user, viaCookieOnly: true };
     }
   }
@@ -1420,17 +1474,22 @@ function buildCookieString(
   req: express.Request,
   name: string,
   value: string,
-  maxAgeSec: number
+  maxAgeSec: number,
+  options?: { path?: string; partitioned?: boolean }
 ): string {
   const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
+  const cookiePath = options?.path || "/";
   const parts = [
     `${name}=${value ? encodeURIComponent(value) : ""}`,
-    "Path=/",
+    `Path=${cookiePath}`,
     "HttpOnly",
     `Max-Age=${maxAgeSec}`,
   ];
   if (isHttps) {
-    parts.push("Secure", "SameSite=None", "Partitioned");
+    parts.push("Secure", "SameSite=None");
+    if (options?.partitioned) {
+      parts.push("Partitioned");
+    }
   } else {
     parts.push("SameSite=Lax");
   }
@@ -1438,11 +1497,17 @@ function buildCookieString(
 }
 
 function setSessionCookie(req: express.Request, res: express.Response, token: string): void {
-  res.append("Set-Cookie", buildCookieString(req, SESSION_COOKIE_NAME, token, Math.floor(SESSION_TTL_MS / 1000)));
+  res.append(
+    "Set-Cookie",
+    buildCookieString(req, SESSION_COOKIE_NAME, token, Math.floor(SESSION_TTL_MS / 1000), {
+      partitioned: false,
+    })
+  );
 }
 
 function clearSessionCookie(req: express.Request, res: express.Response): void {
-  res.append("Set-Cookie", buildCookieString(req, SESSION_COOKIE_NAME, "", 0));
+  res.append("Set-Cookie", buildCookieString(req, SESSION_COOKIE_NAME, "", 0, { partitioned: false }));
+  res.append("Set-Cookie", buildCookieString(req, SESSION_COOKIE_NAME, "", 0, { partitioned: true }));
 }
 
 function resolveRequestAccessContext(
@@ -10663,7 +10728,10 @@ async function startServer() {
     if (reqOrigin) {
       try {
         const parsedOrigin = new URL(reqOrigin);
+        const expectedAppOrigin = getExpectedAppOrigin();
         if (hostHeader && parsedOrigin.host === hostHeader) {
+          originAllowed = true;
+        } else if (expectedAppOrigin && parsedOrigin.origin === expectedAppOrigin) {
           originAllowed = true;
         } else if (process.env.VITE_API_URL) {
           const cfgOrigin = new URL(process.env.VITE_API_URL).origin;
@@ -10703,7 +10771,7 @@ async function startServer() {
       req.method === "DELETE";
     if (isMutation && accessResolved.user && accessResolved.viaCookieOnly) {
       const hasXrw = req.headers["x-requested-with"] === "XMLHttpRequest";
-      if (!originAllowed && !hasXrw) {
+      if ((reqOrigin && !originAllowed) || (!originAllowed && !hasXrw)) {
         res.status(403).json({ error: "Cross-site mutation blocked." });
         return;
       }
@@ -10945,6 +11013,564 @@ async function startServer() {
     });
   });
 
+  app.get("/api/auth/google/config", (_req, res) => {
+    const cfg = getGoogleAuthConfig();
+    res.json({
+      enabled: cfg.enabled,
+      popupEnabled: cfg.popupEnabled,
+      oneTapEnabled: cfg.oneTapEnabled,
+      clientId: cfg.clientId,
+      callbackUrl: cfg.callbackUrl,
+      missingVars: cfg.missingVars,
+    });
+  });
+
+  app.post("/api/auth/google/nonce", (req, res) => {
+    const cfg = getGoogleAuthConfig();
+    if (!cfg.enabled) {
+      res.status(503).json({
+        error: "Google Sign-In is not configured on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Settings → Secrets.",
+      });
+      return;
+    }
+    const { browserNonce, oidcNonce } = createGisNonce();
+    res.append(
+      "Set-Cookie",
+      buildCookieString(req, GOOGLE_NONCE_COOKIE_NAME, browserNonce, 600, {
+        path: "/api/auth/google",
+        partitioned: false,
+      })
+    );
+    res.json({ nonce: oidcNonce });
+  });
+
+  app.post("/api/auth/google", async (req, res) => {
+    const ip = String(req.ip || req.socket.remoteAddress || "unknown");
+    if (!checkAuthRateLimit(ip)) {
+      res.status(429).json({ error: "Too many authentication attempts. Please wait a few minutes." });
+      return;
+    }
+    const cfg = getGoogleAuthConfig();
+    if (!cfg.clientId) {
+      res.status(503).json({
+        error: "Google Sign-In is not configured yet. Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Settings → Secrets.",
+        code: "GOOGLE_NOT_CONFIGURED",
+      });
+      return;
+    }
+    const credential =
+      typeof req.body?.credential === "string"
+        ? req.body.credential.trim()
+        : typeof req.body?.idToken === "string"
+        ? req.body.idToken.trim()
+        : "";
+    if (!credential) {
+      res.status(400).json({ error: "Missing Google ID token credential." });
+      return;
+    }
+
+    const expectedNonce = typeof req.body?.nonce === "string" ? req.body.nonce.trim() : undefined;
+    const cookies = parseCookies(req.headers.cookie);
+    const browserNonceCookie = cookies[GOOGLE_NONCE_COOKIE_NAME];
+    res.append(
+      "Set-Cookie",
+      buildCookieString(req, GOOGLE_NONCE_COOKIE_NAME, "", 0, {
+        path: "/api/auth/google",
+        partitioned: false,
+      })
+    );
+
+    if (expectedNonce && !consumeGisNonce(expectedNonce, browserNonceCookie)) {
+      res.status(401).json({ error: "Google Sign-In verification session expired. Please try again." });
+      return;
+    }
+
+    try {
+      const identity = await verifyGoogleIdToken({
+        idToken: credential,
+        clientId: cfg.clientId,
+        expectedNonce,
+      });
+
+      if (!checkAndRecordTokenReplay(identity.tokenDigest, identity.expMs)) {
+        res.status(401).json({ error: "This Google sign-in token was already used. Please try again." });
+        return;
+      }
+
+      const outcome = processVerifiedGoogleIdentity({
+        identity,
+        store: googleAuthStore,
+        sessionSecret: SESSION_SECRET,
+      });
+
+      if (outcome.status === "error") {
+        res.status(outcome.httpStatus).json({ error: outcome.message, code: outcome.code });
+        return;
+      }
+
+      if (outcome.status === "needs_linking") {
+        res.status(409).json({
+          needsLinking: true,
+          email: outcome.email,
+          existingName: outcome.existingName,
+          googleName: outcome.googleName,
+          googlePicture: outcome.googlePicture,
+          linkToken: outcome.linkToken,
+          hasPassword: outcome.hasPassword,
+        });
+        return;
+      }
+
+      const user = outcome.user;
+      const userData = getOrCreateUserData(user.id);
+      if (outcome.isNewUser) {
+        if (Array.isArray(req.body?.initialPresets)) {
+          const sanitized = (req.body.initialPresets as unknown[])
+            .map(sanitizePreset)
+            .filter((p): p is SavedClipPreset => Boolean(p))
+            .slice(0, 50);
+          if (sanitized.length > 0) userData.presets = sanitized;
+        }
+        const initSettings = sanitizeAnalysisSettings(req.body?.initialSettings);
+        if (initSettings) userData.settings = initSettings;
+        if (typeof req.body?.initialAutoAnalyze === "boolean") {
+          userData.autoAnalyze = req.body.initialAutoAnalyze;
+        }
+        if (typeof req.body?.initialSelectedUploadPresetId === "string") {
+          userData.selectedUploadPresetId = req.body.initialSelectedUploadPresetId.slice(0, 64);
+        }
+        if (Array.isArray(req.body?.initialCustomSkulls)) {
+          const sanitizedSkulls = (req.body.initialCustomSkulls as unknown[])
+            .map(sanitizeCustomSkullAsset)
+            .filter((s): s is CustomSkullAsset => Boolean(s))
+            .slice(0, 16);
+          if (sanitizedSkulls.length > 0) userData.customSkulls = sanitizedSkulls;
+        }
+        if (typeof req.body?.initialActiveCustomSkullId === "string") {
+          userData.activeCustomSkullId = req.body.initialActiveCustomSkullId.slice(0, 64);
+        }
+        userData.updatedAt = new Date().toISOString();
+        saveUserData();
+      }
+
+      const token = signSessionToken(user.id, user.sessionVersion ?? 0);
+      setSessionCookie(req, res, token);
+      res.json({
+        user: toPublicUser(user),
+        token,
+        mediaToken: signMediaToken(user.id),
+        data: userData,
+        isNewUser: outcome.isNewUser,
+      });
+    } catch (err) {
+      console.warn("Google ID token verification failed:", err instanceof Error ? err.message : err);
+      res.status(401).json({
+        error: "Google Sign-In verification failed. Please try again.",
+      });
+    }
+  });
+
+  app.post("/api/auth/google/link-confirm", (req, res) => {
+    const ip = String(req.ip || req.socket.remoteAddress || "unknown");
+    if (!checkAuthRateLimit(ip)) {
+      res.status(429).json({ error: "Too many authentication attempts. Please wait a few minutes." });
+      return;
+    }
+    const linkToken = typeof req.body?.linkToken === "string" ? req.body.linkToken.trim() : "";
+    const consent = req.body?.consent === true;
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+
+    const result = completeGoogleAccountLinking({
+      linkToken,
+      consent,
+      password,
+      sessionSecret: SESSION_SECRET,
+      store: googleAuthStore,
+      verifyPasswordFn: verifyPassword,
+    });
+    if (result.ok === false) {
+      res.status(result.httpStatus).json({ error: result.error });
+      return;
+    }
+
+    const token = signSessionToken(result.user.id, result.user.sessionVersion ?? 0);
+    setSessionCookie(req, res, token);
+    res.json({
+      user: toPublicUser(result.user),
+      token,
+      mediaToken: signMediaToken(result.user.id),
+      data: getOrCreateUserData(result.user.id),
+      linked: true,
+    });
+  });
+
+  app.get("/api/auth/google/url", (req, res) => {
+    const cfg = getGoogleAuthConfig();
+    if (!cfg.popupEnabled || !cfg.clientId) {
+      res.status(503).json({
+        error:
+          "Google OAuth popup sign-in is not configured yet. Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Settings → Secrets.",
+        missingVars: cfg.missingVars,
+        callbackUrl: cfg.callbackUrl,
+      });
+      return;
+    }
+    const mode = req.query.mode === "link" ? "link" : "login";
+    let linkUserId: string | undefined;
+    if (mode === "link") {
+      const { user } = resolveRequestAuth(req);
+      if (!user) {
+        res.status(401).json({ error: "Sign in first to link a Google account." });
+        return;
+      }
+      linkUserId = user.id;
+    }
+    const { state, browserNonce, oidcNonce } = createGoogleOAuthState({ mode, linkUserId });
+    res.append(
+      "Set-Cookie",
+      buildCookieString(req, GOOGLE_STATE_COOKIE_NAME, browserNonce, 600, {
+        path: GOOGLE_CALLBACK_PATH,
+        partitioned: false,
+      })
+    );
+    const loginHint =
+      typeof req.query.loginHint === "string" && isValidEmail(req.query.loginHint.trim().toLowerCase())
+        ? req.query.loginHint.trim().toLowerCase()
+        : undefined;
+    const url = buildGoogleAuthorizeUrl({
+      clientId: cfg.clientId,
+      redirectUri: getGoogleCallbackUrl(),
+      state,
+      nonce: oidcNonce,
+      loginHint,
+    });
+    res.json({ url });
+  });
+
+  app.get([GOOGLE_CALLBACK_PATH, `${GOOGLE_CALLBACK_PATH}/`], async (req, res) => {
+    const errorParam = typeof req.query.error === "string" ? req.query.error : undefined;
+    const code = typeof req.query.code === "string" ? req.query.code : undefined;
+    const state = typeof req.query.state === "string" ? req.query.state : undefined;
+    const cookies = parseCookies(req.headers.cookie);
+    const stateNonce = cookies[GOOGLE_STATE_COOKIE_NAME];
+
+    res.append(
+      "Set-Cookie",
+      buildCookieString(req, GOOGLE_STATE_COOKIE_NAME, "", 0, {
+        path: GOOGLE_CALLBACK_PATH,
+        partitioned: false,
+      })
+    );
+
+    if (errorParam) {
+      const friendly =
+        errorParam === "access_denied"
+          ? "Google sign-in was cancelled."
+          : "Google authentication could not be completed.";
+      res.status(400).type("html").send(renderGoogleOAuthCallbackHtml({ type: "OAUTH_AUTH_ERROR", error: friendly }));
+      return;
+    }
+
+    const stateCheck = consumeGoogleOAuthState(state, stateNonce);
+    if (!code || stateCheck.valid === false) {
+      res
+        .status(400)
+        .type("html")
+        .send(
+          renderGoogleOAuthCallbackHtml({
+            type: "OAUTH_AUTH_ERROR",
+            error: "Invalid or expired sign-in state. Please try again.",
+          })
+        );
+      return;
+    }
+
+    const cfg = getGoogleAuthConfig();
+    const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || "").trim();
+    if (!cfg.popupEnabled || !cfg.clientId || !clientSecret) {
+      res
+        .status(503)
+        .type("html")
+        .send(
+          renderGoogleOAuthCallbackHtml({
+            type: "OAUTH_AUTH_ERROR",
+            error: "Google OAuth credentials are not configured on this server.",
+          })
+        );
+      return;
+    }
+
+    try {
+      const identity = await exchangeGoogleAuthorizationCode({
+        code,
+        clientId: cfg.clientId,
+        clientSecret,
+        redirectUri: getGoogleCallbackUrl(),
+        expectedNonce: stateCheck.oidcNonce,
+      });
+
+      if (!checkAndRecordTokenReplay(identity.tokenDigest, identity.expMs)) {
+        res
+          .status(401)
+          .type("html")
+          .send(
+            renderGoogleOAuthCallbackHtml({
+              type: "OAUTH_AUTH_ERROR",
+              error: "This Google sign-in response was already used. Please try again.",
+            })
+          );
+        return;
+      }
+
+      if (stateCheck.mode === "link") {
+        const targetUser = stateCheck.linkUserId ? usersById.get(stateCheck.linkUserId) : undefined;
+        if (!targetUser) {
+          res
+            .status(401)
+            .type("html")
+            .send(
+              renderGoogleOAuthCallbackHtml({
+                type: "OAUTH_AUTH_ERROR",
+                error: "Your Hope Clips session could not be found. Please sign in and retry linking.",
+              })
+            );
+          return;
+        }
+        const linked = linkGoogleToSignedInUser({
+          user: targetUser,
+          identity,
+          store: googleAuthStore,
+        });
+        if (linked.ok === false) {
+          res
+            .status(linked.httpStatus)
+            .type("html")
+            .send(renderGoogleOAuthCallbackHtml({ type: "OAUTH_AUTH_ERROR", error: linked.error }));
+          return;
+        }
+        res
+          .type("html")
+          .send(renderGoogleOAuthCallbackHtml({ type: "OAUTH_AUTH_SUCCESS", mode: "link" }));
+        return;
+      }
+
+      const outcome = processVerifiedGoogleIdentity({
+        identity,
+        store: googleAuthStore,
+        sessionSecret: SESSION_SECRET,
+      });
+      if (outcome.status === "error") {
+        res
+          .status(outcome.httpStatus)
+          .type("html")
+          .send(renderGoogleOAuthCallbackHtml({ type: "OAUTH_AUTH_ERROR", error: outcome.message }));
+        return;
+      }
+      if (outcome.status === "needs_linking") {
+        res.type("html").send(
+          renderGoogleOAuthCallbackHtml({
+            type: "OAUTH_NEEDS_LINKING",
+            email: outcome.email,
+            existingName: outcome.existingName,
+            googleName: outcome.googleName,
+            googlePicture: outcome.googlePicture,
+            linkToken: outcome.linkToken,
+            hasPassword: outcome.hasPassword,
+          })
+        );
+        return;
+      }
+
+      const sessionToken = signSessionToken(outcome.user.id, outcome.user.sessionVersion ?? 0);
+      setSessionCookie(req, res, sessionToken);
+      res.type("html").send(
+        renderGoogleOAuthCallbackHtml({
+          type: "OAUTH_AUTH_SUCCESS",
+          mode: "login",
+          isNewUser: outcome.isNewUser,
+        })
+      );
+    } catch (err) {
+      console.error("Google OAuth callback error:", err instanceof Error ? err.message : err);
+      res
+        .status(500)
+        .type("html")
+        .send(
+          renderGoogleOAuthCallbackHtml({
+            type: "OAUTH_AUTH_ERROR",
+            error: "Google sign-in could not be completed. Please try again.",
+          })
+        );
+    }
+  });
+
+  app.post("/api/auth/google/link", async (req, res) => {
+    const { user } = resolveRequestAuth(req);
+    if (!user) {
+      res.status(401).json({ error: "Sign in required." });
+      return;
+    }
+    const cfg = getGoogleAuthConfig();
+    if (!cfg.clientId) {
+      res.status(503).json({
+        error: "Google Sign-In is not configured yet. Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.",
+      });
+      return;
+    }
+    const credential = typeof req.body?.credential === "string" ? req.body.credential.trim() : "";
+    if (!credential) {
+      res.status(400).json({ error: "Missing Google ID token." });
+      return;
+    }
+    try {
+      const identity = await verifyGoogleIdToken({ idToken: credential, clientId: cfg.clientId });
+      if (!checkAndRecordTokenReplay(identity.tokenDigest, identity.expMs)) {
+        res.status(401).json({ error: "This Google token was already used. Please try again." });
+        return;
+      }
+      const result = linkGoogleToSignedInUser({ user, identity, store: googleAuthStore });
+      if (result.ok === false) {
+        res.status(result.httpStatus).json({ error: result.error });
+        return;
+      }
+      res.json({ user: toPublicUser(result.user) });
+    } catch (err) {
+      console.warn("Google link failed:", err instanceof Error ? err.message : err);
+      res.status(401).json({ error: "Could not verify your Google account." });
+    }
+  });
+
+  app.post("/api/auth/google/unlink", (req, res) => {
+    const { user } = resolveRequestAuth(req);
+    if (!user) {
+      res.status(401).json({ error: "Sign in required." });
+      return;
+    }
+    const result = unlinkGoogleFromUser({ user, store: googleAuthStore });
+    if (result.ok === false) {
+      res.status(result.httpStatus).json({ error: result.error });
+      return;
+    }
+    res.json({ user: toPublicUser(result.user) });
+  });
+
+  app.patch("/api/auth/me", (req, res) => {
+    const { user } = resolveRequestAuth(req);
+    if (!user) {
+      res.status(401).json({ error: "Sign in required." });
+      return;
+    }
+    const updated: UserRecord = { ...user, updatedAt: new Date().toISOString() };
+    if (typeof req.body?.name === "string") {
+      const trimmed = req.body.name.trim().slice(0, 60);
+      if (trimmed.length < 2) {
+        res.status(400).json({ error: "Display name must be at least 2 characters." });
+        return;
+      }
+      updated.name = trimmed;
+    }
+    if (req.body?.customPicture !== undefined) {
+      if (req.body.customPicture === null || req.body.customPicture === "") {
+        delete updated.customPicture;
+      } else {
+        const cleanPic = sanitizeAvatarUrl(req.body.customPicture);
+        if (!cleanPic) {
+          res.status(400).json({
+            error: "Profile picture must be an https:// image URL or a PNG/JPEG/WebP image under 350 KB.",
+          });
+          return;
+        }
+        updated.customPicture = cleanPic;
+      }
+    }
+    googleAuthStore.save(updated, user.googleSub);
+    res.json({ user: toPublicUser(updated) });
+  });
+
+  app.post("/api/auth/password", (req, res) => {
+    const { user } = resolveRequestAuth(req);
+    if (!user) {
+      res.status(401).json({ error: "Sign in required." });
+      return;
+    }
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: "Password must be between 8 and 128 characters." });
+      return;
+    }
+    if (user.passwordHash) {
+      if (!currentPassword || !verifyPassword(currentPassword, user.passwordHash)) {
+        res.status(401).json({ error: "Current password is incorrect." });
+        return;
+      }
+    }
+    const updated: UserRecord = {
+      ...user,
+      passwordHash: hashPassword(newPassword),
+      sessionVersion: (user.sessionVersion ?? 0) + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    updated.authProviders = Array.from(new Set([...(user.authProviders || []), "password"]));
+    googleAuthStore.save(updated, user.googleSub);
+
+    const token = signSessionToken(updated.id, updated.sessionVersion ?? 0);
+    setSessionCookie(req, res, token);
+    res.json({ user: toPublicUser(updated), token });
+  });
+
+  app.delete("/api/auth/me", (req, res) => {
+    const { user } = resolveRequestAuth(req);
+    if (!user) {
+      res.status(401).json({ error: "Sign in required." });
+      return;
+    }
+    if (req.body?.confirmDelete !== true) {
+      res.status(400).json({ error: "Please confirm account deletion." });
+      return;
+    }
+    if (user.passwordHash) {
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      if (!password || !verifyPassword(password, user.passwordHash)) {
+        res.status(401).json({ error: "Incorrect password. Account was not deleted." });
+        return;
+      }
+    } else {
+      const confirmEmail =
+        typeof req.body?.confirmEmail === "string" ? req.body.confirmEmail.trim().toLowerCase() : "";
+      if (confirmEmail !== user.email) {
+        res.status(400).json({ error: "Please type your account email address to confirm deletion." });
+        return;
+      }
+    }
+
+    const uid = user.id;
+    googleAuthStore.delete(uid);
+    userDataMap.delete(uid);
+    saveUserData();
+
+    // Remove projects and exports owned exclusively by this deleted user
+    let projectsChanged = false;
+    for (const [pid, proj] of projects.entries()) {
+      if (proj.userId === uid) {
+        projects.delete(pid);
+        projectsChanged = true;
+      }
+    }
+    if (projectsChanged) saveProjects();
+
+    const prevExportsLen = exportsList.length;
+    for (let i = exportsList.length - 1; i >= 0; i -= 1) {
+      if (exportsList[i].userId === uid) {
+        exportsList.splice(i, 1);
+      }
+    }
+    if (exportsList.length !== prevExportsLen) saveExports();
+
+    clearSessionCookie(req, res);
+    res.json({ ok: true, deleted: true });
+  });
+
   app.post("/api/auth/register", (req, res) => {
     const ip = String(req.ip || req.socket.remoteAddress || "unknown");
     if (!checkAuthRateLimit(ip)) {
@@ -10977,11 +11603,11 @@ async function startServer() {
       name,
       email: emailRaw,
       passwordHash: hashPassword(password),
+      authProviders: ["password"],
+      sessionVersion: 0,
       createdAt: new Date().toISOString(),
     };
-    usersById.set(user.id, user);
-    usersByEmail.set(user.email, user);
-    saveUsers();
+    googleAuthStore.save(user);
 
     const userData = getOrCreateUserData(user.id);
     if (Array.isArray(req.body?.initialPresets)) {
@@ -11016,7 +11642,7 @@ async function startServer() {
     userData.updatedAt = new Date().toISOString();
     saveUserData();
 
-    const token = signSessionToken(user.id);
+    const token = signSessionToken(user.id, user.sessionVersion ?? 0);
     setSessionCookie(req, res, token);
     res.json({
       user: toPublicUser(user),
@@ -11040,12 +11666,22 @@ async function startServer() {
       return;
     }
     const user = usersByEmail.get(emailRaw);
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    if (!user) {
+      res.status(401).json({ error: "Invalid email or password." });
+      return;
+    }
+    if (!user.passwordHash) {
+      res.status(401).json({
+        error: "This account uses Google Sign-In. Please click Continue with Google to sign in.",
+      });
+      return;
+    }
+    if (!verifyPassword(password, user.passwordHash)) {
       res.status(401).json({ error: "Invalid email or password." });
       return;
     }
 
-    const token = signSessionToken(user.id);
+    const token = signSessionToken(user.id, user.sessionVersion ?? 0);
     setSessionCookie(req, res, token);
     const data = getOrCreateUserData(user.id);
     res.json({
@@ -11057,6 +11693,15 @@ async function startServer() {
   });
 
   app.post("/api/auth/logout", (req, res) => {
+    const { user } = resolveRequestAuth(req);
+    if (user) {
+      const updated: UserRecord = {
+        ...user,
+        sessionVersion: (user.sessionVersion ?? 0) + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      googleAuthStore.save(updated, user.googleSub);
+    }
     clearSessionCookie(req, res);
     res.json({ ok: true });
   });

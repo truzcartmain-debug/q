@@ -1,0 +1,13 @@
+[
+  {
+    "id": "usr_6deec895d7a3",
+    "name": "Boom Clips",
+    "email": "boomclips.media@gmail.com",
+    "createdAt": "2026-12-23T08:59:56.804Z",
+    "sessionVersion": 0,
+    "passwordHash": "9a5dd2f0d44d484c6127a7ce63ba0523:60f4673907018520c7b1c2472993c2e6a33519da774318ca83b7b5abbb2bdba5ae593eea4da6bbdceb8220f0c83c157402dc8caf09e9a06a934b2d1e7a595367",
+    "authProviders": [
+      "password"
+    ]
+  }
+]

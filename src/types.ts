@@ -1096,6 +1096,15 @@ export interface AuthUser {
   name: string;
   email: string;
   createdAt: string;
+  updatedAt?: string;
+  picture?: string;
+  customPicture?: string;
+  googleLinked?: boolean;
+  googleEmail?: string;
+  googlePicture?: string;
+  googleEmailVerified?: boolean;
+  hasPassword?: boolean;
+  authProviders?: Array<'password' | 'google'>;
 }
 
 export interface UserSavedData {

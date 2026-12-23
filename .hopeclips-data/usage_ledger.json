@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "savedAt": "2026-12-23T09:01:50.277Z",
+  "emergencySpend": {
+    "dayKey": "2026-12-23",
+    "monthKey": "2026-12",
+    "dailySpendUsd": 0.213714,
+    "monthlySpendUsd": 0.213714
+  }
+}

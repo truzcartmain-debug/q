@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Film,
   Minimize2,
   Play,
@@ -222,6 +223,9 @@ interface StudioWorkspaceProps {
   probingModels?: boolean;
   aiProviderStatus?: AiProviderStatus;
   onNavigateTab?: (tab: WorkspaceTab) => void;
+  onBack?: () => void;
+  backLabel?: string;
+  onOpenAiEdit?: () => void;
   onOpenAiUsage?: () => void;
   campaigns?: CampaignProfile[];
 }
@@ -330,6 +334,9 @@ export function StudioWorkspace({
   probingModels = false,
   aiProviderStatus,
   onNavigateTab,
+  onBack,
+  backLabel,
+  onOpenAiEdit,
   onOpenAiUsage,
   campaigns = [],
 }: StudioWorkspaceProps) {
@@ -1191,32 +1198,59 @@ export function StudioWorkspace({
 
   if (!activeClip) {
     return (
-      <div className="max-w-[960px] mx-auto px-6 py-16 text-center space-y-5 animate-ui-enter">
-        <Film className="w-10 h-10 text-[#1599D6] mx-auto" aria-hidden="true" />
-        <div className="space-y-1.5">
-          <h2 className="text-xl font-semibold text-slate-50">No clips generated for this video yet</h2>
-          <p className="text-sm text-[#718096]">
-            Run AI viral detection on {project.originalName} or create a custom clip from the timeline.
-          </p>
+      <div className="min-h-[calc(100vh-62px)] bg-[#F5F8FC]">
+        <div className="border-b border-[#E3EAF1] bg-white px-4 py-3 sm:px-6">
+          <div className="max-w-[960px] mx-auto flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => (onBack ? onBack() : onNavigateTab?.('library'))}
+              className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E3EAF1] bg-white text-xs font-semibold text-[#172033] hover:border-[#1599D6] hover:text-[#1599D6] cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{backLabel || 'Back to Library'}</span>
+            </button>
+            <span className="truncate text-xs font-medium text-[#718096]">
+              {project.originalName}
+            </span>
+          </div>
         </div>
-        <div className="flex items-center justify-center gap-3">
-          <button
-            type="button"
-            disabled={reanalyzing}
-            onClick={onReanalyzeProject}
-            className="ui-btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50"
-          >
-            <Sparkles className="w-4 h-4" aria-hidden="true" />
-            <span>{reanalyzing ? 'Analyzing Video...' : 'Find Viral Clips'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onCreateCustomClip(0, Math.min(30, project.duration))}
-            className="ui-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium cursor-pointer"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>Create Custom Clip</span>
-          </button>
+        <div className="max-w-[960px] mx-auto px-6 py-16 text-center space-y-5 animate-ui-enter">
+          <Film className="w-10 h-10 text-[#1599D6] mx-auto" aria-hidden="true" />
+          <div className="space-y-1.5">
+            <h2 className="text-xl font-semibold text-[#172033]">No clips generated for this video yet</h2>
+            <p className="text-sm text-[#718096]">
+              Run AI viral detection on {project.originalName} or create a custom clip from the timeline.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {onOpenAiEdit && (
+              <button
+                type="button"
+                onClick={onOpenAiEdit}
+                className="ui-btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+                <span>Open in AI Edit</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={reanalyzing}
+              onClick={onReanalyzeProject}
+              className={`${onOpenAiEdit ? 'ui-btn-secondary border' : 'ui-btn-primary'} inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50`}
+            >
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              <span>{reanalyzing ? 'Analyzing Video...' : 'Find Viral Clips'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onCreateCustomClip(0, Math.min(30, project.duration))}
+              className="ui-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium cursor-pointer"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Create Custom Clip</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -2599,6 +2633,8 @@ export function StudioWorkspace({
                 activeToolTabId={rightTab}
                 onSelectCatalogTool={handleSelectCatalogTool}
                 onNavigateTab={onNavigateTab}
+                onBack={onBack}
+                backLabel={backLabel}
                 onOpenSettings={() => setSettingsOpen(true)}
                 isExporting={isExporting}
                 isStoppingExport={isStoppingExport}

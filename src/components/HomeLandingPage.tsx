@@ -17,6 +17,7 @@ import {
   Play,
   PlayCircle,
   Scissors,
+  Settings,
   SlidersHorizontal,
   Sparkles,
   Trophy,
@@ -33,6 +34,7 @@ import {
   listAllAvailablePresets,
 } from '../lib/presetWorkflow';
 import { HOPE_CLIPS_BUILT_IN_TEMPLATES } from '../lib/builtInTemplates';
+import { UserAvatar } from './UserAvatar';
 
 export type LandingSectionModal = 'demo' | 'templates' | 'pricing' | 'blog' | null;
 
@@ -54,6 +56,7 @@ interface HomeLandingPageProps {
   onTrySampleVideo: () => void;
   onSelectTemplate: (selection: LandingTemplateSelection) => void;
   onOpenAuth: () => void;
+  onOpenAccountSettings?: () => void;
   onSignOut: () => void;
   onOpenRankings?: () => void;
 }
@@ -194,6 +197,7 @@ export function HomeLandingPage({
   onTrySampleVideo,
   onSelectTemplate,
   onOpenAuth,
+  onOpenAccountSettings,
   onSignOut,
   onOpenRankings,
 }: HomeLandingPageProps) {
@@ -397,26 +401,37 @@ export function HomeLandingPage({
               <button
                 type="button"
                 onClick={() => setAccountMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white hover:border-sky-400 px-3 py-1.5 text-xs font-semibold text-slate-900 whitespace-nowrap cursor-pointer transition-colors shadow-xs"
+                className="inline-flex items-center gap-2 rounded-full border border-[#E3EAF1] bg-white hover:border-[#B9E0F4] px-2 py-1 pr-3 text-xs font-semibold text-[#172033] whitespace-nowrap cursor-pointer transition-colors shadow-xs"
               >
-                <span className="w-5 h-5 rounded-full bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center">
-                  {userInitial}
-                </span>
+                <UserAvatar user={user} size="xs" />
                 <span className="hidden sm:inline max-w-[100px] truncate">{user.name}</span>
               </button>
               {accountMenuOpen && (
-                <div className="animate-ui-modal absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 bg-white shadow-2xl p-2.5 z-50 space-y-1.5">
-                  <div className="px-2 py-1.5 border-b border-slate-100">
-                    <p className="text-xs font-semibold text-slate-900 truncate">{user.name}</p>
-                    <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
+                <div className="animate-ui-modal absolute right-0 mt-2 w-56 rounded-xl border border-[#E3EAF1] bg-white shadow-xl p-2.5 z-50 space-y-1.5">
+                  <div className="px-2 py-1.5 border-b border-[#E3EAF1]">
+                    <p className="text-xs font-semibold text-[#172033] truncate">{user.name}</p>
+                    <p className="text-[11px] text-[#718096] truncate">{user.email}</p>
                   </div>
+                  {onOpenAccountSettings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenAccountSettings();
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#172033] hover:bg-[#E5F4FC] hover:text-[#1599D6] cursor-pointer transition-colors"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
+                      <span>Account Settings</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setAccountMenuOpen(false);
                       onStartEditingFree();
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 hover:bg-sky-50 hover:text-sky-700 cursor-pointer transition-colors"
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#172033] hover:bg-[#E5F4FC] hover:text-[#1599D6] cursor-pointer transition-colors"
                   >
                     Open Library ({projectCount})
                   </button>

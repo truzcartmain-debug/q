@@ -741,6 +741,18 @@ export function UploadWorkspace({
                       <span>Upload Video</span>
                     </button>
 
+                    {onNavigateTab && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => onNavigateTab('ai-edit')}
+                        className="ui-btn-secondary inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#B9E0F4] bg-[#E5F4FC] text-[#1599D6] hover:bg-[#D4ECFA] text-sm font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Sparkles className="w-4 h-4" aria-hidden="true" />
+                        <span>AI Edit</span>
+                      </button>
+                    )}
+
                     <span className="hidden sm:inline-block h-5 w-px bg-[#E3EAF1]" aria-hidden="true" />
                     <span className="text-xs font-medium text-[#334155]">
                       {isDragging ? 'Drop video file to upload' : 'or drag and drop'}

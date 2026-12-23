@@ -80,6 +80,8 @@ interface StudioTopToolbarProps {
   activeToolTabId: string;
   onSelectCatalogTool: (tool: StudioToolItem) => void;
   onNavigateTab?: (tab: WorkspaceTab) => void;
+  onBack?: () => void;
+  backLabel?: string;
   onOpenSettings: () => void;
   isExporting: boolean;
   isStoppingExport?: boolean;
@@ -106,6 +108,8 @@ export function StudioTopToolbar({
   activeToolTabId,
   onSelectCatalogTool,
   onNavigateTab,
+  onBack,
+  backLabel,
   onOpenSettings,
   isExporting,
   isStoppingExport = false,
@@ -122,26 +126,28 @@ export function StudioTopToolbar({
     >
       {/* Back & Quick Edit Buttons */}
       <div className="order-1 flex items-center gap-1.5 shrink-0 lg:order-none">
-        {onNavigateTab && (
+        {(onNavigateTab || onBack) && (
           <>
             <button
               type="button"
-              onClick={() => onNavigateTab('library')}
-              title="Back to Media Library"
+              onClick={() => (onBack ? onBack() : onNavigateTab?.('library'))}
+              title={backLabel || 'Back to previous screen'}
               className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[#172033] hover:text-[#172033] inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Back</span>
+              <span className="hidden sm:inline">{backLabel || 'Back'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('quick-edit')}
-              title="Send this video to Quick Edit"
-              className="h-8 px-2.5 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Quick Edit</span>
-            </button>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('quick-edit')}
+                title="Send this video to Quick Edit"
+                className="h-8 px-2.5 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Quick Edit</span>
+              </button>
+            )}
           </>
         )}
       </div>

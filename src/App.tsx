@@ -13,6 +13,7 @@ import { PodcastStudioWorkspace } from './components/PodcastStudioWorkspace';
 import { TranscriptView } from './components/TranscriptView';
 import { ExportsView } from './components/ExportsView';
 import { AuthModal } from './components/AuthModal';
+import { AccountSettingsModal } from './components/AccountSettingsModal';
 import { AiUsageDashboardModal } from './components/AiUsageDashboardModal';
 import { AiHuntDashboard } from './components/AiHuntDashboard';
 import { AiRankingsPage } from './components/AiRankingsPage';
@@ -20,6 +21,7 @@ import { TemplatesHubPage } from './components/TemplatesHubPage';
 import { PublishPage } from './components/PublishPage';
 import { AiHubPage } from './components/AiHubPage';
 import { AiEditDrawer, type AiEditRunOptions } from './components/AiEditDrawer';
+import { AiEditWorkspace } from './components/AiEditWorkspace';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -66,6 +68,18 @@ import {
   getPostUploadWorkspaceTab,
   resolveExplicitQuickEditProject,
 } from './lib/quickEditSelection';
+import {
+  type AiEditStage,
+  type AppHistoryState,
+  type UploadSource,
+  buildRouteHash,
+  formatAiEditBackLabel,
+  formatTabLabel,
+  parseRouteFromLocation,
+  resolveAiEditBackStep,
+  resolvePostUploadDestination,
+  shouldIgnoreHistoryState,
+} from './lib/aiEditRouting';
 import {
   applyPresetSettingsToClip,
   extractPresetSettingsFromClip,
@@ -228,48 +242,109 @@ async function uploadChunkWithXhr(
 }
 
 export default function App() {
-  const parseHashTab = (hashRaw: string, pathname: string): WorkspaceTab | null => {
-    const hash = hashRaw.replace(/^#/, '');
-    if (
-      hash === 'home' ||
-      hash === 'library' ||
-      hash === 'quick-edit' ||
-      hash === 'studio' ||
-      hash === 'templates' ||
-      hash === 'publish' ||
-      hash === 'ai-hub' ||
-      hash === 'podcast' ||
-      hash === 'exports' ||
-      hash === 'ai-hunt' ||
-      hash === 'ai-rankings'
-    ) {
-      return hash;
+  const initialRoute = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { tab: 'home' as WorkspaceTab, projectId: null, aiEditStage: 'upload' as AiEditStage };
     }
-    if (pathname === '/ai-rankings') return 'ai-rankings';
-    if (pathname === '/ai-hunt') return 'ai-hunt';
-    return null;
-  };
-
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => {
-    if (typeof window !== 'undefined') {
-      return parseHashTab(window.location.hash, window.location.pathname) || 'home';
-    }
-    return 'home';
-  });
-
-  useEffect(() => {
-    const onHashChange = () => {
-      const next = parseHashTab(window.location.hash, window.location.pathname);
-      if (next) setActiveTab(next);
+    const parsed = parseRouteFromLocation(window.location.hash, window.location.pathname);
+    return {
+      tab: parsed.tab || 'home',
+      projectId: parsed.projectId,
+      aiEditStage: parsed.aiEditStage || (parsed.projectId ? 'configure' : 'upload'),
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialRoute.tab);
+  const [previousTab, setPreviousTab] = useState<WorkspaceTab | null>(null);
+  const [aiEditStage, setAiEditStage] = useState<AiEditStage>(initialRoute.aiEditStage);
+  const [aiEditProjectId, setAiEditProjectId] = useState<string | null>(initialRoute.projectId);
+  const isHandlingPopStateRef = useRef(false);
+
   const [projects, setProjects] = useState<VideoProject[]>([]);
   const [exportsList, setExportsList] = useState<ExportRecord[]>([]);
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(initialRoute.projectId);
   const [quickEditProjectId, setQuickEditProjectId] = useState<string | null>(null);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+
+  const activeTabRef = useRef<WorkspaceTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const previousTabRef = useRef<WorkspaceTab | null>(previousTab);
+  previousTabRef.current = previousTab;
+  const activeProjectIdRef = useRef<string | null>(activeProjectId);
+  activeProjectIdRef.current = activeProjectId;
+  const aiEditProjectIdRef = useRef<string | null>(aiEditProjectId);
+  aiEditProjectIdRef.current = aiEditProjectId;
+  const aiEditStageRef = useRef<AiEditStage>(aiEditStage);
+  aiEditStageRef.current = aiEditStage;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    // Seed initial history entry so browser Back can always restore initial state cleanly
+    const initialState: AppHistoryState = {
+      tab: activeTabRef.current,
+      projectId: activeProjectIdRef.current,
+      aiEditStage: aiEditStageRef.current,
+      previousTab: null,
+    };
+    window.history.replaceState(
+      initialState,
+      '',
+      buildRouteHash(activeTabRef.current, {
+        projectId: activeTabRef.current === 'ai-edit' ? aiEditProjectIdRef.current : null,
+        aiEditStage: activeTabRef.current === 'ai-edit' ? aiEditStageRef.current : null,
+      }) || window.location.pathname
+    );
+
+    const applyRouteFromBrowser = (state: unknown) => {
+      isHandlingPopStateRef.current = true;
+      try {
+        if (shouldIgnoreHistoryState(state)) {
+          setActiveTab(state.tab);
+          setPreviousTab(state.previousTab ?? null);
+          if (state.projectId) {
+            setActiveProjectId(state.projectId);
+            if (state.tab === 'ai-edit') {
+              setAiEditProjectId(state.projectId);
+            }
+          }
+          if (state.tab === 'ai-edit') {
+            setAiEditStage(state.aiEditStage || (state.projectId ? 'configure' : 'upload'));
+          }
+          return;
+        }
+        const parsed = parseRouteFromLocation(window.location.hash, window.location.pathname);
+        if (parsed.tab) {
+          setActiveTab(parsed.tab);
+          if (parsed.projectId) {
+            setActiveProjectId(parsed.projectId);
+            if (parsed.tab === 'ai-edit') {
+              setAiEditProjectId(parsed.projectId);
+            }
+          }
+          if (parsed.tab === 'ai-edit') {
+            setAiEditStage(parsed.aiEditStage || (parsed.projectId ? 'configure' : 'upload'));
+          }
+        }
+      } finally {
+        window.setTimeout(() => {
+          isHandlingPopStateRef.current = false;
+        }, 0);
+      }
+    };
+
+    const onPopState = (event: PopStateEvent) => {
+      applyRouteFromBrowser(event.state);
+    };
+    const onHashChange = () => {
+      applyRouteFromBrowser(window.history.state);
+    };
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, []);
 
   const [settings, setSettings] = useState<AnalysisSettings>(() => {
     let savedModel = 'auto';
@@ -339,6 +414,21 @@ export default function App() {
   const [aiUsageModalOpen, setAiUsageModalOpen] = useState(false);
   const [autoAnalyze, setAutoAnalyze] = useState(false);
   const [aiEditProject, setAiEditProject] = useState<VideoProject | null>(null);
+  const [aiEditOptions, setAiEditOptions] = useState<Omit<AiEditRunOptions, 'projectId'>>(() => ({
+    clipCount: 4,
+    minDurationSec: 18,
+    maxDurationSec: 55,
+    aspectRatio: '9:16',
+    editStyle: 'viral-podcast',
+    templateId: '',
+    templateName: '',
+    aiMode: settings.aiMode || 'normal',
+    generateTitleDescriptionOnce: true,
+    includeCaptions: true,
+    includeSmartZoom: true,
+    includeSfx: true,
+    customPrompt: '',
+  }));
 
   const [uploadProgress, setUploadProgress] = useState<{
     active: boolean;
@@ -373,6 +463,7 @@ export default function App() {
   const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const [savedPresets, setSavedPresets] = useState<SavedClipPreset[]>(() => loadLocalPresets());
   const [campaigns, setCampaigns] = useState<CampaignProfile[]>(() => loadLocalCampaigns());
   const [selectedUploadPresetId, setSelectedUploadPresetId] = useState<string>(() =>
@@ -413,42 +504,194 @@ export default function App() {
   } | null>(null);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+  const aiEditActiveProject =
+    projects.find((p) => p.id === aiEditProjectId) ||
+    (activeTab === 'ai-edit' && activeProjectId ? activeProject : null);
   const quickEditProject = useMemo(
     () => resolveExplicitQuickEditProject(projects, quickEditProjectId),
     [projects, quickEditProjectId]
   );
 
-  const handleOpenQuickEdit = useCallback((project: VideoProject, clipId?: string | null) => {
-    setQuickEditProjectId(project.id);
-    setActiveProjectId(project.id);
-    const targetClip =
-      (clipId ? project.clips.find((c) => c.id === clipId) : null) ||
-      project.clips[0] ||
-      null;
-    setSelectedClipId(targetClip ? targetClip.id : null);
-    setCurrentTime(targetClip ? targetClip.startTime : 0);
-    setActiveTab('quick-edit');
-  }, []);
+  const navigateTo = useCallback(
+    (
+      tab: WorkspaceTab,
+      opts?: {
+        projectId?: string | null;
+        aiEditStage?: AiEditStage | null;
+        replace?: boolean;
+        preservePrevious?: boolean;
+      }
+    ) => {
+      const currentTab = activeTabRef.current;
+      const nextProjectId =
+        opts?.projectId !== undefined
+          ? opts.projectId
+          : tab === 'ai-edit'
+          ? aiEditProjectIdRef.current
+          : activeProjectIdRef.current;
+      const nextAiEditStage: AiEditStage =
+        opts?.aiEditStage ||
+        (tab === 'ai-edit'
+          ? nextProjectId
+            ? aiEditStageRef.current === 'upload'
+              ? 'configure'
+              : aiEditStageRef.current
+            : 'upload'
+          : aiEditStageRef.current);
+      const nextPreviousTab = opts?.preservePrevious
+        ? previousTabRef.current
+        : currentTab !== tab
+        ? currentTab
+        : previousTabRef.current;
+
+      if (opts?.projectId !== undefined) {
+        setActiveProjectId(opts.projectId);
+        if (tab === 'ai-edit') {
+          setAiEditProjectId(opts.projectId);
+        }
+      } else if (tab === 'ai-edit' && nextProjectId) {
+        setAiEditProjectId(nextProjectId);
+      }
+      if (tab === 'ai-edit') {
+        setAiEditStage(nextAiEditStage);
+      }
+      if (currentTab !== tab && !opts?.preservePrevious) {
+        setPreviousTab(currentTab);
+      }
+      setActiveTab(tab);
+
+      if (typeof window !== 'undefined' && !isHandlingPopStateRef.current) {
+        const nextHash = buildRouteHash(tab, {
+          projectId: tab === 'ai-edit' ? nextProjectId : null,
+          aiEditStage: tab === 'ai-edit' ? nextAiEditStage : null,
+        });
+        const nextUrl = nextHash || window.location.pathname;
+        const nextState: AppHistoryState = {
+          tab,
+          projectId: nextProjectId,
+          aiEditStage: nextAiEditStage,
+          previousTab: nextPreviousTab,
+        };
+        const currentHash = window.location.hash;
+        const currentState = window.history.state as Partial<AppHistoryState> | null;
+        const isDuplicate =
+          currentHash === nextHash &&
+          currentState?.tab === nextState.tab &&
+          currentState?.projectId === nextState.projectId &&
+          currentState?.aiEditStage === nextState.aiEditStage;
+
+        if (!isDuplicate) {
+          if (opts?.replace) {
+            window.history.replaceState(nextState, '', nextUrl);
+          } else {
+            window.history.pushState(nextState, '', nextUrl);
+          }
+        }
+      }
+    },
+    []
+  );
+
+  const handleOpenQuickEdit = useCallback(
+    (project: VideoProject, clipId?: string | null) => {
+      setQuickEditProjectId(project.id);
+      const targetClip =
+        (clipId ? project.clips.find((c) => c.id === clipId) : null) ||
+        project.clips[0] ||
+        null;
+      setSelectedClipId(targetClip ? targetClip.id : null);
+      setCurrentTime(targetClip ? targetClip.startTime : 0);
+      navigateTo('quick-edit', { projectId: project.id });
+    },
+    [navigateTo]
+  );
+
+  const handleOpenAiEditForProject = useCallback(
+    (project: VideoProject | null, targetStage?: AiEditStage) => {
+      if (project) {
+        const stageToOpen: AiEditStage =
+          targetStage || (project.clips.length > 0 ? 'results' : 'configure');
+        navigateTo('ai-edit', { projectId: project.id, aiEditStage: stageToOpen });
+      } else {
+        navigateTo('ai-edit', { projectId: null, aiEditStage: 'upload' });
+      }
+    },
+    [navigateTo]
+  );
+
+  const handleAiEditBack = useCallback(() => {
+    const dest = resolveAiEditBackStep({
+      stage: aiEditStageRef.current,
+      hasProject: Boolean(aiEditActiveProject),
+      previousTab: previousTabRef.current,
+    });
+    if (dest.target === 'ai-edit-stage') {
+      navigateTo('ai-edit', {
+        projectId: aiEditProjectIdRef.current,
+        aiEditStage: dest.stage,
+        preservePrevious: true,
+      });
+      return;
+    }
+    navigateTo(dest.tab, { preservePrevious: true });
+  }, [aiEditActiveProject, navigateTo]);
+
+  const aiEditBackLabel = useMemo(
+    () =>
+      formatAiEditBackLabel(
+        resolveAiEditBackStep({
+          stage: aiEditStage,
+          hasProject: Boolean(aiEditActiveProject),
+          previousTab,
+        })
+      ),
+    [aiEditStage, aiEditActiveProject, previousTab]
+  );
+
+  const handleStudioBack = useCallback(() => {
+    if (previousTabRef.current && previousTabRef.current !== 'studio') {
+      navigateTo(previousTabRef.current, {
+        projectId:
+          previousTabRef.current === 'ai-edit'
+            ? aiEditProjectIdRef.current || activeProjectIdRef.current
+            : activeProjectIdRef.current,
+        aiEditStage:
+          previousTabRef.current === 'ai-edit' ? aiEditStageRef.current : undefined,
+        preservePrevious: true,
+      });
+      return;
+    }
+    navigateTo('library', { preservePrevious: true });
+  }, [navigateTo]);
+
+  const studioBackLabel = useMemo(() => {
+    if (previousTab && previousTab !== 'studio') {
+      return `Back to ${formatTabLabel(previousTab)}`;
+    }
+    return 'Back to Library';
+  }, [previousTab]);
 
   const handleNavigateTab = useCallback(
     (tab: WorkspaceTab) => {
       if (tab === 'quick-edit' && quickEditProject) {
-        setActiveProjectId(quickEditProject.id);
         if (!quickEditProject.clips.some((c) => c.id === selectedClipId)) {
           const first = quickEditProject.clips[0] || null;
           setSelectedClipId(first ? first.id : null);
           setCurrentTime(first ? first.startTime : 0);
         }
+        navigateTo('quick-edit', { projectId: quickEditProject.id });
+        return;
       }
-      setActiveTab(tab);
-      if (typeof window !== 'undefined') {
-        const nextHash = tab === 'home' ? '' : `#${tab}`;
-        if (window.location.hash !== nextHash) {
-          window.history.replaceState(null, '', nextHash || window.location.pathname);
-        }
+      if (tab === 'ai-edit') {
+        navigateTo('ai-edit', {
+          projectId: aiEditProjectIdRef.current,
+          aiEditStage: aiEditProjectIdRef.current ? 'configure' : 'upload',
+        });
+        return;
       }
+      navigateTo(tab);
     },
-    [quickEditProject, selectedClipId]
+    [navigateTo, quickEditProject, selectedClipId]
   );
 
   const queueUserDataSync = useCallback(
@@ -1083,9 +1326,16 @@ export default function App() {
   }, [refreshWorkspaceVideosAndExports]);
 
   const runAnalysis = useCallback(
-    async (projectId: string, customSettings?: AnalysisSettings) => {
+    async (
+      projectId: string,
+      customSettings?: AnalysisSettings,
+      runOpts?: { source?: UploadSource; ignoreLibraryPresetOverride?: boolean }
+    ) => {
       const cfg = customSettings || settings;
-      const unifiedPreset = resolveUnifiedPresetById(selectedUploadPresetId, savedPresets);
+      const shouldApplyLibraryPreset = !runOpts?.ignoreLibraryPresetOverride;
+      const unifiedPreset = shouldApplyLibraryPreset
+        ? resolveUnifiedPresetById(selectedUploadPresetId, savedPresets)
+        : null;
       const presetReqs = detectPresetRequirements(unifiedPreset);
       const analysisPayload: AnalysisSettings = unifiedPreset
         ? {
@@ -1098,6 +1348,9 @@ export default function App() {
             presetConfig: unifiedPreset.settings,
           }
         : cfg;
+      if (runOpts?.source === 'ai-edit') {
+        navigateTo('ai-edit', { projectId, aiEditStage: 'analyzing', preservePrevious: true });
+      }
       setAnalyzingStage(
         unifiedPreset
           ? `Starting AI analysis with "${unifiedPreset.name}" preset...`
@@ -1317,7 +1570,15 @@ export default function App() {
           setSelectedClipId(updatedProject.clips[0].id);
           setCurrentTime(updatedProject.clips[0].startTime);
         }
-        setActiveTab(getPostUploadWorkspaceTab());
+        if (runOpts?.source === 'ai-edit') {
+          navigateTo('ai-edit', {
+            projectId: updatedProject.id,
+            aiEditStage: 'results',
+            preservePrevious: true,
+          });
+        } else {
+          navigateTo(getPostUploadWorkspaceTab(), { projectId: updatedProject.id });
+        }
         refreshAiModelsCatalog(cfg.aiMode || 'normal');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to analyze video.';
@@ -1332,12 +1593,18 @@ export default function App() {
         setAnalyzingStage(null);
       }
     },
-    [settings, savedPresets, selectedUploadPresetId, refreshAiModelsCatalog]
+    [settings, savedPresets, selectedUploadPresetId, refreshAiModelsCatalog, navigateTo]
   );
 
   const handleUploadFile = async (
     file: File,
-    opts?: { allowAudio?: boolean; stayInPodcastStudio?: boolean; skipAutoAnalyze?: boolean }
+    opts?: {
+      allowAudio?: boolean;
+      stayInPodcastStudio?: boolean;
+      skipAutoAnalyze?: boolean;
+      source?: UploadSource;
+      aiEditRunOptions?: Omit<AiEditRunOptions, 'projectId'>;
+    }
   ): Promise<VideoProject | null> => {
     setErrorMessage(null);
     setReuseNotice(null);
@@ -1389,20 +1656,62 @@ export default function App() {
           text: `"${file.name}" is already uploaded — reused from your Library (0 MB re-uploaded).`,
           projectId: reusedProj.id,
         });
-        if (opts?.stayInPodcastStudio) {
-          setActiveTab('podcast');
-          return reusedProj;
-        }
+        const uploadSource: UploadSource = opts?.stayInPodcastStudio
+          ? 'podcast'
+          : opts?.source || 'library';
         if (opts?.skipAutoAnalyze) {
           return reusedProj;
         }
-        if (reusedProj.clips.length === 0 && autoAnalyze) {
+        const reusedDest = resolvePostUploadDestination({
+          source: uploadSource,
+          autoAnalyze,
+          isReused: true,
+          clipCount: reusedProj.clips.length,
+        });
+        if (reusedDest.nextTab === 'podcast') {
+          navigateTo('podcast', { projectId: reusedProj.id });
+          return reusedProj;
+        }
+        if (reusedDest.nextTab === 'ai-edit') {
+          if (reusedDest.shouldAutoAnalyze) {
+            const eo = opts?.aiEditRunOptions || aiEditOptions;
+            navigateTo('ai-edit', { projectId: reusedProj.id, aiEditStage: 'analyzing' });
+            await runAnalysis(
+              reusedProj.id,
+              {
+                ...settings,
+                minClips: Math.max(1, eo.clipCount - 1),
+                maxClips: eo.clipCount,
+                minDuration: eo.minDurationSec,
+                maxDuration: eo.maxDurationSec,
+                aspectRatio: eo.aspectRatio,
+                autoEditStyle: eo.editStyle,
+                autoSfx: eo.includeSfx,
+                aiMode: eo.aiMode || settings.aiMode || 'normal',
+                focusTopic: eo.customPrompt || settings.focusTopic,
+                presetId: eo.templateId || undefined,
+                presetName: eo.templateName || undefined,
+              },
+              { source: 'ai-edit', ignoreLibraryPresetOverride: true }
+            );
+          } else {
+            const firstClip = reusedProj.clips[0] || null;
+            setSelectedClipId(firstClip ? firstClip.id : null);
+            setCurrentTime(firstClip ? firstClip.startTime : 0);
+            navigateTo('ai-edit', {
+              projectId: reusedProj.id,
+              aiEditStage: reusedDest.aiEditStage || 'results',
+            });
+          }
+          return reusedProj;
+        }
+        if (reusedDest.shouldAutoAnalyze) {
           await runAnalysis(reusedProj.id);
         } else {
           const firstClip = reusedProj.clips[0] || null;
           setSelectedClipId(firstClip ? firstClip.id : null);
           setCurrentTime(firstClip ? firstClip.startTime : 0);
-          setActiveTab(getPostUploadWorkspaceTab());
+          navigateTo(getPostUploadWorkspaceTab(), { projectId: reusedProj.id });
         }
         return reusedProj;
       }
@@ -1506,19 +1815,51 @@ export default function App() {
       setProjects((prev) => [project, ...prev]);
       setActiveProjectId(project.id);
       void persistVideoToVaultWithFeedback(file, project, contentSignature);
-      if (opts?.stayInPodcastStudio) {
-        setActiveTab('podcast');
-        return project;
-      }
+      const uploadSource: UploadSource = opts?.stayInPodcastStudio
+        ? 'podcast'
+        : opts?.source || 'library';
       if (opts?.skipAutoAnalyze) {
         return project;
       }
-      if (autoAnalyze) {
+      const postUploadDest = resolvePostUploadDestination({
+        source: uploadSource,
+        autoAnalyze,
+        isReused: false,
+        clipCount: project.clips.length,
+      });
+      if (postUploadDest.nextTab === 'podcast') {
+        navigateTo('podcast', { projectId: project.id });
+        return project;
+      }
+      if (postUploadDest.nextTab === 'ai-edit') {
+        const eo = opts?.aiEditRunOptions || aiEditOptions;
+        navigateTo('ai-edit', { projectId: project.id, aiEditStage: 'analyzing' });
+        await runAnalysis(
+          project.id,
+          {
+            ...settings,
+            minClips: Math.max(1, eo.clipCount - 1),
+            maxClips: eo.clipCount,
+            minDuration: eo.minDurationSec,
+            maxDuration: eo.maxDurationSec,
+            aspectRatio: eo.aspectRatio,
+            autoEditStyle: eo.editStyle,
+            autoSfx: eo.includeSfx,
+            aiMode: eo.aiMode || settings.aiMode || 'normal',
+            focusTopic: eo.customPrompt || settings.focusTopic,
+            presetId: eo.templateId || undefined,
+            presetName: eo.templateName || undefined,
+          },
+          { source: 'ai-edit', ignoreLibraryPresetOverride: true }
+        );
+        return project;
+      }
+      if (postUploadDest.shouldAutoAnalyze) {
         await runAnalysis(project.id);
       } else {
         setSelectedClipId(null);
         setCurrentTime(0);
-        setActiveTab('studio');
+        navigateTo('studio', { projectId: project.id });
       }
       return project;
     } catch (err) {
@@ -1588,11 +1929,10 @@ export default function App() {
   };
 
   const handleSelectProject = (project: VideoProject) => {
-    setActiveProjectId(project.id);
     const firstClip = project.clips[0] || null;
     setSelectedClipId(firstClip ? firstClip.id : null);
     setCurrentTime(firstClip ? firstClip.startTime : 0);
-    setActiveTab('studio');
+    navigateTo('studio', { projectId: project.id });
   };
 
   const handleReuseProject = async (
@@ -1601,17 +1941,15 @@ export default function App() {
   ) => {
     setErrorMessage(null);
     if (action === 'studio') {
-      setActiveProjectId(project.id);
       const firstClip = project.clips[0] || null;
       setSelectedClipId(firstClip ? firstClip.id : null);
       setCurrentTime(firstClip ? firstClip.startTime : 0);
-      setActiveTab('studio');
+      navigateTo('studio', { projectId: project.id });
       return;
     }
     if (action === 'podcast') {
-      setActiveProjectId(project.id);
       setSelectedClipId(project.clips[0]?.id || null);
-      setActiveTab('podcast');
+      navigateTo('podcast', { projectId: project.id });
       return;
     }
     try {
@@ -1637,7 +1975,7 @@ export default function App() {
         setAnalyzingStage(null);
         setSelectedClipId(null);
         setCurrentTime(0);
-        setActiveTab('studio');
+        navigateTo('studio', { projectId: reusedProj.id });
       }
     } catch (err) {
       setAnalyzingStage(null);
@@ -3426,13 +3764,14 @@ export default function App() {
           }}
           user={authUser}
           onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenAccountSettings={() => setAccountSettingsOpen(true)}
           onSignOut={handleSignOut}
           onOpenAiUsage={() => setAiUsageModalOpen(true)}
           aiUsageOpen={aiUsageModalOpen}
         />
       )}
 
-      {errorMessage && activeTab !== 'library' && activeTab !== 'home' && (
+      {errorMessage && activeTab !== 'library' && activeTab !== 'home' && activeTab !== 'ai-edit' && (
         <div
           role="alert"
           className="animate-ui-enter bg-red-50 border-b border-red-200 px-6 py-2.5 flex flex-col gap-2 text-xs text-red-800"
@@ -3551,10 +3890,11 @@ export default function App() {
             onSelectUploadPresetId={handleSelectUploadPresetId}
             projectCount={projects.length}
             sampleLoading={sampleLoading}
-            onStartEditingFree={() => setActiveTab('library')}
+            onStartEditingFree={() => handleNavigateTab('library')}
             onTrySampleVideo={handleLoadSample}
             onSelectTemplate={handleSelectLandingTemplate}
             onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenAccountSettings={() => setAccountSettingsOpen(true)}
             onSignOut={handleSignOut}
             onOpenRankings={() => handleNavigateTab('ai-rankings')}
           />
@@ -3609,7 +3949,7 @@ export default function App() {
             onLoadSample={handleLoadSample}
             onSelectProject={handleSelectProject}
             onSendToQuickEdit={handleOpenQuickEdit}
-            onOpenAiEdit={(proj) => setAiEditProject(proj)}
+            onOpenAiEdit={(proj) => handleOpenAiEditForProject(proj)}
             quickEditProject={quickEditProject}
             onReuseProject={handleReuseProject}
             onDeleteProject={handleDeleteProject}
@@ -3711,10 +4051,9 @@ export default function App() {
             onCancelExport={handleCancelExport}
             exportsForProject={exportsList.filter((e) => e.projectId === quickEditProject.id)}
             onOpenAdvancedStudio={() => {
-              setActiveProjectId(quickEditProject.id);
-              setActiveTab('studio');
+              navigateTo('studio', { projectId: quickEditProject.id });
             }}
-            onBackToLibrary={() => setActiveTab('library')}
+            onBackToLibrary={() => navigateTo('library')}
             onRemoveFromQuickEdit={() => setQuickEditProjectId(null)}
           />
         )}
@@ -3942,7 +4281,111 @@ export default function App() {
               }
               handleNavigateTab(tab);
             }}
+            onBack={handleStudioBack}
+            backLabel={studioBackLabel}
+            onOpenAiEdit={() => handleOpenAiEditForProject(activeProject, 'configure')}
             onOpenAiUsage={() => setAiUsageModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'ai-edit' && (
+          <AiEditWorkspace
+            stage={aiEditStage}
+            project={aiEditActiveProject}
+            projects={projects}
+            savedPresets={savedPresets}
+            defaultAiMode={settings.aiMode || 'normal'}
+            savedOptions={aiEditOptions}
+            onOptionsChange={setAiEditOptions}
+            backLabel={aiEditBackLabel}
+            onBack={handleAiEditBack}
+            onChangeStage={(nextStage) => {
+              navigateTo('ai-edit', {
+                projectId: aiEditProjectIdRef.current,
+                aiEditStage: nextStage,
+                preservePrevious: true,
+              });
+            }}
+            onSelectProject={(proj, targetStage) => {
+              handleOpenAiEditForProject(proj, targetStage);
+            }}
+            onUploadFile={async (file, opts) => {
+              setAiEditOptions(opts);
+              await handleUploadFile(file, {
+                source: 'ai-edit',
+                aiEditRunOptions: opts,
+              });
+            }}
+            onRunAiEdit={async (opts) => {
+              setAiEditOptions({
+                clipCount: opts.clipCount,
+                minDurationSec: opts.minDurationSec,
+                maxDurationSec: opts.maxDurationSec,
+                aspectRatio: opts.aspectRatio,
+                editStyle: opts.editStyle,
+                templateId: opts.templateId,
+                templateName: opts.templateName,
+                aiMode: opts.aiMode,
+                generateTitleDescriptionOnce: opts.generateTitleDescriptionOnce,
+                includeCaptions: opts.includeCaptions,
+                includeSmartZoom: opts.includeSmartZoom,
+                includeSfx: opts.includeSfx,
+                customPrompt: opts.customPrompt,
+              });
+              await runAnalysis(
+                opts.projectId,
+                {
+                  ...settings,
+                  minClips: Math.max(1, opts.clipCount - 1),
+                  maxClips: opts.clipCount,
+                  minDuration: opts.minDurationSec,
+                  maxDuration: opts.maxDurationSec,
+                  aspectRatio: opts.aspectRatio,
+                  autoEditStyle: opts.editStyle,
+                  autoSfx: opts.includeSfx,
+                  aiMode: opts.aiMode,
+                  focusTopic: opts.customPrompt || settings.focusTopic,
+                  presetId: opts.templateId || undefined,
+                  presetName: opts.templateName || undefined,
+                },
+                { source: 'ai-edit', ignoreLibraryPresetOverride: true }
+              );
+            }}
+            onOpenInStudio={(proj, clipId) => {
+              const targetClip =
+                (clipId ? proj.clips.find((c) => c.id === clipId) : null) ||
+                proj.clips[0] ||
+                null;
+              setSelectedClipId(targetClip ? targetClip.id : null);
+              setCurrentTime(targetClip ? targetClip.startTime : 0);
+              navigateTo('studio', { projectId: proj.id });
+            }}
+            onOpenInQuickEdit={(proj, clipId) => handleOpenQuickEdit(proj, clipId)}
+            onOpenTemplates={() => handleNavigateTab('templates')}
+            onAiModeChange={handleAiModeChange}
+            uploadProgress={uploadProgress}
+            analyzingStage={analyzingStage}
+            errorMessage={errorMessage}
+            onDismissError={() => {
+              setErrorMessage(null);
+              setLastFailedAnalysis(null);
+            }}
+            onRetryAi={
+              lastFailedAnalysis
+                ? () => {
+                    const target = lastFailedAnalysis;
+                    void runAnalysis(
+                      target.projectId,
+                      {
+                        ...target.settings,
+                        aiMode: aiEditOptions.aiMode || settings.aiMode || target.settings.aiMode,
+                        aiModel: settings.aiModel || target.settings.aiModel,
+                      },
+                      { source: 'ai-edit', ignoreLibraryPresetOverride: true }
+                    );
+                  }
+                : undefined
+            }
           />
         )}
 
@@ -4083,21 +4526,39 @@ export default function App() {
           const targetProject = aiEditProject;
           setAiEditProject(null);
           if (!targetProject) return;
-          setActiveProjectId(targetProject.id);
-          await runAnalysis(targetProject.id, {
-            ...settings,
-            minClips: Math.max(1, opts.clipCount - 1),
-            maxClips: opts.clipCount,
-            minDuration: opts.minDurationSec,
-            maxDuration: opts.maxDurationSec,
+          setAiEditOptions({
+            clipCount: opts.clipCount,
+            minDurationSec: opts.minDurationSec,
+            maxDurationSec: opts.maxDurationSec,
             aspectRatio: opts.aspectRatio,
-            autoEditStyle: opts.editStyle,
-            autoSfx: opts.includeSfx,
+            editStyle: opts.editStyle,
+            templateId: opts.templateId,
+            templateName: opts.templateName,
             aiMode: opts.aiMode,
-            focusTopic: opts.customPrompt || settings.focusTopic,
-            presetId: opts.templateId || settings.presetId,
-            presetName: opts.templateName || settings.presetName,
+            generateTitleDescriptionOnce: opts.generateTitleDescriptionOnce,
+            includeCaptions: opts.includeCaptions,
+            includeSmartZoom: opts.includeSmartZoom,
+            includeSfx: opts.includeSfx,
+            customPrompt: opts.customPrompt,
           });
+          await runAnalysis(
+            targetProject.id,
+            {
+              ...settings,
+              minClips: Math.max(1, opts.clipCount - 1),
+              maxClips: opts.clipCount,
+              minDuration: opts.minDurationSec,
+              maxDuration: opts.maxDurationSec,
+              aspectRatio: opts.aspectRatio,
+              autoEditStyle: opts.editStyle,
+              autoSfx: opts.includeSfx,
+              aiMode: opts.aiMode,
+              focusTopic: opts.customPrompt || settings.focusTopic,
+              presetId: opts.templateId || undefined,
+              presetName: opts.templateName || undefined,
+            },
+            { source: 'ai-edit', ignoreLibraryPresetOverride: true }
+          );
         }}
       />
 
@@ -4112,6 +4573,28 @@ export default function App() {
         initialActiveCustomSkullId={activeCustomSkullId}
         onAuthSuccess={handleAuthSuccess}
       />
+
+      {authUser && (
+        <AccountSettingsModal
+          isOpen={accountSettingsOpen}
+          user={authUser}
+          onClose={() => setAccountSettingsOpen(false)}
+          onUserUpdated={(updatedUser) => setAuthUser(updatedUser)}
+          onAccountDeleted={() => {
+            setAccountSettingsOpen(false);
+            setAuthToken(null);
+            setMediaToken(null);
+            setAuthUser(null);
+            const guestPresets = loadLocalPresets(null);
+            setSavedPresets(guestPresets);
+            setSelectedUploadPresetId(loadSelectedUploadPresetId(null));
+            const guestSkulls = loadLocalSkullLibrary(null);
+            setCustomSkulls(guestSkulls);
+            setActiveCustomSkullId(loadActiveSkullId(null) || guestSkulls[0]?.id || '');
+            void refreshWorkspaceVideosAndExports();
+          }}
+        />
+      )}
 
       <AiUsageDashboardModal
         isOpen={aiUsageModalOpen}

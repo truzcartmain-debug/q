@@ -1,7 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, Mail, User, X } from 'lucide-react';
-import { AnalysisSettings, AuthUser, CustomSkullAsset, SavedClipPreset, UserSavedData } from '../types';
-import { apiFetch } from '../lib/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Eye, EyeOff, Link2, Lock, Mail, ShieldCheck, User, X } from 'lucide-react';
+import {
+  AnalysisSettings,
+  AuthUser,
+  CustomSkullAsset,
+  SavedClipPreset,
+  UserSavedData,
+} from '../types';
+import { apiFetch, safeParseJson } from '../lib/api';
+import {
+  GoogleAuthConfigResponse,
+  GoogleNeedsLinkingPayload,
+  GoogleSignInButton,
+} from './GoogleSignInButton';
+import { useGoogleOneTap } from '../hooks/useGoogleOneTap';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -14,6 +26,8 @@ interface AuthModalProps {
   initialCustomSkulls?: CustomSkullAsset[];
   initialActiveCustomSkullId?: string;
   onAuthSuccess: (user: AuthUser, token: string, data: UserSavedData, mediaToken?: string) => void;
+  pendingLinkPayload?: GoogleNeedsLinkingPayload | null;
+  onClearPendingLink?: () => void;
 }
 
 export function AuthModal({
@@ -27,6 +41,8 @@ export function AuthModal({
   initialCustomSkulls,
   initialActiveCustomSkullId,
   onAuthSuccess,
+  pendingLinkPayload,
+  onClearPendingLink,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [name, setName] = useState('');
@@ -35,13 +51,30 @@ export function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [googleConfig, setGoogleConfig] = useState<GoogleAuthConfigResponse | null>(null);
+
+  // Explicit account-linking state when Google email matches an existing password account
+  const [linkingState, setLinkingState] = useState<GoogleNeedsLinkingPayload | null>(null);
+  const [linkConsent, setLinkConsent] = useState(false);
+  const [linkPassword, setLinkPassword] = useState('');
 
   useEffect(() => {
-    if (isOpen) {
-      setMode(initialMode);
-      setError(null);
+    if (!isOpen) return;
+    setMode(initialMode);
+    setError(null);
+    if (pendingLinkPayload) {
+      setLinkingState(pendingLinkPayload);
+      setLinkConsent(false);
+      setLinkPassword('');
+    } else {
+      setLinkingState(null);
     }
-  }, [isOpen, initialMode]);
+
+    apiFetch('/api/auth/google/config')
+      .then((r) => safeParseJson<GoogleAuthConfigResponse>(r))
+      .then((cfg) => setGoogleConfig(cfg))
+      .catch(() => setGoogleConfig(null));
+  }, [isOpen, initialMode, pendingLinkPayload]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -51,6 +84,103 @@ export function AuthModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, submitting, onClose]);
+
+  const completeFromSession = useCallback(async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const meRes = await apiFetch('/api/auth/me');
+      const meJson = await safeParseJson<{ user?: AuthUser | null; mediaToken?: string | null }>(meRes);
+      if (!meRes.ok || !meJson.user) {
+        throw new Error('Could not complete sign-in session. Please try again.');
+      }
+      const dataRes = await apiFetch('/api/user/data');
+      const dataJson = dataRes.ok
+        ? await safeParseJson<{ data?: UserSavedData }>(dataRes)
+        : { data: { presets: [] } };
+      onAuthSuccess(meJson.user, '', dataJson.data || { presets: [] }, meJson.mediaToken || undefined);
+      onClearPendingLink?.();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }, [onAuthSuccess, onClearPendingLink, onClose]);
+
+  const handleGoogleIdToken = useCallback(
+    async (credential: string, nonce: string) => {
+      setSubmitting(true);
+      setError(null);
+      try {
+        const res = await apiFetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            credential,
+            nonce,
+            initialPresets,
+            initialSettings,
+            initialAutoAnalyze,
+            initialSelectedUploadPresetId,
+            initialCustomSkulls,
+            initialActiveCustomSkullId,
+          }),
+        });
+        const json = await safeParseJson<
+          {
+            error?: string;
+            user?: AuthUser;
+            token?: string;
+            mediaToken?: string;
+            data?: UserSavedData;
+            needsLinking?: boolean;
+          } & Partial<GoogleNeedsLinkingPayload>
+        >(res);
+
+        if (res.status === 409 && json.needsLinking && json.linkToken && json.email) {
+          setLinkingState({
+            email: json.email,
+            existingName: json.existingName || json.email,
+            googleName: json.googleName || json.email,
+            googlePicture: json.googlePicture,
+            linkToken: json.linkToken,
+            hasPassword: Boolean(json.hasPassword),
+          });
+          setLinkConsent(false);
+          setLinkPassword('');
+          return;
+        }
+        if (!res.ok || !json.user || !json.token) {
+          throw new Error(json.error || 'Google Sign-In verification failed.');
+        }
+        onAuthSuccess(json.user, json.token, json.data || { presets: [] }, json.mediaToken);
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [
+      initialPresets,
+      initialSettings,
+      initialAutoAnalyze,
+      initialSelectedUploadPresetId,
+      initialCustomSkulls,
+      initialActiveCustomSkullId,
+      onAuthSuccess,
+      onClose,
+    ]
+  );
+
+  useGoogleOneTap({
+    enabled: Boolean(isOpen && !linkingState && googleConfig?.oneTapEnabled),
+    clientId: googleConfig?.clientId ?? null,
+    onCredential: (credential, nonce) => {
+      void handleGoogleIdToken(credential, nonce);
+    },
+  });
 
   if (!isOpen) return null;
 
@@ -99,13 +229,13 @@ export function AuthModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const json = (await res.json()) as {
+      const json = await safeParseJson<{
         error?: string;
         user?: AuthUser;
         token?: string;
         mediaToken?: string;
         data?: UserSavedData;
-      };
+      }>(res);
       if (!res.ok || !json.user || !json.token) {
         throw new Error(json.error || 'Authentication failed. Please try again.');
       }
@@ -119,6 +249,53 @@ export function AuthModal({
     }
   };
 
+  const handleConfirmLinking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkingState || submitting) return;
+    setError(null);
+
+    if (!linkConsent) {
+      setError('Please check the confirmation box to link your Google account.');
+      return;
+    }
+    if (linkingState.hasPassword && !linkPassword) {
+      setError('Please enter your existing Hope Clips password to confirm.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await apiFetch('/api/auth/google/link-confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          linkToken: linkingState.linkToken,
+          consent: linkConsent,
+          password: linkPassword,
+        }),
+      });
+      const json = await safeParseJson<{
+        error?: string;
+        user?: AuthUser;
+        token?: string;
+        mediaToken?: string;
+        data?: UserSavedData;
+      }>(res);
+      if (!res.ok || !json.user || !json.token) {
+        throw new Error(json.error || 'Could not link accounts. Please try again.');
+      }
+      setLinkPassword('');
+      setLinkingState(null);
+      onClearPendingLink?.();
+      onAuthSuccess(json.user, json.token, json.data || { presets: [] }, json.mediaToken);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Account linking failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-[2px] p-4 animate-ui-backdrop"
@@ -126,165 +303,298 @@ export function AuthModal({
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-ui-modal">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
+      <div className="w-full max-w-md rounded-2xl border border-[#E3EAF1] bg-white shadow-2xl overflow-hidden animate-ui-modal">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E3EAF1] bg-[#F5F8FC]">
           <div>
-            <h2 id="auth-modal-title" className="text-base font-bold text-slate-900">
-              {mode === 'login' ? 'Sign in to Hope Clips' : 'Create your Hope Clips account'}
+            <h2 id="auth-modal-title" className="text-base font-bold text-[#172033]">
+              {linkingState
+                ? 'Link your Google account'
+                : mode === 'login'
+                ? 'Sign in to Hope Clips'
+                : 'Create your Hope Clips account'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Sync your saved templates, editing preferences, and projects.
+            <p className="text-xs text-[#718096] mt-0.5">
+              {linkingState
+                ? 'Keep all your existing projects, presets, and settings safe.'
+                : 'Sync your saved templates, editing preferences, and projects.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              onClearPendingLink?.();
+              onClose();
+            }}
             disabled={submitting}
             title="Close sign in dialog"
             aria-label="Close sign in dialog"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer"
+            className="p-1.5 rounded-lg text-[#718096] hover:text-[#172033] hover:bg-white cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setError(null);
-              }}
-              className={`py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                mode === 'login'
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setError(null);
-              }}
-              className={`py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                mode === 'register'
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Create Account
-            </button>
-          </div>
+          {linkingState ? (
+            <form onSubmit={handleConfirmLinking} className="space-y-4">
+              <div className="rounded-xl border border-[#B9E0F4] bg-[#E5F4FC]/60 p-3.5 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#172033]">
+                  <Link2 className="w-4 h-4 text-[#1599D6] shrink-0" aria-hidden="true" />
+                  <span>Existing account found</span>
+                </div>
+                <p className="text-xs text-[#718096] leading-relaxed">
+                  A Hope Clips account for <strong className="text-[#172033]">{linkingState.email}</strong>{' '}
+                  already exists ({linkingState.existingName}). Confirm your password below to link{' '}
+                  <strong className="text-[#172033]">{linkingState.googleName}</strong> so both sign-in methods
+                  open the same account.
+                </p>
+              </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
-            >
-              {error}
-            </div>
-          )}
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+                >
+                  {error}
+                </div>
+              )}
 
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            {mode === 'register' && (
               <div>
-                <label htmlFor="auth-name" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Your Name
+                <label htmlFor="link-password" className="block text-xs font-semibold text-[#172033] mb-1">
+                  Existing Hope Clips Password
                 </label>
                 <div className="relative">
-                  <User
-                    className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  <Lock
+                    className="w-3.5 h-3.5 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
-                    id="auth-name"
-                    type="text"
-                    autoComplete="name"
+                    id="link-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
                     required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Alex Creator"
-                    className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                    value={linkPassword}
+                    onChange={(e) => setLinkPassword(e.target.value)}
+                    placeholder="Enter your account password"
+                    className="hc-input w-full rounded-lg pl-9 pr-9 py-2 text-sm"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#718096] hover:text-[#172033] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
                 </div>
               </div>
-            )}
 
-            <div>
-              <label htmlFor="auth-email" className="block text-xs font-semibold text-slate-700 mb-1">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail
-                  className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
+              <label className="flex items-start gap-2.5 text-xs text-[#172033] cursor-pointer select-none">
                 <input
-                  id="auth-email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                  type="checkbox"
+                  checked={linkConsent}
+                  onChange={(e) => setLinkConsent(e.target.checked)}
+                  className="mt-0.5 rounded border-[#E3EAF1] text-[#1599D6] focus:ring-[#1599D6]"
                 />
-              </div>
-            </div>
+                <span>
+                  I agree to link this Google account to my existing Hope Clips account without losing any saved data.
+                </span>
+              </label>
 
-            <div>
-              <label htmlFor="auth-password" className="block text-xs font-semibold text-slate-700 mb-1">
-                Password
-              </label>
-              <div className="relative">
-                <Lock
-                  className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  id="auth-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  required
-                  minLength={8}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
-                />
+              <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  disabled={submitting}
+                  onClick={() => {
+                    setLinkingState(null);
+                    setError(null);
+                    onClearPendingLink?.();
+                  }}
+                  className="ui-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2.5 text-xs font-semibold cursor-pointer"
                 >
-                  {showPassword ? (
-                    <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Back</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="ui-btn-primary flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{submitting ? 'Linking Account...' : 'Verify & Link Google'}</span>
                 </button>
               </div>
-            </div>
+            </form>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F5F8FC] border border-[#E3EAF1]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError(null);
+                  }}
+                  className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    mode === 'login'
+                      ? 'bg-[#1599D6] text-white shadow-xs'
+                      : 'text-[#718096] hover:text-[#172033]'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setError(null);
+                  }}
+                  className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    mode === 'register'
+                      ? 'bg-[#1599D6] text-white shadow-xs'
+                      : 'text-[#718096] hover:text-[#172033]'
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="ui-btn-primary w-full py-2.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
-            >
-              {submitting
-                ? mode === 'register'
-                  ? 'Creating Account...'
-                  : 'Signing In...'
-                : mode === 'register'
-                ? 'Create Account & Sync Data'
-                : 'Sign In'}
-            </button>
-          </form>
+              <div className="space-y-2">
+                <GoogleSignInButton
+                  mode={mode}
+                  config={googleConfig}
+                  disabled={submitting}
+                  onSuccess={() => void completeFromSession()}
+                  onNeedsLinking={(payload) => {
+                    setError(null);
+                    setLinkingState(payload);
+                    setLinkConsent(false);
+                    setLinkPassword('');
+                  }}
+                  onError={(msg) => setError(msg)}
+                />
+                {googleConfig && !googleConfig.popupEnabled && (
+                  <p className="text-[11px] text-[#718096] text-center leading-relaxed">
+                    Google Sign-In requires <code className="text-[#172033]">GOOGLE_CLIENT_ID</code> and{' '}
+                    <code className="text-[#172033]">GOOGLE_CLIENT_SECRET</code> in server settings.
+                  </p>
+                )}
+              </div>
+
+              <div className="relative flex items-center gap-3">
+                <span className="h-px flex-1 bg-[#E3EAF1]" />
+                <span className="text-[11px] font-medium text-[#718096] whitespace-nowrap">
+                  or continue with email
+                </span>
+                <span className="h-px flex-1 bg-[#E3EAF1]" />
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+                >
+                  {error}
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                {mode === 'register' && (
+                  <div>
+                    <label htmlFor="auth-name" className="block text-xs font-semibold text-[#172033] mb-1">
+                      Your Name
+                    </label>
+                    <div className="relative">
+                      <User
+                        className="w-3.5 h-3.5 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="auth-name"
+                        type="text"
+                        autoComplete="name"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="e.g. Alex Creator"
+                        className="hc-input w-full rounded-lg pl-9 pr-3 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="auth-email" className="block text-xs font-semibold text-[#172033] mb-1">
+                    Email Address
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      className="w-3.5 h-3.5 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="auth-email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="hc-input w-full rounded-lg pl-9 pr-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="auth-password" className="block text-xs font-semibold text-[#172033] mb-1">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock
+                      className="w-3.5 h-3.5 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                      required
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Minimum 8 characters"
+                      className="hc-input w-full rounded-lg pl-9 pr-9 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#718096] hover:text-[#172033] cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="ui-btn-primary w-full py-2.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {submitting
+                    ? mode === 'register'
+                      ? 'Creating Account...'
+                      : 'Signing In...'
+                    : mode === 'register'
+                    ? 'Create Account & Sync Data'
+                    : 'Sign In'}
+                </button>
+              </form>
+            </>
+          )}
         </div>
       </div>
     </div>

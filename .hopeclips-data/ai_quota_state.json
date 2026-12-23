@@ -1,0 +1,593 @@
+{
+  "version": 1,
+  "savedAt": "2026-12-23T09:01:50.379Z",
+  "observedOrgByProvider": {},
+  "buckets": {
+    "acct::gemini::gemini-default-project::gemini-helium": {
+      "rpmTimestamps": [
+        1798016497835
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016497835,
+          "tokens": 1422
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 7,
+      "rpdTokens": 21441,
+      "totalRequestsLifetime": 7,
+      "totalTokensLifetime": 21441
+    },
+    "cred::gemini::key:5f0f8fab25::gemini-helium": {
+      "rpmTimestamps": [
+        1798016497835
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016497835,
+          "tokens": 1422
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 7,
+      "rpdTokens": 21441,
+      "totalRequestsLifetime": 7,
+      "totalTokensLifetime": 21441
+    },
+    "acct::groq::groq-default-org::whisper-large-v3-turbo": {
+      "rpmTimestamps": [
+        1798016495134,
+        1798016495195,
+        1798016508755
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016495134,
+          "tokens": 250
+        },
+        {
+          "ts": 1798016495195,
+          "tokens": 250
+        },
+        {
+          "ts": 1798016508755,
+          "tokens": 250
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 17,
+      "rpdTokens": 4660,
+      "totalRequestsLifetime": 17,
+      "totalTokensLifetime": 4660,
+      "headerSnapshot": {
+        "limitRequests": 100,
+        "remainingRequests": 83,
+        "resetRequestsAt": 1798031197239,
+        "updatedAt": 1798016509239
+      }
+    },
+    "cred::groq::key:37e437776e::whisper-large-v3-turbo": {
+      "rpmTimestamps": [
+        1798016495134,
+        1798016495195,
+        1798016508755
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016495134,
+          "tokens": 250
+        },
+        {
+          "ts": 1798016495195,
+          "tokens": 250
+        },
+        {
+          "ts": 1798016508755,
+          "tokens": 250
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 17,
+      "rpdTokens": 4660,
+      "totalRequestsLifetime": 17,
+      "totalTokensLifetime": 4660,
+      "headerSnapshot": {
+        "limitRequests": 100,
+        "remainingRequests": 83,
+        "resetRequestsAt": 1798031197239,
+        "updatedAt": 1798016509239
+      }
+    },
+    "acct::openrouter::openrouter-default::meta/muse-ember-1.1": {
+      "rpmTimestamps": [],
+      "tpmEvents": [],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 1,
+      "rpdTokens": 3335,
+      "totalRequestsLifetime": 1,
+      "totalTokensLifetime": 3335
+    },
+    "cred::openrouter::key:17fb51bf8f::meta/muse-ember-1.1": {
+      "rpmTimestamps": [],
+      "tpmEvents": [],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 1,
+      "rpdTokens": 3335,
+      "totalRequestsLifetime": 1,
+      "totalTokensLifetime": 3335
+    },
+    "acct::gemini::gemini-default-project::gemini-4-hydrogen": {
+      "rpmTimestamps": [
+        1798016501022
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016501022,
+          "tokens": 1422
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 8,
+      "rpdTokens": 31578,
+      "totalRequestsLifetime": 8,
+      "totalTokensLifetime": 31578
+    },
+    "cred::gemini::key:5f0f8fab25::gemini-4-hydrogen": {
+      "rpmTimestamps": [
+        1798016501022
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016501022,
+          "tokens": 1422
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 8,
+      "rpdTokens": 31578,
+      "totalRequestsLifetime": 8,
+      "totalTokensLifetime": 31578
+    },
+    "acct::gemini::gemini-default-project::gemini-3.5-flash-lite": {
+      "rpmTimestamps": [
+        1798016456832,
+        1798016495747,
+        1798016495958,
+        1798016506102,
+        1798016509789
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016456832,
+          "tokens": 412
+        },
+        {
+          "ts": 1798016458480,
+          "tokens": 484
+        },
+        {
+          "ts": 1798016495747,
+          "tokens": 1262
+        },
+        {
+          "ts": 1798016495958,
+          "tokens": 1422
+        },
+        {
+          "ts": 1798016499290,
+          "tokens": 910
+        },
+        {
+          "ts": 1798016506102,
+          "tokens": 1422
+        },
+        {
+          "ts": 1798016508751,
+          "tokens": 1345
+        },
+        {
+          "ts": 1798016509789,
+          "tokens": 766
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 28,
+      "rpdTokens": 80787,
+      "totalRequestsLifetime": 28,
+      "totalTokensLifetime": 80787
+    },
+    "cred::gemini::key:5f0f8fab25::gemini-3.5-flash-lite": {
+      "rpmTimestamps": [
+        1798016456832,
+        1798016495747,
+        1798016495958,
+        1798016506102,
+        1798016509789
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016456832,
+          "tokens": 412
+        },
+        {
+          "ts": 1798016458480,
+          "tokens": 484
+        },
+        {
+          "ts": 1798016495747,
+          "tokens": 1262
+        },
+        {
+          "ts": 1798016495958,
+          "tokens": 1422
+        },
+        {
+          "ts": 1798016499290,
+          "tokens": 910
+        },
+        {
+          "ts": 1798016506102,
+          "tokens": 1422
+        },
+        {
+          "ts": 1798016508751,
+          "tokens": 1345
+        },
+        {
+          "ts": 1798016509789,
+          "tokens": 766
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 28,
+      "rpdTokens": 80787,
+      "totalRequestsLifetime": 28,
+      "totalTokensLifetime": 80787
+    },
+    "acct::groq::groq-default-org::whisper-large-v3": {
+      "rpmTimestamps": [
+        1798016509240
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016509240,
+          "tokens": 250
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 1,
+      "rpdTokens": 250,
+      "totalRequestsLifetime": 1,
+      "totalTokensLifetime": 250,
+      "headerSnapshot": {
+        "limitRequests": 100,
+        "remainingRequests": 99,
+        "resetRequestsAt": 1798017373776,
+        "updatedAt": 1798016509776
+      }
+    },
+    "cred::groq::key:37e437776e::whisper-large-v3": {
+      "rpmTimestamps": [
+        1798016509240
+      ],
+      "tpmEvents": [
+        {
+          "ts": 1798016509240,
+          "tokens": 250
+        }
+      ],
+      "rpdDayKey": "2026-12-23",
+      "rpdCount": 1,
+      "rpdTokens": 250,
+      "totalRequestsLifetime": 1,
+      "totalTokensLifetime": 250,
+      "headerSnapshot": {
+        "limitRequests": 100,
+        "remainingRequests": 99,
+        "resetRequestsAt": 1798017373776,
+        "updatedAt": 1798016509776
+      }
+    }
+  },
+  "modelHealth": {
+    "whisper-large-v3-turbo": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0,
+      "lastStatus": 200,
+      "lastSuccessAt": 1798016495952,
+      "lastCheckedAt": 1798016495952
+    },
+    "whisper-large-v3": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0,
+      "lastStatus": 200,
+      "lastSuccessAt": 1798016509776,
+      "lastCheckedAt": 1798016509776
+    },
+    "gemini-3.5-transcribe": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "gemini-4-hydrogen": {
+      "consecutiveFailures": 3,
+      "cooldownUntil": 1798016572139,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0,
+      "lastErrorKind": "transient",
+      "lastError": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}",
+      "lastStatus": 503,
+      "lastFailureAt": 1798016505057,
+      "lastCheckedAt": 1798016505057,
+      "lastSuccessAt": 1798015960345
+    },
+    "gemini-3.5-flash-lite": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0,
+      "lastStatus": 200,
+      "lastFailureAt": 1798016497456,
+      "lastCheckedAt": 1798016508752,
+      "lastSuccessAt": 1798016508752
+    },
+    "gpt-4o-mini-transcribe": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "whisper-1": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "gpt-4o": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "gpt-4o-mini": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "openai/gpt-oss-120b": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "llama-3.3-70b-versatile": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "nvidia/nemotron-3.5-super-vl:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "google/gemma-4-31b-it:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "google/gemma-4-26b-a4b-it:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "particle-ai/particle-1:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "meta/muse-ember-1.1": {
+      "consecutiveFailures": 1,
+      "cooldownUntil": 1798017673990,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 1798017673990,
+      "lastErrorKind": "auth",
+      "lastError": "OPENROUTER HTTP 401: {\"error\":{\"message\":\"User not found.\",\"code\":401}}",
+      "lastStatus": 401,
+      "lastFailureAt": 1798015873990,
+      "lastCheckedAt": 1798015873990
+    },
+    "nvidia/nemotron-3.5-super-vl": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "google/gemma-4-31b-it": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "z-ai/glm-5.3-flash": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "qwen/qwen3.8-omni-flash": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "z-ai/glm-5.3-flashx-legal": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "z-ai/glm-5.3:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "prime-intellect/intellect-4:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "nvidia/nemotron-3-ultra-550b-a55b:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "recursive/flint-v1.1:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "nvidia/nemotron-3.5-lightning:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "liquid/lfm-3-1.7b:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "scaledown/toolcall:free": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "z-ai/glm-5.3": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "prime-intellect/intellect-4": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "nvidia/nemotron-3-ultra-550b-a55b": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "nvidia/nemotron-3.5-lightning": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "deepseek/deepseek-v4-flash-0731": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "inclusionai/ling-3.1-flash": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "deepseek/deepseek-v4-flash": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "llama-3.1-8b-instant": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "gemini-3.8-flash-lite-tts": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "gpt-4o-mini-tts": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "tts-1": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "gemini-helium": {
+      "consecutiveFailures": 1,
+      "cooldownUntil": 1798016519586,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0,
+      "lastErrorKind": "transient",
+      "lastError": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}",
+      "lastStatus": 503,
+      "lastFailureAt": 1798016500555,
+      "lastCheckedAt": 1798016500555,
+      "lastSuccessAt": 1798016420476
+    },
+    "xiaomi/mimo-v2.6-flash": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "google/gemini-2.5-flash-lite": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    },
+    "meta/muse-ember": {
+      "consecutiveFailures": 0,
+      "cooldownUntil": 0,
+      "limitHitUntil": 0,
+      "hardDisabledUntil": 0
+    }
+  },
+  "providerHardDisableUntil": {
+    "openrouter": 1798017673990
+  },
+  "stats": {
+    "cacheHits": 0,
+    "dedupHits": 0
+  }
+}
