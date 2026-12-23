@@ -1,6 +1,6 @@
 {
-  "name": "KlipCut Studio",
-  "description": "AI-powered video clipping studio that transforms long-form device uploads into viral short-form clips with smart reframing, kinetic captions, and MP4 export.",
+  "name": "Hope Clips",
+  "description": "AI-powered video editing, clipping, and publishing studio that transforms uploads into polished short-form videos with smart templates, conversational AI editing, and timeline control.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

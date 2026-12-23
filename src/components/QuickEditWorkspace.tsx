@@ -224,7 +224,7 @@ function PresetThumbnailPreview({ preset }: { preset: QuickEditPreset }) {
   return (
     <div
       style={{ background: v.bgGradient }}
-      className="relative w-[58px] h-[96px] shrink-0 rounded-lg border border-[#2C284D] overflow-hidden flex flex-col justify-between p-1.5 select-none"
+      className="relative w-[58px] h-[96px] shrink-0 rounded-lg border border-[#E3EAF1] overflow-hidden flex flex-col justify-between p-1.5 select-none"
       aria-hidden="true"
     >
       {/* Top hook bar or clean frame top */}
@@ -238,7 +238,7 @@ function PresetThumbnailPreview({ preset }: { preset: QuickEditPreset }) {
       ) : (
         <div className="flex items-center justify-between text-[7px] font-mono text-slate-400/80">
           <span>9:16</span>
-          {v.zoomBadge && <span className="text-amber-300 font-semibold">{v.zoomBadge}</span>}
+          {v.zoomBadge && <span className="text-amber-700 font-semibold">{v.zoomBadge}</span>}
         </div>
       )}
 
@@ -246,7 +246,7 @@ function PresetThumbnailPreview({ preset }: { preset: QuickEditPreset }) {
       <div className="flex-1 flex items-center justify-center">
         <div
           className={`w-7 h-7 rounded-full border ${
-            v.minimalFrame ? 'border-slate-500/30 bg-slate-500/10' : 'border-white/15 bg-white/5'
+            v.minimalFrame ? 'border-slate-500/30 bg-slate-500/10' : 'border-[#E3EAF1] bg-[#F5F8FC]'
           } flex items-center justify-center`}
         >
           <span
@@ -816,13 +816,13 @@ export function QuickEditWorkspace({
 
   if (!activeClip || !displayClip) {
     return (
-      <div className="min-h-[calc(100vh-60px)] bg-[#090814] flex flex-col items-center justify-center p-6 text-center gap-4">
-        <div className="w-12 h-12 rounded-xl border border-[#262344] bg-[#141226] flex items-center justify-center text-violet-400">
+      <div className="min-h-[calc(100vh-60px)] bg-[#F5F8FC] flex flex-col items-center justify-center p-6 text-center gap-4">
+        <div className="w-12 h-12 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] flex items-center justify-center text-[#1599D6]">
           <Film className="w-6 h-6" aria-hidden="true" />
         </div>
         <div className="space-y-1 max-w-md">
-          <h2 className="text-lg font-bold text-white">No AI clips ready yet</h2>
-          <p className="text-xs text-slate-400">
+          <h2 className="text-lg font-bold text-[#172033]">No AI clips ready yet</h2>
+          <p className="text-xs text-[#718096]">
             Upload or analyze a video in Library first, or switch to Advanced Studio to create custom clips.
           </p>
         </div>
@@ -897,14 +897,14 @@ export function QuickEditWorkspace({
   };
 
   return (
-    <div className="min-h-[calc(100vh-60px)] bg-[#090814] text-slate-100 flex flex-col">
+    <div className="min-h-[calc(100vh-60px)] bg-[#F5F8FC] text-[#172033] flex flex-col">
       {/* Quick Edit Top Action Bar */}
-      <div className="border-b border-[#1E1A36] bg-[#0B0A16] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="border-b border-[#E3EAF1] bg-[#F5F8FC] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBackToLibrary}
-            className="h-8 px-2.5 rounded-lg border border-[#262344] bg-[#141226] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer shrink-0"
+            className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[#172033] hover:text-[#172033] inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Library</span>
@@ -916,7 +916,7 @@ export function QuickEditWorkspace({
               onClick={onRemoveFromQuickEdit}
               title="Remove this video from Quick Edit"
               aria-label="Remove video from Quick Edit"
-              className="h-8 px-2 rounded-lg border border-[#262344] bg-[#141226] hover:border-red-400/50 text-slate-400 hover:text-red-300 inline-flex items-center gap-1 text-xs font-medium cursor-pointer shrink-0"
+              className="h-8 px-2 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-red-400/50 text-[#718096] hover:text-red-800 inline-flex items-center gap-1 text-xs font-medium cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden md:inline">Clear</span>
@@ -925,14 +925,14 @@ export function QuickEditWorkspace({
 
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-sm font-bold text-white truncate max-w-[210px] sm:max-w-[320px]">
+              <h1 className="text-sm font-bold text-[#172033] truncate max-w-[210px] sm:max-w-[320px]">
                 {activeClip.title}
               </h1>
-              <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
+              <span className="text-[11px] font-mono tabular-nums text-[#718096] shrink-0">
                 {activeClip.aspectRatio} · {formatDurationLabel(clipDuration)}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 truncate">
+            <p className="text-[11px] text-[#718096] truncate">
               Quick Edit
               {appliedPreset ? ` · Applied: ${appliedPreset.name}` : ' · Choose a preset'}
               {isEditedFromAppliedPreset ? ' · Adjusted' : ''}
@@ -949,7 +949,7 @@ export function QuickEditWorkspace({
           <div
             role="group"
             aria-label="Content type recommendations"
-            className="hidden xl:flex items-center gap-0.5 rounded-lg border border-[#262344] bg-[#141226] p-0.5"
+            className="hidden xl:flex items-center gap-0.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-0.5"
           >
             {CONTENT_TYPE_OPTIONS.map((opt) => {
               const Icon = opt.icon;
@@ -964,7 +964,7 @@ export function QuickEditWorkspace({
                   }}
                   aria-pressed={active}
                   className={`px-2 py-1 rounded-md inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors ${
-                    active ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
+                    active ? 'bg-[#1599D6] text-white' : 'text-[#718096] hover:text-[#172033]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -979,7 +979,7 @@ export function QuickEditWorkspace({
             disabled={!canUndo}
             onClick={() => onUndo?.()}
             title="Undo last adjustment"
-            className="h-8 px-2.5 rounded-lg border border-[#262344] bg-[#141226] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+            className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[#172033] hover:text-[#172033] inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
           >
             <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Undo</span>
@@ -991,7 +991,7 @@ export function QuickEditWorkspace({
               disabled={!isEditedFromAppliedPreset}
               onClick={handleResetToPreset}
               title={`Reset edits back to ${appliedPreset.name} defaults`}
-              className="h-8 px-2.5 rounded-lg border border-[#262344] bg-[#141226] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+              className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[#172033] hover:text-[#172033] inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden md:inline">Reset Preset</span>
@@ -1001,16 +1001,16 @@ export function QuickEditWorkspace({
           <button
             type="button"
             onClick={onOpenAdvancedStudio}
-            className="h-8 px-3 rounded-lg border border-[#312C56] bg-[#17142C] hover:border-violet-400/60 text-slate-100 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            className="h-8 px-3 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[#172033] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <Scissors className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+            <Scissors className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
             <span>Advanced Studio</span>
           </button>
 
           <button
             type="button"
             onClick={() => setExportModalOpen(true)}
-            className="h-8 px-3.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shadow-sm shadow-violet-950/60"
+            className="h-8 px-3.5 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shadow-sm shadow-slate-200/60"
           >
             {isExporting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1026,7 +1026,7 @@ export function QuickEditWorkspace({
               onClick={() => void handleCancelExportClick()}
               aria-label="Stop export"
               title="Stop export mid-render"
-              className="h-8 px-2.5 rounded-lg border border-rose-500/60 bg-rose-950/60 hover:bg-rose-900/70 text-rose-100 inline-flex items-center gap-1 text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="h-8 px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-rose-900/70 text-red-700 inline-flex items-center gap-1 text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <Square className="w-3 h-3 fill-current" aria-hidden="true" />
               <span>{isStoppingExport ? 'Stopping...' : 'Stop'}</span>
@@ -1037,14 +1037,14 @@ export function QuickEditWorkspace({
 
       {/* AI Clip Results Strip */}
       {project.clips.length > 0 && (
-        <div className="border-b border-[#1E1A36] bg-[#0D0B19] px-3 sm:px-5 py-2 space-y-2">
+        <div className="border-b border-[#E3EAF1] bg-[#F5F8FC] px-3 sm:px-5 py-2 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
+              <span className="text-[11px] font-semibold text-[#718096] uppercase tracking-wider shrink-0">
                 AI Clips ({project.clips.length})
               </span>
               {activeClip?.presetOrigin && (
-                <span className="text-[10px] px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-violet-200 font-medium">
+                <span className="text-[10px] px-2 py-0.5 rounded bg-[#E5F4FC] border border-[#B9E0F4] text-[#1599D6] font-medium">
                   Preset: {activeClip.presetOrigin.presetName}
                   {(activeClip.userOverrides?.length || 0) > 0
                     ? ` · ${activeClip.userOverrides!.length} edited`
@@ -1056,7 +1056,7 @@ export function QuickEditWorkspace({
               <button
                 type="button"
                 onClick={() => setSelectedBatchClipIds(project.clips.map((c) => c.id))}
-                className="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-[10px] font-medium text-slate-300 cursor-pointer"
+                className="px-2 py-1 rounded-md bg-[#F5F8FC] hover:bg-[#E5F4FC] text-[10px] font-medium text-[#334155] cursor-pointer"
               >
                 Select All
               </button>
@@ -1064,7 +1064,7 @@ export function QuickEditWorkspace({
                 <button
                   type="button"
                   onClick={() => setSelectedBatchClipIds([])}
-                  className="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-[10px] font-medium text-slate-400 cursor-pointer"
+                  className="px-2 py-1 rounded-md bg-[#F5F8FC] hover:bg-[#E5F4FC] text-[10px] font-medium text-[#718096] cursor-pointer"
                 >
                   Deselect All
                 </button>
@@ -1073,7 +1073,7 @@ export function QuickEditWorkspace({
                 type="button"
                 disabled={selectedBatchClipIds.length === 0}
                 onClick={() => setBatchExportOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-[10px] font-semibold text-white cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#1599D6] hover:bg-[#1184BA] disabled:opacity-40 text-[10px] font-semibold text-white cursor-pointer"
               >
                 <Download className="w-3 h-3" />
                 Export Selected ({selectedBatchClipIds.length})
@@ -1094,8 +1094,8 @@ export function QuickEditWorkspace({
                   key={clip.id}
                   className={`px-2 py-1.5 rounded-lg border transition-colors shrink-0 flex items-center gap-2 ${
                     isSelected
-                      ? 'border-violet-500 bg-violet-600/15 text-white'
-                      : 'border-[#242042] bg-[#141226] text-slate-300 hover:border-violet-400/50 hover:text-white'
+                      ? 'border-[#1599D6] bg-[#E5F4FC] text-[#172033]'
+                      : 'border-[#E3EAF1] bg-[#FFFFFF] text-[#334155] hover:border-[#1599D6] hover:text-[#172033]'
                   }`}
                 >
                   <input
@@ -1110,7 +1110,7 @@ export function QuickEditWorkspace({
                           : prev.filter((id) => id !== clip.id)
                       );
                     }}
-                    className="w-3.5 h-3.5 accent-violet-500 rounded cursor-pointer shrink-0"
+                    className="w-3.5 h-3.5 accent-[#1599D6] rounded cursor-pointer shrink-0"
                   />
                   <button
                     type="button"
@@ -1121,11 +1121,11 @@ export function QuickEditWorkspace({
                     }}
                     className="text-left flex items-center gap-2 cursor-pointer"
                   >
-                    <span className="text-[11px] font-mono tabular-nums text-violet-300 font-semibold">
+                    <span className="text-[11px] font-mono tabular-nums text-[#1599D6] font-semibold">
                       #{idx + 1}
                     </span>
                     <span className="text-xs font-medium truncate max-w-[160px]">{clip.title}</span>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                    <span className="text-[11px] font-mono tabular-nums text-[#718096]">
                       {clip.viralityScore}% · {formatTimecode(clip.endTime - clip.startTime)}
                       {clipPreset ? ` · ${clipPreset.name}` : ''}
                     </span>
@@ -1140,9 +1140,9 @@ export function QuickEditWorkspace({
             !activeClip.facecamManualOverride &&
             (activeClip.facecamDetectionStatus === 'uncertain' ||
               activeClip.facecamDetectionStatus === 'failed') && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
                 <div className="flex items-center gap-2 min-w-0">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
                   <span className="truncate">
                     {activeClip.facecamDetectionWarning ||
                       'Streamer facecam confidence is low — please verify or draw the facecam box manually.'}
@@ -1151,7 +1151,7 @@ export function QuickEditWorkspace({
                 <button
                   type="button"
                   onClick={() => setFacecamModalOpen(true)}
-                  className="shrink-0 px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-[#120e24] font-semibold text-[11px] cursor-pointer"
+                  className="shrink-0 px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-[#F5F8FC] font-semibold text-[11px] cursor-pointer"
                 >
                   Select Facecam Box
                 </button>
@@ -1168,11 +1168,11 @@ export function QuickEditWorkspace({
           className="lg:col-span-6 xl:col-span-6 space-y-3 lg:sticky lg:top-[76px]"
         >
           {/* Preview Mode Bar (Before / After + Active Preview Status) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#242042] bg-[#141226] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] px-3 py-2">
             <div
               role="group"
               aria-label="Before and after comparison"
-              className="inline-flex items-center rounded-lg border border-[#262344] bg-[#0B0A16] p-0.5"
+              className="inline-flex items-center rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-0.5"
             >
               <button
                 type="button"
@@ -1181,7 +1181,7 @@ export function QuickEditWorkspace({
                 className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
                   previewMode === 'before'
                     ? 'bg-slate-200 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
+                    : 'text-[#718096] hover:text-[#172033]'
                 }`}
               >
                 Before (Original)
@@ -1192,16 +1192,16 @@ export function QuickEditWorkspace({
                 aria-pressed={previewMode === 'after'}
                 className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
                   previewMode === 'after'
-                    ? 'bg-violet-600 text-white'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#1599D6] text-white'
+                    : 'text-[#718096] hover:text-[#172033]'
                 }`}
               >
                 After ({isPreviewingUnappliedPreset ? `Preview: ${previewPreset?.name}` : 'Edited'})
               </button>
             </div>
 
-            <div className="text-[11px] text-slate-400 font-mono tabular-nums flex items-center gap-1.5">
-              <Eye className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+            <div className="text-[11px] text-[#718096] font-mono tabular-nums flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
               <span>
                 {previewMode === 'before'
                   ? 'Showing unstyled original'
@@ -1216,12 +1216,12 @@ export function QuickEditWorkspace({
 
           {/* Non-destructive Preview Confirmation Banner */}
           {isPreviewingUnappliedPreset && previewPreset && (
-            <div className="rounded-xl border border-violet-500/50 bg-violet-950/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-xl border border-[#B9E0F4] bg-[#E5F4FC] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-white">
+                <p className="text-xs font-semibold text-[#172033]">
                   Previewing &ldquo;{previewPreset.name}&rdquo;
                 </p>
-                <p className="text-[11px] text-slate-300">
+                <p className="text-[11px] text-[#334155]">
                   Compare Before/After above, then click Apply Preset to save these edits.
                 </p>
               </div>
@@ -1229,14 +1229,14 @@ export function QuickEditWorkspace({
                 <button
                   type="button"
                   onClick={() => setPreviewPresetId(null)}
-                  className="h-8 px-2.5 rounded-lg border border-[#312C56] bg-[#141226] text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] text-xs font-medium text-[#334155] hover:text-[#172033] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={() => handleRequestApplyPreset(previewPreset)}
-                  className="h-8 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-8 px-3.5 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Apply Preset</span>
@@ -1250,15 +1250,15 @@ export function QuickEditWorkspace({
             <div
               role="alertdialog"
               aria-labelledby="overwrite-preset-heading"
-              className="rounded-xl border border-amber-500/50 bg-amber-950/35 px-3.5 py-3 space-y-2"
+              className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 space-y-2"
             >
               <div className="flex items-start gap-2">
                 <AlertTriangle
-                  className="w-4 h-4 text-amber-400 shrink-0 mt-0.5"
+                  className="w-4 h-4 text-amber-700 shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
                 <div className="space-y-0.5">
-                  <h3 id="overwrite-preset-heading" className="text-xs font-semibold text-white">
+                  <h3 id="overwrite-preset-heading" className="text-xs font-semibold text-[#172033]">
                     Replace manual edits with &ldquo;{pendingOverwritePreset.name}&rdquo;?
                   </h3>
                   <p className="text-[11px] text-amber-200/85">
@@ -1271,7 +1271,7 @@ export function QuickEditWorkspace({
                 <button
                   type="button"
                   onClick={() => setPendingOverwritePreset(null)}
-                  className="h-7 px-2.5 rounded-lg border border-[#312C56] bg-[#141226] text-xs font-medium text-slate-200 hover:text-white cursor-pointer"
+                  className="h-7 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] text-xs font-medium text-[#172033] hover:text-[#172033] cursor-pointer"
                 >
                   Keep My Edits
                 </button>
@@ -1308,14 +1308,14 @@ export function QuickEditWorkspace({
         {/* RIGHT COLUMN: Custom Presets, Split-Screen Controls, Adjustments & Collapsible More/Campaign Rules */}
         <section aria-label="Presets, quick controls, and more tools" className="lg:col-span-6 xl:col-span-6 space-y-4">
           {/* 1. CUSTOM PRESETS PANEL */}
-          <div className="rounded-2xl border border-[#242042] bg-[#121022] p-3.5 space-y-3">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-violet-400" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-[#172033] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#1599D6]" aria-hidden="true" />
                   <span>Custom Presets</span>
                 </h2>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[#718096]">
                   Use Split Screen Streamer Reaction, Relatable On-Screen Text, save your own presets, or import .klipcut-preset.json.
                 </p>
               </div>
@@ -1332,7 +1332,7 @@ export function QuickEditWorkspace({
                   <button
                     type="button"
                     onClick={() => presetFileInputRef.current?.click()}
-                    className="h-7 px-2.5 rounded-lg border border-[#2D294F] bg-[#181530] hover:border-violet-400/50 text-xs font-medium text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                    className="h-7 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-xs font-medium text-[#172033] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Upload className="w-3 h-3" aria-hidden="true" />
                     <span>Import JSON</span>
@@ -1342,7 +1342,7 @@ export function QuickEditWorkspace({
                   <button
                     type="button"
                     onClick={() => setSavePresetOpen((v) => !v)}
-                    className="h-7 px-2.5 rounded-lg border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/35 text-xs font-semibold text-violet-200 inline-flex items-center gap-1 cursor-pointer"
+                    className="h-7 px-2.5 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-xs font-semibold text-[#1599D6] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <BookmarkPlus className="w-3 h-3" aria-hidden="true" />
                     <span>Save Current</span>
@@ -1354,7 +1354,7 @@ export function QuickEditWorkspace({
             {presetImportError && (
               <div
                 role="alert"
-                className="rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-1.5 text-xs text-red-200"
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700"
               >
                 {presetImportError}
               </div>
@@ -1363,7 +1363,7 @@ export function QuickEditWorkspace({
             {presetActionMsg && (
               <div
                 role="status"
-                className="rounded-lg border border-emerald-500/40 bg-emerald-950/35 px-3 py-1.5 text-xs text-emerald-200"
+                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700"
               >
                 {presetActionMsg}
               </div>
@@ -1372,7 +1372,7 @@ export function QuickEditWorkspace({
             {savePresetOpen && onSavePreset && (
               <form
                 onSubmit={(e) => void handleCreateCustomPreset(e)}
-                className="flex flex-wrap items-center gap-2 rounded-xl border border-[#2B264A] bg-[#0E0C1D] p-2.5"
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-2.5"
               >
                 <input
                   type="text"
@@ -1381,18 +1381,18 @@ export function QuickEditWorkspace({
                   value={newPresetName}
                   onChange={(e) => setNewPresetName(e.target.value)}
                   placeholder="Custom preset name (e.g., My Streamer Layout)..."
-                  className="flex-1 min-w-[180px] h-8 rounded-lg border border-[#2E2A52] bg-[#16132B] px-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                  className="flex-1 min-w-[180px] h-8 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-2.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                 />
                 <button
                   type="button"
                   onClick={() => setSavePresetOpen(false)}
-                  className="h-8 px-2.5 rounded-lg border border-[#2B274B] text-xs text-slate-300 hover:text-white cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] text-xs text-[#334155] hover:text-[#172033] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-xs font-semibold text-white cursor-pointer"
                 >
                   Save Preset
                 </button>
@@ -1409,10 +1409,10 @@ export function QuickEditWorkspace({
                     key={preset.id}
                     className={`rounded-xl border p-2.5 transition-all flex gap-2.5 items-stretch ${
                       isPreviewSelected
-                        ? 'border-sky-400 bg-sky-950/20'
+                        ? 'border-sky-400 bg-[#E5F4FC]'
                         : isApplied
-                        ? 'border-violet-500 bg-violet-600/15'
-                        : 'border-[#242042] bg-[#151329] hover:border-violet-400/50'
+                        ? 'border-[#1599D6] bg-[#E5F4FC]'
+                        : 'border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6]'
                     }`}
                   >
                     <button
@@ -1422,7 +1422,7 @@ export function QuickEditWorkspace({
                         setPreviewPresetId((cur) => (cur === preset.id ? null : preset.id));
                       }}
                       aria-label={`Preview ${preset.name}`}
-                      className="shrink-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+                      className="shrink-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6]"
                     >
                       <PresetThumbnailPreview preset={preset} />
                     </button>
@@ -1437,23 +1437,23 @@ export function QuickEditWorkspace({
                         className="text-left space-y-1 cursor-pointer"
                       >
                         <div className="flex items-start justify-between gap-1.5">
-                          <h3 className="text-xs font-bold text-white leading-tight truncate">
+                          <h3 className="text-xs font-bold text-[#172033] leading-tight truncate">
                             {preset.name}
                           </h3>
                           {isApplied ? (
-                            <span className="text-[10px] font-semibold text-violet-300 shrink-0">
+                            <span className="text-[10px] font-semibold text-[#1599D6] shrink-0">
                               Applied
                             </span>
                           ) : isPreviewSelected ? (
-                            <span className="text-[10px] font-semibold text-sky-300 shrink-0">
+                            <span className="text-[10px] font-semibold text-[#1599D6] shrink-0">
                               Previewing
                             </span>
                           ) : (
                             <span
                               className={`text-[10px] font-medium shrink-0 ${
                                 preset.id === RELATABLE_ON_SCREEN_TEXT_PRESET_ID
-                                  ? 'text-sky-300'
-                                  : 'text-emerald-300'
+                                  ? 'text-[#1599D6]'
+                                  : 'text-emerald-700'
                               }`}
                             >
                               {preset.id === RELATABLE_ON_SCREEN_TEXT_PRESET_ID
@@ -1463,17 +1463,17 @@ export function QuickEditWorkspace({
                           )}
                         </div>
 
-                        <p className="text-[10px] text-slate-400 truncate">
+                        <p className="text-[10px] text-[#718096] truncate">
                           {preset.summaryTags.join(' · ')}
                         </p>
 
-                        <p className="text-[11px] text-slate-300 line-clamp-2 leading-snug">
+                        <p className="text-[11px] text-[#334155] line-clamp-2 leading-snug">
                           {preset.description}
                         </p>
                       </button>
 
                       <div className="pt-1.5 flex items-center justify-between gap-2">
-                        <span className="text-[10px] text-slate-400">
+                        <span className="text-[10px] text-[#718096]">
                           {isPreviewSelected ? 'Previewing live' : 'Click thumbnail to preview'}
                         </span>
                         <button
@@ -1481,8 +1481,8 @@ export function QuickEditWorkspace({
                           onClick={() => handleRequestApplyPreset(preset)}
                           className={`px-3 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
                             isApplied && !isEditedFromAppliedPreset
-                              ? 'bg-violet-600/30 text-violet-200 border border-violet-500/40'
-                              : 'bg-violet-600 hover:bg-violet-500 text-white'
+                              ? 'bg-[#E5F4FC] text-[#1599D6] border border-[#B9E0F4]'
+                              : 'bg-[#1599D6] hover:bg-[#1184BA] text-white'
                           }`}
                         >
                           {isApplied && !isEditedFromAppliedPreset ? 'Selected' : 'Apply Preset'}
@@ -1496,7 +1496,7 @@ export function QuickEditWorkspace({
               {/* User Custom Saved Presets */}
               {savedPresets.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                  <p className="text-[11px] font-semibold text-[#718096] uppercase tracking-wider">
                     Saved Custom Presets ({savedPresets.length})
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[210px] overflow-y-auto pr-0.5">
@@ -1507,13 +1507,13 @@ export function QuickEditWorkspace({
                           key={sp.id}
                           className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${
                             isAppliedCustom
-                              ? 'border-violet-500 bg-violet-600/15'
-                              : 'border-[#242042] bg-[#151329] hover:border-violet-400/50'
+                              ? 'border-[#1599D6] bg-[#E5F4FC]'
+                              : 'border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6]'
                           }`}
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-white truncate">{sp.name}</p>
-                            <p className="text-[10px] text-slate-400 font-mono truncate">
+                            <p className="text-xs font-semibold text-[#172033] truncate">{sp.name}</p>
+                            <p className="text-[10px] text-[#718096] font-mono truncate">
                               {sp.settings.aspectRatio || '9:16'} · {sp.settings.cropMode || 'fill'} ·{' '}
                               {sp.settings.captionStyle || 'clean'}
                             </p>
@@ -1527,7 +1527,7 @@ export function QuickEditWorkspace({
                                 setPreviewMode('after');
                                 setPreviewPresetId(null);
                               }}
-                              className="px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-semibold cursor-pointer"
+                              className="px-2.5 py-1 rounded-md bg-[#1599D6] hover:bg-[#1184BA] text-white text-[10px] font-semibold cursor-pointer"
                             >
                               {isAppliedCustom ? 'Applied' : 'Apply'}
                             </button>
@@ -1536,7 +1536,7 @@ export function QuickEditWorkspace({
                                 type="button"
                                 aria-label={`Delete preset ${sp.name}`}
                                 onClick={() => onDeletePreset(sp.id)}
-                                className="p-1 text-slate-400 hover:text-red-400 cursor-pointer"
+                                className="p-1 text-[#718096] hover:text-red-400 cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
@@ -1552,14 +1552,14 @@ export function QuickEditWorkspace({
           </div>
 
           {/* 2. COMPACT EDITING CONTROLS (Captions, Video, Audio, Effects) */}
-          <div className="rounded-2xl border border-[#242042] bg-[#121022] p-3.5 space-y-3">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-4 h-4 text-violet-400" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-[#172033] flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-4 h-4 text-[#1599D6]" aria-hidden="true" />
                   <span>Quick Adjustments</span>
                 </h2>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[#718096]">
                   {controlSchemaPreset
                     ? `Editing with ${controlSchemaPreset.name}`
                     : 'Captions, framing, split facecam, audio & visual effects'}
@@ -1569,7 +1569,7 @@ export function QuickEditWorkspace({
               <button
                 type="button"
                 onClick={() => setShowAllControls((v) => !v)}
-                className="text-[11px] font-semibold text-violet-300 hover:text-violet-200 cursor-pointer"
+                className="text-[11px] font-semibold text-[#1599D6] hover:text-[#1184BA] cursor-pointer"
               >
                 {showAllControls ? 'Preset Controls Only' : 'Show All Controls'}
               </button>
@@ -1599,14 +1599,14 @@ export function QuickEditWorkspace({
                     onClick={() => setActiveControlSection(sec.id)}
                     className={`py-2 px-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                       active
-                        ? 'bg-violet-600 border-violet-500 text-white'
-                        : 'bg-[#17142C] border-[#28244A] text-slate-300 hover:border-violet-400/50 hover:text-white'
+                        ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                        : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6] hover:text-[#172033]'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>{sec.label}</span>
                     {!showAllControls && relevantCount === 0 && (
-                      <span className="text-[10px] text-slate-500">·</span>
+                      <span className="text-[10px] text-[#718096]">·</span>
                     )}
                   </button>
                 );
@@ -1616,14 +1616,14 @@ export function QuickEditWorkspace({
             {/* Active Control Group Body */}
             <div className="space-y-3 pt-1">
               {activeControls.size === 0 ? (
-                <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] px-3 py-3 flex items-center justify-between gap-2 text-xs text-slate-400">
+                <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-3 flex items-center justify-between gap-2 text-xs text-[#718096]">
                   <span>
                     {controlSchemaPreset?.name || 'Current framing'} keeps {activeControlSection} clean by default.
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowAllControls(true)}
-                    className="text-violet-300 hover:text-white font-semibold cursor-pointer shrink-0"
+                    className="text-[#1599D6] hover:text-[#172033] font-semibold cursor-pointer shrink-0"
                   >
                     Reveal Controls
                   </button>
@@ -1634,10 +1634,10 @@ export function QuickEditWorkspace({
                   {activeControlSection === 'captions' && (
                     <div className="space-y-3">
                       {activeControls.has('captionToggle') && (
-                        <div className="flex items-center justify-between rounded-xl border border-[#221E3D] bg-[#0E0C1D] px-3 py-2">
+                        <div className="flex items-center justify-between rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2">
                           <div>
-                            <p className="text-xs font-semibold text-white">Subtitles / Captions</p>
-                            <p className="text-[11px] text-slate-400">
+                            <p className="text-xs font-semibold text-[#172033]">Subtitles / Captions</p>
+                            <p className="text-[11px] text-[#718096]">
                               {captionsEnabled
                                 ? `${activeClip.captions.length} timed subtitle cues active`
                                 : 'Captions hidden on output'}
@@ -1662,8 +1662,8 @@ export function QuickEditWorkspace({
                             }}
                             className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                               captionsEnabled
-                                ? 'bg-violet-600 border-violet-400 text-white'
-                                : 'bg-[#181530] border-[#2C284D] text-slate-300'
+                                ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                             }`}
                           >
                             {captionsEnabled ? 'ON' : 'OFF'}
@@ -1673,7 +1673,7 @@ export function QuickEditWorkspace({
 
                       {activeControls.has('captionStyle') && captionsEnabled && (
                         <div className="space-y-1.5">
-                          <label className="block text-xs font-medium text-slate-300">
+                          <label className="block text-xs font-medium text-[#334155]">
                             Caption Style
                           </label>
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -1686,8 +1686,8 @@ export function QuickEditWorkspace({
                                 }
                                 className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer truncate ${
                                   activeClip.captionStyle === opt.id
-                                    ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                    : 'bg-[#17142C] border-[#2A2648] text-slate-300 hover:border-violet-400/50'
+                                    ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                    : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6]'
                                 }`}
                               >
                                 {opt.label}
@@ -1700,7 +1700,7 @@ export function QuickEditWorkspace({
                       {activeControls.has('captionSize') && captionsEnabled && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div className="space-y-1.5">
-                            <label className="block text-xs font-medium text-slate-300">
+                            <label className="block text-xs font-medium text-[#334155]">
                               Font Size
                             </label>
                             <div className="grid grid-cols-3 gap-1.5">
@@ -1713,8 +1713,8 @@ export function QuickEditWorkspace({
                                   }
                                   className={`py-1.5 rounded-lg border text-xs font-semibold uppercase cursor-pointer ${
                                     activeClip.captionSize === sz
-                                      ? 'bg-violet-600 border-violet-500 text-white'
-                                      : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                      ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                      : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                                   }`}
                                 >
                                   {sz}
@@ -1725,7 +1725,7 @@ export function QuickEditWorkspace({
 
                           {activeControls.has('captionPosition') && (
                             <div className="space-y-1.5">
-                              <label className="block text-xs font-medium text-slate-300">
+                              <label className="block text-xs font-medium text-[#334155]">
                                 Position
                               </label>
                               <div className="grid grid-cols-3 gap-1.5">
@@ -1741,8 +1741,8 @@ export function QuickEditWorkspace({
                                     }
                                     className={`py-1.5 rounded-lg border text-xs font-medium capitalize cursor-pointer ${
                                       activeClip.captionPosition === pos
-                                        ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                        : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                        ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                        : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                                     }`}
                                   >
                                     {pos}
@@ -1756,7 +1756,7 @@ export function QuickEditWorkspace({
 
                       {activeControls.has('captionColor') && captionsEnabled && (
                         <div className="space-y-1.5">
-                          <label className="block text-xs font-medium text-slate-300">
+                          <label className="block text-xs font-medium text-[#334155]">
                             Highlight Color
                           </label>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1778,8 +1778,8 @@ export function QuickEditWorkspace({
                                   }
                                   className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer ${
                                     selected
-                                      ? 'border-violet-400 bg-violet-600/20 text-white'
-                                      : 'border-[#2A2648] bg-[#17142C] text-slate-300 hover:border-violet-400/50'
+                                      ? 'border-[#1599D6] bg-[#E5F4FC] text-[#172033]'
+                                      : 'border-[#E3EAF1] bg-[#FFFFFF] text-[#334155] hover:border-[#1599D6]'
                                   }`}
                                 >
                                   <span
@@ -1796,7 +1796,7 @@ export function QuickEditWorkspace({
 
                       {activeControls.has('captionAnimation') && captionsEnabled && (
                         <div className="space-y-1.5">
-                          <label className="block text-xs font-medium text-slate-300">
+                          <label className="block text-xs font-medium text-[#334155]">
                             Caption Animation
                           </label>
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -1809,8 +1809,8 @@ export function QuickEditWorkspace({
                                 }
                                 className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer truncate ${
                                   (activeClip.captionAnimation || 'word-pop') === anim.id
-                                    ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                    : 'bg-[#17142C] border-[#2A2648] text-slate-300 hover:border-violet-400/50'
+                                    ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                    : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6]'
                                 }`}
                               >
                                 {anim.label}
@@ -1828,7 +1828,7 @@ export function QuickEditWorkspace({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {activeControls.has('aspectRatio') && (
                           <div className="space-y-1.5">
-                            <label className="block text-xs font-medium text-slate-300">
+                            <label className="block text-xs font-medium text-[#334155]">
                               Aspect Ratio
                             </label>
                             <div className="grid grid-cols-3 gap-1.5">
@@ -1839,8 +1839,8 @@ export function QuickEditWorkspace({
                                   onClick={() => onUpdateClip(activeClip.id, { aspectRatio: ar })}
                                   className={`py-1.5 rounded-lg border text-xs font-mono font-semibold cursor-pointer ${
                                     activeClip.aspectRatio === ar
-                                      ? 'bg-violet-600 border-violet-500 text-white'
-                                      : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                      ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                      : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                                   }`}
                                 >
                                   {ar}
@@ -1852,7 +1852,7 @@ export function QuickEditWorkspace({
 
                         {activeControls.has('cropMode') && (
                           <div className="space-y-1.5">
-                            <label className="block text-xs font-medium text-slate-300">
+                            <label className="block text-xs font-medium text-[#334155]">
                               Framing Mode
                             </label>
                             <div className="grid grid-cols-4 gap-1.5">
@@ -1888,8 +1888,8 @@ export function QuickEditWorkspace({
                                     }
                                     className={`py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
                                       isSelected
-                                        ? 'bg-violet-600 border-violet-500 text-white'
-                                        : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                        ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                        : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                                     }`}
                                   >
                                     {mode.label}
@@ -1927,8 +1927,8 @@ export function QuickEditWorkspace({
                                 className={`py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
                                   activeClip.cropMode === 'split' &&
                                   activeClip.splitDirection === 'circle'
-                                    ? 'bg-violet-600 border-violet-500 text-white'
-                                    : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                    ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                    : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                                 }`}
                               >
                                 Circle
@@ -1939,13 +1939,13 @@ export function QuickEditWorkspace({
                       </div>
 
                       {activeControls.has('reframe') && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3">
                           <div className="space-y-1">
                             <div className="flex items-center justify-between text-xs">
-                              <label htmlFor="qe-focus-x" className="text-slate-300 font-medium">
+                              <label htmlFor="qe-focus-x" className="text-[#334155] font-medium">
                                 Horizontal Position
                               </label>
-                              <span className="font-mono tabular-nums text-violet-300">
+                              <span className="font-mono tabular-nums text-[#1599D6]">
                                 {Math.round((activeClip.focusX ?? 0.5) * 100)}%
                               </span>
                             </div>
@@ -1961,16 +1961,16 @@ export function QuickEditWorkspace({
                                   focusX: Number(e.target.value) / 100,
                                 })
                               }
-                              className="w-full accent-violet-500 cursor-pointer"
+                              className="w-full accent-[#1599D6] cursor-pointer"
                             />
                           </div>
 
                           <div className="space-y-1">
                             <div className="flex items-center justify-between text-xs">
-                              <label htmlFor="qe-focus-y" className="text-slate-300 font-medium">
+                              <label htmlFor="qe-focus-y" className="text-[#334155] font-medium">
                                 Vertical Position
                               </label>
-                              <span className="font-mono tabular-nums text-violet-300">
+                              <span className="font-mono tabular-nums text-[#1599D6]">
                                 {Math.round((activeClip.focusY ?? 0.5) * 100)}%
                               </span>
                             </div>
@@ -1986,19 +1986,19 @@ export function QuickEditWorkspace({
                                   focusY: Number(e.target.value) / 100,
                                 })
                               }
-                              className="w-full accent-violet-500 cursor-pointer"
+                              className="w-full accent-[#1599D6] cursor-pointer"
                             />
                           </div>
                         </div>
                       )}
 
                       {activeControls.has('videoZoom') && activeClip.cropMode !== 'split' && (
-                        <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3 space-y-1.5">
+                        <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
-                            <label htmlFor="qe-video-zoom" className="text-slate-300 font-medium">
+                            <label htmlFor="qe-video-zoom" className="text-[#334155] font-medium">
                               Zoom Intensity
                             </label>
-                            <span className="font-mono tabular-nums text-violet-300">
+                            <span className="font-mono tabular-nums text-[#1599D6]">
                               {(activeClip.videoZoom ?? 1).toFixed(2)}x
                             </span>
                           </div>
@@ -2014,20 +2014,20 @@ export function QuickEditWorkspace({
                                 videoZoom: Number(e.target.value) / 100,
                               })
                             }
-                            className="w-full accent-violet-500 cursor-pointer"
+                            className="w-full accent-[#1599D6] cursor-pointer"
                           />
                         </div>
                       )}
 
                       {/* SPLIT SCREEN & STREAMER FACECAM CONTROLS */}
                       {activeClip.cropMode === 'split' && (
-                        <div className="rounded-xl border border-violet-500/30 bg-[#0E0C1D] p-3 space-y-3">
+                        <div className="rounded-xl border border-[#B9E0F4] bg-[#F5F8FC] p-3 space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <h3 className="text-xs font-bold text-white">
+                              <h3 className="text-xs font-bold text-[#172033]">
                                 Split Screen &amp; Streamer Facecam
                               </h3>
-                              <p className="text-[11px] text-slate-400">
+                              <p className="text-[11px] text-[#718096]">
                                 Position facecam &amp; gameplay independently with zero stretching.
                               </p>
                             </div>
@@ -2036,7 +2036,7 @@ export function QuickEditWorkspace({
                                 type="button"
                                 disabled={detectingFacecam}
                                 onClick={() => void handleRunAutoDetectFacecam(activeClip)}
-                                className="h-7 px-2.5 rounded-lg border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/35 text-violet-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                                className="h-7 px-2.5 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-[#1599D6] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
                               >
                                 {detectingFacecam ? (
                                   <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -2048,7 +2048,7 @@ export function QuickEditWorkspace({
                               <button
                                 type="button"
                                 onClick={() => setFacecamModalOpen(true)}
-                                className="h-7 px-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                className="h-7 px-2.5 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Crosshair className="w-3 h-3" aria-hidden="true" />
                                 <span>Select Facecam Manually</span>
@@ -2062,10 +2062,10 @@ export function QuickEditWorkspace({
                             activeClip.facecamDetectionStatus === 'uncertain') && (
                             <div
                               role="status"
-                              className="rounded-lg border border-amber-500/45 bg-amber-950/35 px-3 py-2 flex items-start justify-between gap-2 text-[11px] text-amber-200"
+                              className="rounded-lg border border-amber-500/45 bg-amber-50 px-3 py-2 flex items-start justify-between gap-2 text-[11px] text-amber-700"
                             >
                               <div className="flex items-start gap-2">
-                                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                                <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                                 <span>
                                   {facecamDetectError ||
                                     activeClip.facecamDetectionWarning ||
@@ -2075,7 +2075,7 @@ export function QuickEditWorkspace({
                               <button
                                 type="button"
                                 onClick={() => setFacecamModalOpen(true)}
-                                className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-100 font-semibold shrink-0 cursor-pointer"
+                                className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 font-semibold shrink-0 cursor-pointer"
                               >
                                 Draw Box
                               </button>
@@ -2084,7 +2084,7 @@ export function QuickEditWorkspace({
 
                           {/* Split Direction */}
                           <div className="space-y-1">
-                            <span className="block text-[11px] font-medium text-slate-300">
+                            <span className="block text-[11px] font-medium text-[#334155]">
                               Split Direction
                             </span>
                             <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
@@ -2113,8 +2113,8 @@ export function QuickEditWorkspace({
                                   }
                                   className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer ${
                                     (activeClip.splitDirection || 'top-bottom') === dir.id
-                                      ? 'bg-violet-600 border-violet-500 text-white'
-                                      : 'bg-[#17142C] border-[#2A2648] text-slate-300 hover:text-white'
+                                      ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                      : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:text-[#172033]'
                                   }`}
                                 >
                                   {dir.label}
@@ -2128,10 +2128,10 @@ export function QuickEditWorkspace({
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
-                                  <label htmlFor="qe-circle-x" className="text-slate-300 font-medium">
+                                  <label htmlFor="qe-circle-x" className="text-[#334155] font-medium">
                                     Circle X
                                   </label>
-                                  <span className="font-mono tabular-nums text-violet-300">
+                                  <span className="font-mono tabular-nums text-[#1599D6]">
                                     {Math.round(activeClip.facecamCircleX ?? 50)}%
                                   </span>
                                 </div>
@@ -2147,16 +2147,16 @@ export function QuickEditWorkspace({
                                       facecamCircleX: Number(e.target.value),
                                     })
                                   }
-                                  className="w-full accent-violet-500 cursor-pointer"
+                                  className="w-full accent-[#1599D6] cursor-pointer"
                                 />
                               </div>
 
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
-                                  <label htmlFor="qe-circle-y" className="text-slate-300 font-medium">
+                                  <label htmlFor="qe-circle-y" className="text-[#334155] font-medium">
                                     Circle Y
                                   </label>
-                                  <span className="font-mono tabular-nums text-violet-300">
+                                  <span className="font-mono tabular-nums text-[#1599D6]">
                                     {Math.round(activeClip.facecamCircleY ?? 18)}%
                                   </span>
                                 </div>
@@ -2172,16 +2172,16 @@ export function QuickEditWorkspace({
                                       facecamCircleY: Number(e.target.value),
                                     })
                                   }
-                                  className="w-full accent-violet-500 cursor-pointer"
+                                  className="w-full accent-[#1599D6] cursor-pointer"
                                 />
                               </div>
 
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
-                                  <label htmlFor="qe-circle-size" className="text-slate-300 font-medium">
+                                  <label htmlFor="qe-circle-size" className="text-[#334155] font-medium">
                                     Circle Size
                                   </label>
-                                  <span className="font-mono tabular-nums text-violet-300">
+                                  <span className="font-mono tabular-nums text-[#1599D6]">
                                     {Math.round(activeClip.facecamCircleSize ?? 38)}%
                                   </span>
                                 </div>
@@ -2197,7 +2197,7 @@ export function QuickEditWorkspace({
                                       facecamCircleSize: Number(e.target.value),
                                     })
                                   }
-                                  className="w-full accent-violet-500 cursor-pointer"
+                                  className="w-full accent-[#1599D6] cursor-pointer"
                                 />
                               </div>
                             </div>
@@ -2205,10 +2205,10 @@ export function QuickEditWorkspace({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-split-ratio" className="text-slate-300 font-medium">
+                                <label htmlFor="qe-split-ratio" className="text-[#334155] font-medium">
                                   Facecam Section Ratio
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round((activeClip.splitRatio ?? 0.38) * 100)}%
                                 </span>
                               </div>
@@ -2224,16 +2224,16 @@ export function QuickEditWorkspace({
                                     splitRatio: Number(e.target.value) / 100,
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
 
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-facecam-size" className="text-slate-300 font-medium">
+                                <label htmlFor="qe-facecam-size" className="text-[#334155] font-medium">
                                   Facecam Size
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round((activeClip.facecamSize ?? 1) * 100)}%
                                 </span>
                               </div>
@@ -2249,7 +2249,7 @@ export function QuickEditWorkspace({
                                     facecamSize: Number(e.target.value) / 100,
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
                           </div>
@@ -2259,10 +2259,10 @@ export function QuickEditWorkspace({
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-fc-x" className="text-slate-300">
+                                <label htmlFor="qe-fc-x" className="text-[#334155]">
                                   Cam X
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round((activeClip.splitTopCrop?.x ?? 0.5) * 100)}%
                                 </span>
                               </div>
@@ -2281,16 +2281,16 @@ export function QuickEditWorkspace({
                                     },
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
 
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-fc-y" className="text-slate-300">
+                                <label htmlFor="qe-fc-y" className="text-[#334155]">
                                   Cam Y
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round((activeClip.splitTopCrop?.y ?? 0.25) * 100)}%
                                 </span>
                               </div>
@@ -2309,16 +2309,16 @@ export function QuickEditWorkspace({
                                     },
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
 
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-fc-zoom" className="text-slate-300">
+                                <label htmlFor="qe-fc-zoom" className="text-[#334155]">
                                   Cam Zoom
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {(activeClip.splitTopCrop?.zoom ?? 1).toFixed(1)}x
                                 </span>
                               </div>
@@ -2337,18 +2337,18 @@ export function QuickEditWorkspace({
                                     },
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
                           </div>
 
                           {/* Main Screen Size, Fit, Position & Zoom */}
-                          <div className="space-y-2 pt-1.5 border-t border-[#221E3D]">
+                          <div className="space-y-2 pt-1.5 border-t border-[#E3EAF1]">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-slate-300">
+                              <span className="text-[11px] font-semibold text-[#334155]">
                                 Main Screen
                               </span>
-                              <div className="inline-flex rounded-md border border-[#2A2648] bg-[#141226] p-0.5 text-[10px]">
+                              <div className="inline-flex rounded-md border border-[#E3EAF1] bg-[#FFFFFF] p-0.5 text-[10px]">
                                 {(
                                   [
                                     { id: 'cover', label: 'Full' },
@@ -2366,8 +2366,8 @@ export function QuickEditWorkspace({
                                     }
                                     className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
                                       (activeClip.mainScreenFit || 'cover') === opt.id
-                                        ? 'bg-violet-600 text-white'
-                                        : 'text-slate-400 hover:text-white'
+                                        ? 'bg-[#1599D6] text-white'
+                                        : 'text-[#718096] hover:text-[#172033]'
                                     }`}
                                   >
                                     {opt.label}
@@ -2379,10 +2379,10 @@ export function QuickEditWorkspace({
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
-                                  <label htmlFor="qe-main-size" className="text-slate-300">
+                                  <label htmlFor="qe-main-size" className="text-[#334155]">
                                     Main Size
                                   </label>
-                                  <span className="font-mono tabular-nums text-violet-300">
+                                  <span className="font-mono tabular-nums text-[#1599D6]">
                                     {Math.round((activeClip.mainScreenSize ?? 1) * 100)}%
                                   </span>
                                 </div>
@@ -2398,16 +2398,16 @@ export function QuickEditWorkspace({
                                       mainScreenSize: Number(e.target.value) / 100,
                                     })
                                   }
-                                  className="w-full accent-violet-500 cursor-pointer"
+                                  className="w-full accent-[#1599D6] cursor-pointer"
                                 />
                               </div>
 
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
-                                  <label htmlFor="qe-main-y" className="text-slate-300">
+                                  <label htmlFor="qe-main-y" className="text-[#334155]">
                                     Main Y
                                   </label>
-                                  <span className="font-mono tabular-nums text-violet-300">
+                                  <span className="font-mono tabular-nums text-[#1599D6]">
                                     {Math.round(activeClip.mainScreenY ?? 50)}%
                                   </span>
                                 </div>
@@ -2423,7 +2423,7 @@ export function QuickEditWorkspace({
                                       mainScreenY: Number(e.target.value),
                                     })
                                   }
-                                  className="w-full accent-violet-500 cursor-pointer"
+                                  className="w-full accent-[#1599D6] cursor-pointer"
                                 />
                               </div>
                             </div>
@@ -2431,10 +2431,10 @@ export function QuickEditWorkspace({
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
-                                  <label htmlFor="qe-gp-x" className="text-slate-300">
+                                  <label htmlFor="qe-gp-x" className="text-[#334155]">
                                     Gameplay Pan X
                                   </label>
-                                  <span className="font-mono tabular-nums text-violet-300">
+                                  <span className="font-mono tabular-nums text-[#1599D6]">
                                     {Math.round((activeClip.splitBottomCrop?.x ?? 0.5) * 100)}%
                                   </span>
                                 </div>
@@ -2453,16 +2453,16 @@ export function QuickEditWorkspace({
                                       },
                                     })
                                   }
-                                  className="w-full accent-violet-500 cursor-pointer"
+                                  className="w-full accent-[#1599D6] cursor-pointer"
                                 />
                               </div>
 
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
-                                  <label htmlFor="qe-gp-zoom" className="text-slate-300">
+                                  <label htmlFor="qe-gp-zoom" className="text-[#334155]">
                                     Gameplay Zoom
                                   </label>
-                                  <span className="font-mono tabular-nums text-violet-300">
+                                  <span className="font-mono tabular-nums text-[#1599D6]">
                                     {(activeClip.splitBottomCrop?.zoom ?? 1).toFixed(1)}x
                                   </span>
                                 </div>
@@ -2481,20 +2481,20 @@ export function QuickEditWorkspace({
                                       },
                                     })
                                   }
-                                  className="w-full accent-violet-500 cursor-pointer"
+                                  className="w-full accent-[#1599D6] cursor-pointer"
                                 />
                               </div>
                             </div>
                           </div>
 
                           {/* Spacing, Corner Radius, Border */}
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-[#221E3D]">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-[#E3EAF1]">
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-split-gap" className="text-slate-300">
+                                <label htmlFor="qe-split-gap" className="text-[#334155]">
                                   Section Gap
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round(activeClip.splitSpacing ?? 0)}px
                                 </span>
                               </div>
@@ -2510,16 +2510,16 @@ export function QuickEditWorkspace({
                                     splitSpacing: Number(e.target.value),
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
 
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-fc-radius" className="text-slate-300">
+                                <label htmlFor="qe-fc-radius" className="text-[#334155]">
                                   Corner Radius
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round(activeClip.facecamCornerRadius ?? 0)}px
                                 </span>
                               </div>
@@ -2535,16 +2535,16 @@ export function QuickEditWorkspace({
                                     facecamCornerRadius: Number(e.target.value),
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
 
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
-                                <label htmlFor="qe-fc-border" className="text-slate-300">
+                                <label htmlFor="qe-fc-border" className="text-[#334155]">
                                   Cam Border
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round(activeClip.facecamBorderWidth ?? 0)}px
                                 </span>
                               </div>
@@ -2560,14 +2560,14 @@ export function QuickEditWorkspace({
                                     facecamBorderWidth: Number(e.target.value),
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
                           </div>
 
                           {(activeClip.facecamBorderWidth ?? 0) > 0 && (
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                              <span className="text-slate-300">Border Color</span>
+                              <span className="text-[#334155]">Border Color</span>
                               <div className="flex items-center gap-1.5">
                                 {FACECAM_BORDER_SWATCHES.map((hex) => (
                                   <button
@@ -2581,7 +2581,7 @@ export function QuickEditWorkspace({
                                     className={`w-5 h-5 rounded-full border cursor-pointer ${
                                       (activeClip.facecamBorderColor || '#ffffff').toLowerCase() ===
                                       hex.toLowerCase()
-                                        ? 'ring-2 ring-violet-400 border-white'
+                                        ? 'ring-2 ring-[#1599D6]/35 border-white'
                                         : 'border-white/25'
                                     }`}
                                   />
@@ -2593,7 +2593,7 @@ export function QuickEditWorkspace({
                                   onChange={(e) =>
                                     onUpdateClip(activeClip.id, { facecamBorderColor: e.target.value })
                                   }
-                                  className="w-6 h-5 rounded border border-[#2E2A52] bg-transparent cursor-pointer"
+                                  className="w-6 h-5 rounded border border-[#E3EAF1] bg-transparent cursor-pointer"
                                 />
                               </div>
                             </div>
@@ -2607,12 +2607,12 @@ export function QuickEditWorkspace({
                   {activeControlSection === 'audio' && (
                     <div className="space-y-3">
                       {activeControls.has('clipVolume') && (
-                        <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3 space-y-1.5">
+                        <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
-                            <label htmlFor="qe-clip-vol" className="text-slate-300 font-medium">
+                            <label htmlFor="qe-clip-vol" className="text-[#334155] font-medium">
                               Original Audio Volume
                             </label>
-                            <span className="font-mono tabular-nums text-violet-300">
+                            <span className="font-mono tabular-nums text-[#1599D6]">
                               {Math.round((activeClip.clipVolume ?? 1) * 100)}%
                             </span>
                           </div>
@@ -2628,17 +2628,17 @@ export function QuickEditWorkspace({
                                 clipVolume: Number(e.target.value) / 100,
                               })
                             }
-                            className="w-full accent-violet-500 cursor-pointer"
+                            className="w-full accent-[#1599D6] cursor-pointer"
                           />
                         </div>
                       )}
 
                       {activeControls.has('backgroundMusic') && (
-                        <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3 space-y-2.5">
+                        <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-2.5">
                           <div className="flex items-center justify-between">
                             <div>
-                              <p className="text-xs font-semibold text-white">Background Music</p>
-                              <p className="text-[11px] text-slate-400">
+                              <p className="text-xs font-semibold text-[#172033]">Background Music</p>
+                              <p className="text-[11px] text-[#718096]">
                                 Subtle groove bed under speech
                               </p>
                             </div>
@@ -2660,8 +2660,8 @@ export function QuickEditWorkspace({
                               }
                               className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
                                 activeClip.backgroundMusicEnabled
-                                  ? 'bg-violet-600 border-violet-400 text-white'
-                                  : 'bg-[#181530] border-[#2C284D] text-slate-300'
+                                  ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                  : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                               }`}
                             >
                               {activeClip.backgroundMusicEnabled ? 'ON' : 'OFF'}
@@ -2671,10 +2671,10 @@ export function QuickEditWorkspace({
                           {activeClip.backgroundMusicEnabled && (
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-xs">
-                                <label htmlFor="qe-bgm-vol" className="text-slate-300">
+                                <label htmlFor="qe-bgm-vol" className="text-[#334155]">
                                   Music Level
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round((activeClip.backgroundMusicVolume ?? 0.35) * 100)}%
                                 </span>
                               </div>
@@ -2690,7 +2690,7 @@ export function QuickEditWorkspace({
                                     backgroundMusicVolume: Number(e.target.value) / 100,
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
                           )}
@@ -2698,11 +2698,11 @@ export function QuickEditWorkspace({
                       )}
 
                       {activeControls.has('soundEffects') && (
-                        <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3 space-y-2">
+                        <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-2">
                           <div className="flex items-center justify-between">
                             <div>
-                              <p className="text-xs font-semibold text-white">Sound Effects (SFX)</p>
-                              <p className="text-[11px] text-slate-400">
+                              <p className="text-xs font-semibold text-[#172033]">Sound Effects (SFX)</p>
+                              <p className="text-[11px] text-[#718096]">
                                 {activeClip.sfxCues?.length
                                   ? `${activeClip.sfxCues.length} timed SFX cues`
                                   : 'Enable punchy SFX moments'}
@@ -2717,8 +2717,8 @@ export function QuickEditWorkspace({
                               }
                               className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
                                 activeClip.sfxEnabled
-                                  ? 'bg-violet-600 border-violet-400 text-white'
-                                  : 'bg-[#181530] border-[#2C284D] text-slate-300'
+                                  ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                  : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                               }`}
                             >
                               {activeClip.sfxEnabled ? 'ON' : 'OFF'}
@@ -2728,10 +2728,10 @@ export function QuickEditWorkspace({
                           {activeClip.sfxEnabled && (
                             <div className="space-y-1">
                               <div className="flex items-center justify-between text-xs">
-                                <label htmlFor="qe-sfx-vol" className="text-slate-300">
+                                <label htmlFor="qe-sfx-vol" className="text-[#334155]">
                                   SFX Volume
                                 </label>
-                                <span className="font-mono tabular-nums text-violet-300">
+                                <span className="font-mono tabular-nums text-[#1599D6]">
                                   {Math.round((activeClip.sfxVolume ?? 1) * 100)}%
                                 </span>
                               </div>
@@ -2747,7 +2747,7 @@ export function QuickEditWorkspace({
                                     sfxVolume: Number(e.target.value) / 100,
                                   })
                                 }
-                                className="w-full accent-violet-500 cursor-pointer"
+                                className="w-full accent-[#1599D6] cursor-pointer"
                               />
                             </div>
                           )}
@@ -2755,10 +2755,10 @@ export function QuickEditWorkspace({
                       )}
 
                       {activeControls.has('audioEnhance') && (
-                        <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <p className="text-xs font-semibold text-white">Voice Polish</p>
-                            <p className="text-[11px] text-slate-400">
+                            <p className="text-xs font-semibold text-[#172033]">Voice Polish</p>
+                            <p className="text-[11px] text-[#718096]">
                               Clarity boost + noise reduction + auto volume leveling
                             </p>
                           </div>
@@ -2776,8 +2776,8 @@ export function QuickEditWorkspace({
                             }}
                             className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
                               activeClip.voiceEnhance && activeClip.autoLevelAudio
-                                ? 'bg-violet-600 border-violet-400 text-white'
-                                : 'bg-[#181530] border-[#2C284D] text-slate-300'
+                                ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                             }`}
                           >
                             {activeClip.voiceEnhance && activeClip.autoLevelAudio ? 'ON' : 'OFF'}
@@ -2791,10 +2791,10 @@ export function QuickEditWorkspace({
                   {activeControlSection === 'effects' && (
                     <div className="space-y-3">
                       {activeControls.has('effectsToggle') && (
-                        <div className="flex items-center justify-between rounded-xl border border-[#221E3D] bg-[#0E0C1D] px-3 py-2">
+                        <div className="flex items-center justify-between rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2">
                           <div>
-                            <p className="text-xs font-semibold text-white">Visual Effects &amp; Color</p>
-                            <p className="text-[11px] text-slate-400">
+                            <p className="text-xs font-semibold text-[#172033]">Visual Effects &amp; Color</p>
+                            <p className="text-[11px] text-[#718096]">
                               {effectsActive
                                 ? 'Color grade, sharpness & beat impacts active'
                                 : 'Natural ungraded look'}
@@ -2823,8 +2823,8 @@ export function QuickEditWorkspace({
                             }}
                             className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
                               effectsActive
-                                ? 'bg-violet-600 border-violet-400 text-white'
-                                : 'bg-[#181530] border-[#2C284D] text-slate-300'
+                                ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                             }`}
                           >
                             {effectsActive ? 'ON' : 'OFF'}
@@ -2833,7 +2833,7 @@ export function QuickEditWorkspace({
                       )}
 
                       {/* Stackable Effect Layers */}
-                      <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3">
+                      <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3">
                         <EffectLayersPanel
                           layers={activeClip.effectLayers || []}
                           clipDuration={Math.max(1, activeClip.endTime - activeClip.startTime)}
@@ -2844,7 +2844,7 @@ export function QuickEditWorkspace({
                       </div>
 
                       {/* Independent Creator Signature / Sign Overlay */}
-                      <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3">
+                      <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3">
                         <SignaturePanel
                           signature={activeClip.signature}
                           clipDuration={Math.max(1, activeClip.endTime - activeClip.startTime)}
@@ -2859,12 +2859,12 @@ export function QuickEditWorkspace({
                       </div>
 
                       {activeControls.has('effectIntensity') && (
-                        <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3 space-y-1.5">
+                        <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
-                            <label htmlFor="qe-fx-intensity" className="text-slate-300 font-medium">
+                            <label htmlFor="qe-fx-intensity" className="text-[#334155] font-medium">
                               Effect Intensity
                             </label>
-                            <span className="font-mono tabular-nums text-violet-300">
+                            <span className="font-mono tabular-nums text-[#1599D6]">
                               {currentIntensity}%
                             </span>
                           </div>
@@ -2885,15 +2885,15 @@ export function QuickEditWorkspace({
                                 )
                               )
                             }
-                            className="w-full accent-violet-500 cursor-pointer"
+                            className="w-full accent-[#1599D6] cursor-pointer"
                           />
                         </div>
                       )}
 
                       {activeControls.has('hookText') && (
-                        <div className="rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3 space-y-2.5">
+                        <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
-                            <label htmlFor="qe-hook-text" className="text-xs font-semibold text-white">
+                            <label htmlFor="qe-hook-text" className="text-xs font-semibold text-[#172033]">
                               {hookBannerUsesGamingBar
                                 ? 'Opening Hook Text'
                                 : 'On-Screen Text Overlay'}
@@ -2918,8 +2918,8 @@ export function QuickEditWorkspace({
                                 (hookBannerUsesGamingBar
                                   ? activeClip.gamingHookBanner?.enabled
                                   : activeClip.onScreenTextEnabled)
-                                  ? 'bg-violet-600 border-violet-400 text-white'
-                                  : 'bg-[#181530] border-[#2C284D] text-slate-300'
+                                  ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                  : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                               }`}
                             >
                               {(hookBannerUsesGamingBar
@@ -2937,17 +2937,17 @@ export function QuickEditWorkspace({
                               value={activeHookTextValue}
                               onChange={(e) => updateHookText(e.target.value)}
                               placeholder="Write your opening hook headline..."
-                              className="w-full rounded-lg border border-[#2E2A52] bg-[#16132B] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                              className="w-full rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                             />
                           ) : (
                             <div className="space-y-2.5">
                               {onGenerateOnScreenText && (
                                 <div className="space-y-1.5">
-                                  <div className="flex items-center gap-2 rounded-lg border border-[#2E2A52] bg-[#16132B] px-2.5 py-1.5">
-                                    <Globe className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                                  <div className="flex items-center gap-2 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-2.5 py-1.5">
+                                    <Globe className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
                                     <label
                                       htmlFor="qe-relatable-language-select"
-                                      className="text-[11px] font-medium text-slate-300 shrink-0"
+                                      className="text-[11px] font-medium text-[#334155] shrink-0"
                                     >
                                       Language
                                     </label>
@@ -2959,15 +2959,15 @@ export function QuickEditWorkspace({
                                         setRelatableLanguage(nextLang);
                                         onUpdateClip(activeClip.id, { subtitleLanguage: nextLang });
                                       }}
-                                      className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
+                                      className="flex-1 min-w-0 bg-transparent text-xs font-medium text-[#172033] focus:outline-none cursor-pointer"
                                     >
-                                      <option value="auto" className="bg-[#141226]">Auto (Match Video)</option>
-                                      <option value="en" className="bg-[#141226]">English</option>
-                                      <option value="hinglish" className="bg-[#141226]">Hinglish (Roman Hindi)</option>
-                                      <option value="hi" className="bg-[#141226]">Hindi (हिन्दी)</option>
-                                      <option value="es" className="bg-[#141226]">Spanish (Español)</option>
-                                      <option value="fr" className="bg-[#141226]">French (Français)</option>
-                                      <option value="de" className="bg-[#141226]">German (Deutsch)</option>
+                                      <option value="auto" className="bg-[#FFFFFF]">Auto (Match Video)</option>
+                                      <option value="en" className="bg-[#FFFFFF]">English</option>
+                                      <option value="hinglish" className="bg-[#FFFFFF]">Hinglish (Roman Hindi)</option>
+                                      <option value="hi" className="bg-[#FFFFFF]">Hindi (हिन्दी)</option>
+                                      <option value="es" className="bg-[#FFFFFF]">Spanish (Español)</option>
+                                      <option value="fr" className="bg-[#FFFFFF]">French (Français)</option>
+                                      <option value="de" className="bg-[#FFFFFF]">German (Deutsch)</option>
                                     </select>
                                   </div>
                                   <div className="flex flex-wrap items-center gap-1.5">
@@ -2977,13 +2977,13 @@ export function QuickEditWorkspace({
                                       value={relatableTonePrompt}
                                       onChange={(e) => setRelatableTonePrompt(e.target.value)}
                                       placeholder="Audience or vibe (e.g. programmers, overthinking, gamer)..."
-                                      className="flex-1 min-w-[160px] rounded-lg border border-[#2E2A52] bg-[#16132B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                                      className="flex-1 min-w-[160px] rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                                     />
                                     <button
                                       type="button"
                                       disabled={isGeneratingRelatable}
                                       onClick={() => void handleGenerateRelatableOverlay()}
-                                      className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+                                      className="h-8 px-3 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
                                     >
                                       {isGeneratingRelatable ? (
                                         <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -3000,12 +3000,12 @@ export function QuickEditWorkspace({
                                     </button>
                                   </div>
                                   {onAiRewriteClip && (
-                                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                                    <label className="flex items-center gap-2 text-[11px] text-[#334155] cursor-pointer select-none">
                                       <input
                                         type="checkbox"
                                         checked={alsoGenTitleDesc}
                                         onChange={(e) => setAlsoGenTitleDesc(e.target.checked)}
-                                        className="w-3.5 h-3.5 rounded border-[#2E2A52] bg-[#16132B] accent-sky-500 cursor-pointer"
+                                        className="w-3.5 h-3.5 rounded border-[#E3EAF1] bg-[#FFFFFF] accent-sky-500 cursor-pointer"
                                       />
                                       <span>Also generate video title &amp; description</span>
                                     </label>
@@ -3014,7 +3014,7 @@ export function QuickEditWorkspace({
                               )}
 
                               {relatableGenError && (
-                                <p className="text-[11px] text-amber-300">{relatableGenError}</p>
+                                <p className="text-[11px] text-amber-700">{relatableGenError}</p>
                               )}
 
                               {/* Style & Placement (same as Studio On-Screen Text Overlay) */}
@@ -3040,8 +3040,8 @@ export function QuickEditWorkspace({
                                       }
                                       className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium text-left cursor-pointer ${
                                         (activeClip.onScreenTextStyle || 'white-box') === st.id
-                                          ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                          : 'bg-[#17142C] border-[#2A2648] text-slate-300 hover:border-violet-400/50'
+                                          ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                          : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6]'
                                       }`}
                                     >
                                       {st.label}
@@ -3068,8 +3068,8 @@ export function QuickEditWorkspace({
                                       }
                                       className={`px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
                                         (activeClip.onScreenTextPosition || 'top') === pos.id
-                                          ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                          : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                          ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                          : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                                       }`}
                                     >
                                       {pos.label}
@@ -3097,10 +3097,10 @@ export function QuickEditWorkspace({
                                         });
                                         onSeekTo?.(first.start);
                                       }}
-                                      className="py-1.5 px-2 rounded-lg border border-[#312C56] bg-[#17142C] hover:border-emerald-400/50 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-emerald-200 hover:text-white cursor-pointer"
+                                      className="py-1.5 px-2 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-emerald-400/50 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-emerald-700 hover:text-[#172033] cursor-pointer"
                                       title="Show this relatable text in On-Screen Text overlay"
                                     >
-                                      <Type className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                                      <Type className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                                       <span className="truncate">Push to On-Screen</span>
                                     </button>
                                     <button
@@ -3119,23 +3119,23 @@ export function QuickEditWorkspace({
                                           },
                                         });
                                       }}
-                                      className="py-1.5 px-2 rounded-lg border border-[#312C56] bg-[#17142C] hover:border-violet-400/50 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-violet-200 hover:text-white cursor-pointer"
+                                      className="py-1.5 px-2 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-[#1599D6] hover:text-[#172033] cursor-pointer"
                                       title="Push the first relatable text into the Top Hook Banner"
                                     >
-                                      <Gamepad2 className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                                      <Gamepad2 className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
                                       <span className="truncate">Push to Hook Banner</span>
                                     </button>
                                   </div>
                                   {(activeClip.onScreenTexts || []).map((item, idx) => (
                                     <div
                                       key={item.id}
-                                      className="rounded-lg border border-[#262344] bg-[#141226] p-2 space-y-1"
+                                      className="rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-2 space-y-1"
                                     >
-                                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                                        <div className="flex items-center justify-between text-[10px] font-mono text-[#718096]">
                                           <button
                                             type="button"
                                             onClick={() => onSeekTo?.(item.start)}
-                                            className="hover:text-violet-300 cursor-pointer tabular-nums"
+                                            className="hover:text-[#1184BA] cursor-pointer tabular-nums"
                                             title="Seek preview to this moment"
                                           >
                                             Moment {idx + 1} · {formatTimecode(item.start, true)} →{' '}
@@ -3157,7 +3157,7 @@ export function QuickEditWorkspace({
                                                 });
                                                 onSeekTo?.(item.start);
                                               }}
-                                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+                                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:text-[#172033] cursor-pointer"
                                               title="Show this relatable text in On-Screen Text overlay"
                                             >
                                               <Type className="w-2.5 h-2.5" aria-hidden="true" />
@@ -3179,7 +3179,7 @@ export function QuickEditWorkspace({
                                                   },
                                                 });
                                               }}
-                                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-300 hover:text-white cursor-pointer"
+                                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#1599D6] hover:text-[#172033] cursor-pointer"
                                               title="Push this relatable text to Hook Banner"
                                             >
                                               <Gamepad2 className="w-2.5 h-2.5" aria-hidden="true" />
@@ -3196,7 +3196,7 @@ export function QuickEditWorkspace({
                                                     ).filter((t) => t.id !== item.id),
                                                   })
                                                 }
-                                                className="text-slate-500 hover:text-red-400 cursor-pointer"
+                                                className="text-[#718096] hover:text-red-400 cursor-pointer"
                                               >
                                                 <Trash2 className="w-3 h-3" aria-hidden="true" />
                                               </button>
@@ -3217,7 +3217,7 @@ export function QuickEditWorkspace({
                                           })
                                         }
                                         placeholder="Write a short, relatable line..."
-                                        className="w-full rounded-md border border-[#2E2A52] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                                        className="w-full rounded-md border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                                       />
                                     </div>
                                   ))}
@@ -3229,7 +3229,7 @@ export function QuickEditWorkspace({
                                   value={activeHookTextValue}
                                   onChange={(e) => updateHookText(e.target.value)}
                                   placeholder="Write a relatable line (e.g. POV: my brain at 2am)..."
-                                  className="w-full rounded-lg border border-[#2E2A52] bg-[#16132B] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                                  className="w-full rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                                 />
                               )}
 
@@ -3256,14 +3256,14 @@ export function QuickEditWorkspace({
                                     onScreenTexts: [...(activeClip.onScreenTexts || []), newItem],
                                   });
                                 }}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-white cursor-pointer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1599D6] hover:text-[#172033] cursor-pointer"
                               >
                                 <Plus className="w-3 h-3" aria-hidden="true" />
                                 <span>Add Timed Moment</span>
                               </button>
 
                               {onAiRewriteClip && (
-                                <div className="pt-1 border-t border-[#221E3D]">
+                                <div className="pt-1 border-t border-[#E3EAF1]">
                                   <InlineTitleDescriptionBox
                                     clip={activeClip}
                                     projectId={project.id}
@@ -3285,8 +3285,8 @@ export function QuickEditWorkspace({
                       )}
 
                       {activeControls.has('transitions') && (
-                        <div className="space-y-2 rounded-xl border border-[#221E3D] bg-[#0E0C1D] p-3">
-                          <label className="block text-xs font-semibold text-white">
+                        <div className="space-y-2 rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3">
+                          <label className="block text-xs font-semibold text-[#172033]">
                             Motion &amp; Ending Transitions
                           </label>
                           <div className="flex flex-wrap gap-1.5">
@@ -3297,8 +3297,8 @@ export function QuickEditWorkspace({
                               }
                               className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer ${
                                 activeClip.beatPulse
-                                  ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                  : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                  ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                  : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                               }`}
                             >
                               Beat Zoom
@@ -3312,8 +3312,8 @@ export function QuickEditWorkspace({
                               }
                               className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer ${
                                 activeClip.impactFlash
-                                  ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                  : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                  ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                  : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                               }`}
                             >
                               Impact Flash
@@ -3327,8 +3327,8 @@ export function QuickEditWorkspace({
                               }
                               className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer ${
                                 activeClip.impactShake
-                                  ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                  : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                  ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                  : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                               }`}
                             >
                               Impact Shake
@@ -3357,8 +3357,8 @@ export function QuickEditWorkspace({
                                   }
                                   className={`px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer ${
                                     (activeClip.impactFlashMode || 'auto') === fm.id
-                                      ? 'bg-violet-600 border-violet-500 text-white'
-                                      : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                      ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                                      : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                                   }`}
                                 >
                                   {fm.label}
@@ -3377,8 +3377,8 @@ export function QuickEditWorkspace({
                                 }
                                 className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
                                   (activeClip.endingEffect || 'none') === opt.id
-                                    ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                    : 'bg-[#17142C] border-[#2A2648] text-slate-300'
+                                    ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                                    : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                                 }`}
                               >
                                 {opt.label}
@@ -3397,24 +3397,24 @@ export function QuickEditWorkspace({
           {/* 3. COLLAPSIBLE MORE / ADVANCED SECTION (CAMPAIGN RULES) */}
           <div
             ref={campaignSectionRef}
-            className="rounded-2xl border border-[#242042] bg-[#121022] overflow-hidden"
+            className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden"
           >
             <button
               type="button"
               aria-expanded={moreExpanded}
               onClick={() => setMoreExpanded((v) => !v)}
-              className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#17142D] cursor-pointer"
+              className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FFFFFF] cursor-pointer"
             >
               <div className="flex items-center gap-2 min-w-0">
                 {moreExpanded ? (
-                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                  <ChevronDown className="w-4 h-4 text-[#718096] shrink-0" aria-hidden="true" />
                 ) : (
-                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                  <ChevronRight className="w-4 h-4 text-[#718096] shrink-0" aria-hidden="true" />
                 )}
-                <ShieldCheck className="w-4 h-4 text-violet-400 shrink-0" aria-hidden="true" />
+                <ShieldCheck className="w-4 h-4 text-[#1599D6] shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
-                  <span className="text-xs font-bold text-white">More / Advanced · Campaign Rules</span>
-                  <p className="text-[11px] text-slate-400 truncate">
+                  <span className="text-xs font-bold text-[#172033]">More / Advanced · Campaign Rules</span>
+                  <p className="text-[11px] text-[#718096] truncate">
                     {activeCampaign && campaignCompliance
                       ? `${activeCampaign.name} · ${campaignCompliance.counts.passed}/${campaignCompliance.counts.total} passed`
                       : 'Attach AI-imported campaign rules for paid clipping bounties'}
@@ -3425,10 +3425,10 @@ export function QuickEditWorkspace({
                 <span
                   className={`font-mono tabular-nums text-[11px] font-semibold shrink-0 ${
                     campaignCompliance.counts.failed > 0
-                      ? 'text-red-400'
+                      ? 'text-red-700'
                       : campaignCompliance.counts.warnings > 0 || campaignCompliance.counts.unclear > 0
-                      ? 'text-amber-300'
-                      : 'text-emerald-400'
+                      ? 'text-amber-700'
+                      : 'text-emerald-700'
                   }`}
                 >
                   {campaignCompliance.counts.failed > 0
@@ -3439,7 +3439,7 @@ export function QuickEditWorkspace({
             </button>
 
             {moreExpanded && (
-              <div className="p-3 pt-0 border-t border-[#1E1A38]">
+              <div className="p-3 pt-0 border-t border-[#E3EAF1]">
                 <CampaignRulesPanel
                   project={project}
                   allProjects={allProjects}

@@ -101,6 +101,7 @@ interface UploadWorkspaceProps {
   onLoadSample: () => void;
   onSelectProject: (project: VideoProject) => void;
   onSendToQuickEdit?: (project: VideoProject) => void;
+  onOpenAiEdit?: (project: VideoProject) => void;
   quickEditProject?: VideoProject | null;
   onReuseProject?: (
     project: VideoProject,
@@ -170,6 +171,7 @@ export function UploadWorkspace({
   onLoadSample,
   onSelectProject,
   onSendToQuickEdit,
+  onOpenAiEdit,
   quickEditProject = null,
   onReuseProject,
   onDeleteProject,
@@ -369,7 +371,7 @@ export function UploadWorkspace({
       : 'Normal';
 
   return (
-    <div className="min-h-[calc(100vh-56px)] flex bg-[#090812]">
+    <div className="min-h-[calc(100vh-56px)] flex bg-[#F5F8FC]">
       {/* Hidden native file input stays mounted at all times */}
       <input
         ref={fileInputRef}
@@ -388,7 +390,7 @@ export function UploadWorkspace({
       {/* Desktop Left Sidebar */}
       <aside
         aria-label="Workspace sidebar"
-        className="hidden md:flex md:w-[206px] lg:w-[222px] shrink-0 flex-col justify-between border-r border-[#1E1A36] bg-[#0B0A16] p-3.5"
+        className="hidden md:flex md:w-[206px] lg:w-[222px] shrink-0 flex-col justify-between border-r border-[#E3EAF1] bg-[#F5F8FC] p-3.5"
       >
         <div className="space-y-5">
           <nav className="space-y-1">
@@ -396,9 +398,9 @@ export function UploadWorkspace({
               <button
                 type="button"
                 onClick={() => onNavigateTab('home')}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:text-white hover:bg-[#17142B] transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-[#334155] hover:text-[#172033] hover:bg-[#FFFFFF] transition-colors cursor-pointer"
               >
-                <Home className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                <Home className="w-4 h-4 text-[#718096]" aria-hidden="true" />
                 <span>Home</span>
               </button>
             )}
@@ -407,7 +409,7 @@ export function UploadWorkspace({
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-current="page"
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-md shadow-violet-950/60 cursor-pointer"
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold bg-gradient-to-r from-[#1599D6] to-[#1184BA] text-white shadow-md shadow-slate-200/60 cursor-pointer"
             >
               <FolderOpen className="w-4 h-4" aria-hidden="true" />
               <span>Library</span>
@@ -418,14 +420,14 @@ export function UploadWorkspace({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('quick-edit')}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:text-white hover:bg-[#17142B] transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-[#334155] hover:text-[#172033] hover:bg-[#FFFFFF] transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-3">
-                    <Sparkles className="w-4 h-4 text-violet-400" aria-hidden="true" />
+                    <Sparkles className="w-4 h-4 text-[#1599D6]" aria-hidden="true" />
                     <span>Quick Edit</span>
                   </span>
                   {quickEditProject && (
-                    <span className="text-[10px] font-mono text-violet-300 bg-violet-500/15 px-1.5 py-0.5 rounded-md tabular-nums">
+                    <span className="text-[10px] font-mono text-[#1599D6] bg-[#E5F4FC] px-1.5 py-0.5 rounded-md tabular-nums">
                       {quickEditProject.clips.length}
                     </span>
                   )}
@@ -441,10 +443,10 @@ export function UploadWorkspace({
                       onNavigateTab('studio');
                     }
                   }}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:text-white hover:bg-[#17142B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-[#334155] hover:text-[#172033] hover:bg-[#FFFFFF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-3">
-                    <Scissors className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <Scissors className="w-4 h-4 text-[#718096]" aria-hidden="true" />
                     <span>Studio</span>
                   </span>
                 </button>
@@ -455,9 +457,9 @@ export function UploadWorkspace({
               <button
                 type="button"
                 onClick={onOpenAiUsageDashboard}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:text-white hover:bg-[#17142B] transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-[#334155] hover:text-[#172033] hover:bg-[#FFFFFF] transition-colors cursor-pointer"
               >
-                <BarChart3 className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                <BarChart3 className="w-4 h-4 text-[#718096]" aria-hidden="true" />
                 <span>Analytics</span>
               </button>
             )}
@@ -468,42 +470,42 @@ export function UploadWorkspace({
               aria-expanded={preferencesOpen}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
                 preferencesOpen
-                  ? 'bg-[#191530] text-violet-200 border border-violet-500/35'
-                  : 'text-slate-300 hover:text-white hover:bg-[#17142B]'
+                  ? 'bg-[#FFFFFF] text-[#1599D6] border border-[#B9E0F4]'
+                  : 'text-[#334155] hover:text-[#172033] hover:bg-[#FFFFFF]'
               }`}
             >
               <span className="flex items-center gap-3">
-                <Settings className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                <Settings className="w-4 h-4 text-[#718096]" aria-hidden="true" />
                 <span>Settings</span>
               </span>
               {preferencesOpen ? (
-                <ChevronUp className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <ChevronUp className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                <ChevronDown className="w-3.5 h-3.5 text-[#718096]" aria-hidden="true" />
               )}
             </button>
           </nav>
 
           {/* Additional Workspace Destinations */}
           {onNavigateTab && (
-            <div className="pt-3 border-t border-[#1E1A36] space-y-1">
-              <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="pt-3 border-t border-[#E3EAF1] space-y-1">
+              <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#718096]">
                 Workspaces
               </p>
               <button
                 type="button"
                 onClick={() => onNavigateTab('podcast')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-[#17142B] transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-[#334155] hover:text-[#172033] hover:bg-[#FFFFFF] transition-colors cursor-pointer"
               >
-                <Mic className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <Mic className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                 <span>Podcast Studio</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigateTab('exports')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-[#17142B] transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-[#334155] hover:text-[#172033] hover:bg-[#FFFFFF] transition-colors cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <Download className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                 <span>Exports</span>
               </button>
             </div>
@@ -511,16 +513,16 @@ export function UploadWorkspace({
         </div>
 
         {/* Bottom Workspace / Account Card */}
-        <div className="rounded-xl border border-[#262244] bg-gradient-to-b from-[#17132D] to-[#110E22] p-3.5 space-y-2.5">
+        <div className="rounded-xl border border-[#E3EAF1] bg-gradient-to-b from-[#FFFFFF] to-[#F5F8FC] p-3.5 space-y-2.5">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-violet-600/20 border border-violet-500/35 text-violet-300 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-[#E5F4FC] border border-[#B9E0F4] text-[#1599D6] flex items-center justify-center shrink-0">
               <Zap className="w-3.5 h-3.5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-100 truncate">
+              <p className="text-xs font-semibold text-[#172033] truncate">
                 {authUser ? authUser.name : 'Save Presets'}
               </p>
-              <p className="text-[10px] text-slate-400 leading-tight">
+              <p className="text-[10px] text-[#718096] leading-tight">
                 {authUser ? 'Settings & presets synced' : 'Keep presets & defaults'}
               </p>
             </div>
@@ -529,7 +531,7 @@ export function UploadWorkspace({
             <button
               type="button"
               onClick={openPreferencesPanel}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#312C56] bg-[#1A1733] hover:border-violet-400/50 text-[11px] font-semibold text-slate-200 cursor-pointer transition-colors"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[11px] font-semibold text-[#172033] cursor-pointer transition-colors"
             >
               <span>Manage Presets</span>
               <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -556,11 +558,11 @@ export function UploadWorkspace({
           {errorMessage && (
             <div
               role="alert"
-              className="animate-ui-enter flex flex-col gap-3 rounded-xl border border-red-500/35 bg-red-500/15 px-4 py-3 text-sm text-red-200"
+              className="animate-ui-enter flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <span className="min-w-0 break-words">{errorMessage}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -569,7 +571,7 @@ export function UploadWorkspace({
                       type="button"
                       disabled={Boolean(analyzingStage)}
                       onClick={onRetryAi}
-                      className="px-2.5 py-1 rounded-md bg-red-500/35 hover:bg-red-500/50 border border-red-400/50 text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1 rounded-md bg-red-500/35 hover:bg-red-500/50 border border-red-200 text-xs font-semibold text-[#172033] whitespace-nowrap cursor-pointer disabled:opacity-50"
                     >
                       Retry AI
                     </button>
@@ -578,7 +580,7 @@ export function UploadWorkspace({
                     <button
                       type="button"
                       onClick={onOpenManualStudio}
-                      className="px-2.5 py-1 rounded-md border border-red-400/40 bg-red-950/60 hover:bg-red-900/60 text-xs font-semibold text-red-100 whitespace-nowrap cursor-pointer transition-colors"
+                      className="px-2.5 py-1 rounded-md border border-red-200 bg-red-50 hover:bg-red-900/60 text-xs font-semibold text-red-700 whitespace-nowrap cursor-pointer transition-colors"
                     >
                       Edit Manually in Studio
                     </button>
@@ -587,7 +589,7 @@ export function UploadWorkspace({
                     <button
                       type="button"
                       onClick={() => onAiModeChange('free_only')}
-                      className="px-2.5 py-1 rounded-md border border-emerald-500/45 bg-emerald-950/50 hover:bg-emerald-900/50 text-xs font-semibold text-emerald-200 whitespace-nowrap cursor-pointer transition-colors"
+                      className="px-2.5 py-1 rounded-md border border-emerald-500/45 bg-emerald-50 hover:bg-emerald-900/50 text-xs font-semibold text-emerald-700 whitespace-nowrap cursor-pointer transition-colors"
                     >
                       Free Models Only
                     </button>
@@ -611,7 +613,7 @@ export function UploadWorkspace({
                         onAiModeChange('offline');
                         onDismissError();
                       }}
-                      className="px-2.5 py-1 rounded-md border border-red-400/40 bg-red-950/60 hover:bg-red-900/60 text-xs font-semibold text-red-100 whitespace-nowrap cursor-pointer transition-colors"
+                      className="px-2.5 py-1 rounded-md border border-red-200 bg-red-50 hover:bg-red-900/60 text-xs font-semibold text-red-700 whitespace-nowrap cursor-pointer transition-colors"
                     >
                       Offline Mode (No AI)
                     </button>
@@ -619,21 +621,21 @@ export function UploadWorkspace({
                   <button
                     type="button"
                     onClick={onDismissError}
-                    className="text-xs font-medium text-red-300 hover:text-red-100 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="text-xs font-medium text-red-700 hover:text-red-800 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Dismiss
                   </button>
                 </div>
               </div>
               {errorAttempts && errorAttempts.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-red-500/25">
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-red-200">
                   {errorAttempts.map((a, idx) => (
                     <span
                       key={`${a.provider}-${a.model}-${idx}`}
-                      className="inline-flex items-center gap-1 rounded-md bg-red-950/70 border border-red-500/30 px-2 py-0.5 text-[11px] text-red-100"
+                      className="inline-flex items-center gap-1 rounded-md bg-red-50 border border-red-200 px-2 py-0.5 text-[11px] text-red-700"
                     >
                       <strong className="uppercase">{a.provider}</strong>
-                      <span className="text-red-300">{a.model}</span>
+                      <span className="text-red-700">{a.model}</span>
                       <span>— {a.error || `HTTP ${a.status || 'error'}`}</span>
                     </span>
                   ))}
@@ -645,14 +647,14 @@ export function UploadWorkspace({
           {reuseNotice && (
             <div
               role="status"
-              className="animate-ui-enter flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-3 text-sm text-emerald-200"
+              className="animate-ui-enter flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
             >
               <span className="font-medium">{reuseNotice.text}</span>
               {onDismissReuseNotice && (
                 <button
                   type="button"
                   onClick={onDismissReuseNotice}
-                  className="text-xs font-semibold text-emerald-300 hover:text-emerald-100 cursor-pointer shrink-0"
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer shrink-0"
                 >
                   Dismiss
                 </button>
@@ -669,44 +671,44 @@ export function UploadWorkspace({
             aria-label="Upload video hero"
             className={`relative rounded-2xl border transition-all overflow-hidden p-5 sm:p-7 lg:px-9 lg:py-8 ${
               isDragging
-                ? 'border-violet-400 bg-violet-950/40 ring-2 ring-violet-500/40'
-                : 'border-[#2B244F] bg-gradient-to-br from-[#191236] via-[#120E24] to-[#0D0B1B]'
+                ? 'border-[#1599D6] bg-[#E5F4FC] ring-2 ring-[#1599D6]/35'
+                : 'border-[#E3EAF1] bg-gradient-to-br from-[#FFFFFF] via-[#F5F8FC] to-[#F5F8FC]'
             }`}
           >
-            {/* Subtle ambient right violet radial accent */}
+            {/* Subtle ambient right sky-blue radial accent */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -right-24 -top-24 w-96 h-96 rounded-full bg-violet-600/15 blur-3xl"
+              className="pointer-events-none absolute -right-24 -top-24 w-96 h-96 rounded-full bg-[#E5F4FC] blur-3xl"
             />
 
             <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="flex-1 space-y-3.5 max-w-2xl">
-                <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-[1.12] [text-wrap:balance]">
+                <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#172033] leading-[1.12] [text-wrap:balance]">
                   Turn long videos into{' '}
-                  <span className="text-violet-400">viral clips.</span>
+                  <span className="text-[#1599D6]">viral clips.</span>
                 </h1>
-                <p className="text-sm sm:text-[15px] text-slate-300/90 max-w-xl leading-relaxed">
+                <p className="text-sm sm:text-[15px] text-[#718096] max-w-xl leading-relaxed">
                   Upload, edit and export ready-to-share clips in minutes with AI. Supports MP4,
                   MOV, WebM, and MKV.
                 </p>
 
                 {uploadProgress?.active ? (
-                  <div className="pt-2 max-w-md space-y-2.5 rounded-xl border border-violet-500/35 bg-[#0F0C1E]/90 p-4">
+                  <div className="pt-2 max-w-md space-y-2.5 rounded-xl border border-[#B9E0F4] bg-[#F5F8FC]/90 p-4">
                     <div className="flex items-center justify-between text-xs sm:text-sm">
-                      <span className="font-medium text-slate-100 truncate max-w-[260px]">
+                      <span className="font-medium text-[#172033] truncate max-w-[260px]">
                         Uploading {uploadProgress.fileName}
                       </span>
-                      <span className="font-mono text-xs text-violet-400 font-semibold tabular-nums">
+                      <span className="font-mono text-xs text-[#1599D6] font-semibold tabular-nums">
                         {uploadProgress.percent}%
                       </span>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-[#1B1833] overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-[#F0F5FA] overflow-hidden">
                       <div
-                        className="h-full bg-violet-500 transition-all duration-150"
+                        className="h-full bg-[#1599D6] transition-all duration-150"
                         style={{ width: `${uploadProgress.percent}%` }}
                       />
                     </div>
-                    <p className="text-xs font-mono text-slate-400 tabular-nums">
+                    <p className="text-xs font-mono text-[#718096] tabular-nums">
                       {formatBytes(uploadProgress.loadedBytes)} /{' '}
                       {formatBytes(uploadProgress.totalBytes)}
                       {uploadProgress.speedBps && uploadProgress.speedBps > 0
@@ -715,16 +717,16 @@ export function UploadWorkspace({
                     </p>
                   </div>
                 ) : analyzingStage ? (
-                  <div className="pt-2 max-w-md space-y-2.5 rounded-xl border border-violet-500/35 bg-[#0F0C1E]/90 p-4">
+                  <div className="pt-2 max-w-md space-y-2.5 rounded-xl border border-[#B9E0F4] bg-[#F5F8FC]/90 p-4">
                     <div className="flex items-center gap-2.5">
-                      <Sparkles className="w-4 h-4 text-violet-400 animate-pulse shrink-0" />
-                      <span className="text-sm font-semibold text-slate-100">{analyzingStage}</span>
+                      <Sparkles className="w-4 h-4 text-[#1599D6] animate-pulse shrink-0" />
+                      <span className="text-sm font-semibold text-[#172033]">{analyzingStage}</span>
                     </div>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-[#718096]">
                       Analyzing speech cadence, hooks, framing, and beat-by-beat captions
                     </p>
-                    <div className="h-1.5 w-full rounded-full bg-[#1B1833] overflow-hidden">
-                      <div className="h-full w-2/3 bg-violet-500 rounded-full animate-pulse" />
+                    <div className="h-1.5 w-full rounded-full bg-[#F0F5FA] overflow-hidden">
+                      <div className="h-full w-2/3 bg-[#1599D6] rounded-full animate-pulse" />
                     </div>
                   </div>
                 ) : (
@@ -739,8 +741,8 @@ export function UploadWorkspace({
                       <span>Upload Video</span>
                     </button>
 
-                    <span className="hidden sm:inline-block h-5 w-px bg-[#332B59]" aria-hidden="true" />
-                    <span className="text-xs font-medium text-slate-300">
+                    <span className="hidden sm:inline-block h-5 w-px bg-[#E3EAF1]" aria-hidden="true" />
+                    <span className="text-xs font-medium text-[#334155]">
                       {isDragging ? 'Drop video file to upload' : 'or drag and drop'}
                     </span>
 
@@ -750,7 +752,7 @@ export function UploadWorkspace({
                       onClick={onLoadSample}
                       className="ui-btn-secondary inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
-                      <Play className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                      <Play className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                       <span>{sampleLoading ? 'Creating Sample...' : 'Try Sample Video'}</span>
                     </button>
                   </div>
@@ -759,24 +761,24 @@ export function UploadWorkspace({
 
               {/* Right visual accent badges */}
               <div className="hidden lg:flex items-center gap-4 shrink-0">
-                <div className="w-32 h-24 rounded-2xl bg-gradient-to-br from-violet-600/35 to-purple-900/45 border border-violet-400/35 flex flex-col items-center justify-center gap-1.5 shadow-xl shadow-violet-950/60 -rotate-3">
-                  <Clapperboard className="w-8 h-8 text-violet-200" aria-hidden="true" />
-                  <span className="text-[10px] font-semibold tracking-wide text-violet-200/90 uppercase">
+                <div className="w-32 h-24 rounded-2xl bg-[#1599D6] border border-[#1599D6] flex flex-col items-center justify-center gap-1.5 shadow-md -rotate-3">
+                  <Clapperboard className="w-8 h-8 text-white" aria-hidden="true" />
+                  <span className="text-[10px] font-semibold tracking-wide text-white uppercase">
                     {activeModeLabel}
                   </span>
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#342D5C] bg-[#16122C]/90 text-xs font-medium text-slate-100">
-                    <Zap className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF]/90 text-xs font-medium text-[#172033]">
+                    <Zap className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                     <span>Auto Edit</span>
                   </div>
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#342D5C] bg-[#16122C]/90 text-xs font-medium text-slate-100">
-                    <Captions className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF]/90 text-xs font-medium text-[#172033]">
+                    <Captions className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                     <span>Captions</span>
                   </div>
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#342D5C] bg-[#16122C]/90 text-xs font-medium text-slate-100">
-                    <Sparkles className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF]/90 text-xs font-medium text-[#172033]">
+                    <Sparkles className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                     <span>Export Fast</span>
                   </div>
                 </div>
@@ -785,14 +787,14 @@ export function UploadWorkspace({
 
             {/* Instant Reuse Strip when already uploaded videos exist */}
             {(uniqueProjects.length > 0 || restorableVaultEntries.length > 0) && !isBusy && (
-              <div className="relative z-10 mt-5 pt-4 border-t border-[#29224D] space-y-2">
+              <div className="relative z-10 mt-5 pt-4 border-t border-[#E3EAF1] space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-200">
+                  <span className="text-xs font-semibold text-[#172033]">
                     Use Already Uploaded Video (No Re-upload)
                   </span>
                   <a
                     href="#uploaded-library"
-                    className="text-[11px] font-medium text-violet-400 hover:text-violet-300 underline underline-offset-2"
+                    className="text-[11px] font-medium text-[#1599D6] hover:text-[#1184BA] underline underline-offset-2"
                   >
                     View all ({projects.length + restorableVaultEntries.length})
                   </a>
@@ -801,13 +803,13 @@ export function UploadWorkspace({
                   {uniqueProjects.slice(0, 4).map((proj) => (
                     <div
                       key={`quick_${proj.id}`}
-                      className="rounded-xl border border-[#2A244A] bg-[#0F0D1E]/90 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
+                      className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC]/90 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-100 truncate">
+                        <p className="text-xs font-semibold text-[#172033] truncate">
                           {proj.originalName}
                         </p>
-                        <p className="text-[10px] font-mono text-slate-400 tabular-nums">
+                        <p className="text-[10px] font-mono text-[#718096] tabular-nums">
                           {formatDurationLabel(proj.duration)} · {proj.clips.length}{' '}
                           {proj.clips.length === 1 ? 'clip' : 'clips'}
                         </p>
@@ -837,13 +839,13 @@ export function UploadWorkspace({
                     restorableVaultEntries.slice(0, 4 - uniqueProjects.length).map((entry) => (
                       <div
                         key={`quick_vault_${entry.cacheKey}`}
-                        className="rounded-xl border border-[#2A244A] bg-[#0F0D1E]/90 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
+                        className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC]/90 px-3 py-2 flex items-center justify-between gap-2 min-w-0"
                       >
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-100 truncate">
+                          <p className="text-xs font-semibold text-[#172033] truncate">
                             {entry.originalName}
                           </p>
-                          <p className="text-[10px] font-mono text-slate-400 tabular-nums">
+                          <p className="text-[10px] font-mono text-[#718096] tabular-nums">
                             Saved in browser · {formatBytes(entry.sizeBytes)}
                           </p>
                         </div>
@@ -853,7 +855,7 @@ export function UploadWorkspace({
                             onClick={() => onRestoreVaultEntry(entry, 'studio')}
                             className="ui-btn-primary px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer shrink-0"
                           >
-                            Restore
+                            Recover from This Device
                           </button>
                         )}
                       </div>
@@ -867,15 +869,15 @@ export function UploadWorkspace({
           <section
             id="library-preferences"
             ref={preferencesSectionRef}
-            className="rounded-xl border border-[#242042] bg-[#121022] overflow-hidden"
+            className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden"
           >
             <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#172033]">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                   <span>Workflow:</span>
                 </span>
-                <div className="inline-flex flex-wrap items-center rounded-lg border border-[#262344] bg-[#0B0A16] p-0.5 gap-0.5">
+                <div className="inline-flex flex-wrap items-center rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-0.5 gap-0.5">
                   {(
                     [
                       { id: 'standard', label: 'Voiceover / Reels', icon: Mic },
@@ -899,8 +901,8 @@ export function UploadWorkspace({
                         }
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-all ${
                           active
-                            ? 'bg-violet-600 text-white font-semibold'
-                            : 'text-slate-400 hover:text-slate-100'
+                            ? 'bg-[#1599D6] text-white font-semibold'
+                            : 'text-[#718096] hover:text-[#172033]'
                         }`}
                       >
                         <Icon className="w-3 h-3" aria-hidden="true" />
@@ -911,7 +913,7 @@ export function UploadWorkspace({
                 </div>
 
                 {/* Quick Aspect Pills */}
-                <div className="hidden sm:inline-flex items-center rounded-lg border border-[#262344] bg-[#0B0A16] p-0.5 gap-0.5">
+                <div className="hidden sm:inline-flex items-center rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-0.5 gap-0.5">
                   {(['9:16', '1:1', '16:9'] as AspectRatio[]).map((ratio) => (
                     <button
                       key={ratio}
@@ -919,8 +921,8 @@ export function UploadWorkspace({
                       onClick={() => onSettingsChange({ ...settings, aspectRatio: ratio })}
                       className={`px-2 py-1 rounded-md text-[11px] font-mono font-semibold cursor-pointer transition-all ${
                         settings.aspectRatio === ratio
-                          ? 'bg-violet-600/25 text-violet-200 border border-violet-500/40'
-                          : 'text-slate-400 hover:text-slate-100'
+                          ? 'bg-[#E5F4FC] text-[#1599D6] border border-[#B9E0F4]'
+                          : 'text-[#718096] hover:text-[#172033]'
                       }`}
                     >
                       {ratio}
@@ -928,7 +930,7 @@ export function UploadWorkspace({
                   ))}
                 </div>
 
-                <span className="hidden xl:inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-400">
+                <span className="hidden xl:inline-flex items-center gap-1.5 text-[11px] font-mono text-[#718096]">
                   <span>
                     {settings.minClips}–{settings.maxClips} clips
                   </span>
@@ -943,7 +945,7 @@ export function UploadWorkspace({
                 aria-expanded={preferencesOpen}
                 className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                 <span>{preferencesOpen ? 'Hide Clipping Settings' : 'Clipping & AI Settings'}</span>
                 {preferencesOpen ? (
                   <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -955,15 +957,15 @@ export function UploadWorkspace({
 
             {/* Full Preserved Preferences Workbench */}
             {preferencesOpen && (
-              <div className="border-t border-[#242042] p-4 sm:p-5 bg-[#0F0D1E] grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="border-t border-[#E3EAF1] p-4 sm:p-5 bg-[#F5F8FC] grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* Left Workbench: Workflow + Auto-Edit Style + Skull Style Pack */}
                 <div className="lg:col-span-6 space-y-4">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-200">
+                      <span className="text-xs font-semibold text-[#172033]">
                         1. Choose Workflow
                       </span>
-                      <span className="text-[11px] text-slate-400">Tailors Studio tools</span>
+                      <span className="text-[11px] text-[#718096]">Tailors Studio tools</span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {(
@@ -1006,24 +1008,24 @@ export function UploadWorkspace({
                             }
                             className={`ui-card-hover text-left rounded-xl border p-3 transition-all cursor-pointer flex items-start gap-2.5 ${
                               active
-                                ? 'bg-violet-600/15 border-violet-500 text-slate-50'
-                                : 'bg-[#141226] border-[#262344] text-slate-200 hover:border-violet-400/50'
+                                ? 'bg-[#E5F4FC] border-[#1599D6] text-slate-50'
+                                : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#172033] hover:border-[#1599D6]'
                             }`}
                           >
                             <div
                               className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                                 active
-                                  ? 'bg-violet-600 text-white'
-                                  : 'bg-[#1B1833] text-slate-300 border border-[#312C56]'
+                                  ? 'bg-[#1599D6] text-white'
+                                  : 'bg-[#F0F5FA] text-[#334155] border border-[#E3EAF1]'
                               }`}
                             >
                               <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                             </div>
                             <div className="min-w-0">
-                              <p className="text-xs font-semibold leading-tight text-white">
+                              <p className="text-xs font-semibold leading-tight text-[#172033]">
                                 {modeOpt.title}
                               </p>
-                              <p className="text-[11px] mt-1 leading-snug text-slate-400">
+                              <p className="text-[11px] mt-1 leading-snug text-[#718096]">
                                 {modeOpt.desc}
                               </p>
                             </div>
@@ -1036,10 +1038,10 @@ export function UploadWorkspace({
                   {/* AI Auto-Edit Style Preset */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-200">
+                      <span className="text-xs font-semibold text-[#172033]">
                         2. AI Auto-Edit Style
                       </span>
-                      <span className="text-[11px] text-slate-400">
+                      <span className="text-[11px] text-[#718096]">
                         {settings.autoEditStyle
                           ? 'Builds full edit timeline'
                           : (settings.videoMode || 'standard') === 'gaming-hook'
@@ -1081,14 +1083,14 @@ export function UploadWorkspace({
                             }}
                             className={`ui-card-hover text-left rounded-xl border p-2.5 transition-all cursor-pointer ${
                               active
-                                ? 'bg-violet-600/15 border-violet-500 text-slate-50'
-                                : 'bg-[#141226] border-[#262344] text-slate-200 hover:border-violet-400/50'
+                                ? 'bg-[#E5F4FC] border-[#1599D6] text-slate-50'
+                                : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#172033] hover:border-[#1599D6]'
                             }`}
                           >
-                            <p className="text-xs font-semibold leading-tight text-white">
+                            <p className="text-xs font-semibold leading-tight text-[#172033]">
                               {styleOpt.label}
                             </p>
-                            <p className="text-[10px] mt-1 leading-snug text-slate-400">
+                            <p className="text-[10px] mt-1 leading-snug text-[#718096]">
                               {styleOpt.highlights.slice(0, 3).join(' · ')}
                             </p>
                           </button>
@@ -1097,9 +1099,9 @@ export function UploadWorkspace({
                     </div>
 
                     {settings.autoEditStyle === 'phonk-skull' && (
-                      <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
+                      <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold text-slate-200">
+                          <span className="text-[11px] font-semibold text-[#172033]">
                             Skull Style Pack Options
                           </span>
                           <button
@@ -1112,8 +1114,8 @@ export function UploadWorkspace({
                             }
                             className={`px-2 py-1 rounded-md text-[10px] font-semibold border cursor-pointer transition-all ${
                               settings.censorProfanity ?? true
-                                ? 'bg-violet-600 text-white border-violet-500'
-                                : 'bg-[#1B1833] text-slate-400 border-[#312C56] hover:text-slate-100'
+                                ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                                : 'bg-[#F0F5FA] text-[#718096] border-[#E3EAF1] hover:text-[#172033]'
                             }`}
                           >
                             {(settings.censorProfanity ?? true)
@@ -1124,7 +1126,7 @@ export function UploadWorkspace({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <div className="space-y-1">
-                            <span className="block text-[10px] font-medium text-slate-400">
+                            <span className="block text-[10px] font-medium text-[#718096]">
                               Skull Framing
                             </span>
                             <div className="grid grid-cols-3 gap-1">
@@ -1150,8 +1152,8 @@ export function UploadWorkspace({
                                     }
                                     className={`py-1 px-1.5 rounded-md text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                                       cur === fr.id
-                                        ? 'bg-violet-600 text-white border-violet-500'
-                                        : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                                        ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                                     }`}
                                   >
                                     {fr.label}
@@ -1162,7 +1164,7 @@ export function UploadWorkspace({
                           </div>
 
                           <div className="space-y-1">
-                            <span className="block text-[10px] font-medium text-slate-400">
+                            <span className="block text-[10px] font-medium text-[#718096]">
                               Skull Variant
                             </span>
                             <div className="grid grid-cols-2 gap-1">
@@ -1187,8 +1189,8 @@ export function UploadWorkspace({
                                     }
                                     className={`py-1 px-1.5 rounded-md text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                                       cur === sv.id
-                                        ? 'bg-violet-600 text-white border-violet-500'
-                                        : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                                        ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                                     }`}
                                   >
                                     {sv.label}
@@ -1214,7 +1216,7 @@ export function UploadWorkspace({
                     defaultOpen={true}
                   >
                     <div className="space-y-2">
-                      <label className="block text-xs font-medium text-slate-300">
+                      <label className="block text-xs font-medium text-[#334155]">
                         Target Clip Length
                       </label>
                       <div className="grid grid-cols-2 gap-1.5">
@@ -1249,8 +1251,8 @@ export function UploadWorkspace({
                               }}
                               className={`px-3 py-2 rounded-lg text-xs font-medium text-left transition-all cursor-pointer whitespace-nowrap border ${
                                 active
-                                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                                  : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                               }`}
                             >
                               {opt.label}
@@ -1262,8 +1264,8 @@ export function UploadWorkspace({
 
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs">
-                        <label className="font-medium text-slate-300">Minimum Clip Length</label>
-                        <span className="font-mono text-violet-300 font-semibold tabular-nums">
+                        <label className="font-medium text-[#334155]">Minimum Clip Length</label>
+                        <span className="font-mono text-[#1599D6] font-semibold tabular-nums">
                           {settings.minDuration === 0
                             ? 'Auto'
                             : `${settings.minDuration}s min${
@@ -1300,8 +1302,8 @@ export function UploadWorkspace({
                               }}
                               className={`px-2 py-1.5 rounded-lg text-xs font-mono text-center transition-all cursor-pointer tabular-nums border ${
                                 active
-                                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                               }`}
                             >
                               {opt.label}
@@ -1312,7 +1314,7 @@ export function UploadWorkspace({
                       <div className="flex items-center gap-2 pt-0.5">
                         <label
                           htmlFor="custom-min-duration-input"
-                          className="text-[11px] text-slate-400 shrink-0"
+                          className="text-[11px] text-[#718096] shrink-0"
                         >
                           Custom min:
                         </label>
@@ -1338,20 +1340,20 @@ export function UploadWorkspace({
                                 maxDuration: nextMax,
                               });
                             }}
-                            className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] pl-2.5 pr-7 py-1 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 tabular-nums"
+                            className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] pl-2.5 pr-7 py-1 text-xs font-mono text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6] tabular-nums"
                           />
-                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500">
+                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-[#718096]">
                             s
                           </span>
                         </div>
-                        <span className="text-[10px] text-slate-500">0–300 sec (0 = Auto)</span>
+                        <span className="text-[10px] text-[#718096]">0–300 sec (0 = Auto)</span>
                       </div>
                     </div>
 
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs">
-                        <label className="font-medium text-slate-300">Maximum Clip Length</label>
-                        <span className="font-mono text-violet-300 font-semibold tabular-nums">
+                        <label className="font-medium text-[#334155]">Maximum Clip Length</label>
+                        <span className="font-mono text-[#1599D6] font-semibold tabular-nums">
                           {(settings.maxDuration || 0) === 0
                             ? 'Auto'
                             : `${settings.maxDuration}s max${
@@ -1389,8 +1391,8 @@ export function UploadWorkspace({
                               }}
                               className={`px-2 py-1.5 rounded-lg text-xs font-mono text-center transition-all cursor-pointer tabular-nums border ${
                                 active
-                                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                               }`}
                             >
                               {opt.label}
@@ -1401,7 +1403,7 @@ export function UploadWorkspace({
                       <div className="flex items-center gap-2 pt-0.5">
                         <label
                           htmlFor="custom-max-duration-input"
-                          className="text-[11px] text-slate-400 shrink-0"
+                          className="text-[11px] text-[#718096] shrink-0"
                         >
                           Custom max:
                         </label>
@@ -1428,18 +1430,18 @@ export function UploadWorkspace({
                                 maxDuration: parsed,
                               });
                             }}
-                            className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] pl-2.5 pr-7 py-1 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 tabular-nums"
+                            className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] pl-2.5 pr-7 py-1 text-xs font-mono text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6] tabular-nums"
                           />
-                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500">
+                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-[#718096]">
                             s
                           </span>
                         </div>
-                        <span className="text-[10px] text-slate-500">0–600 sec (0 = Auto)</span>
+                        <span className="text-[10px] text-[#718096]">0–600 sec (0 = Auto)</span>
                       </div>
                     </div>
 
                     <div className="space-y-2">
-                      <label className="block text-xs font-medium text-slate-300">
+                      <label className="block text-xs font-medium text-[#334155]">
                         Default Aspect Ratio
                       </label>
                       <div className="grid grid-cols-3 gap-1.5">
@@ -1454,8 +1456,8 @@ export function UploadWorkspace({
                               }
                               className={`px-2.5 py-2 rounded-lg text-xs font-medium text-center transition-all cursor-pointer whitespace-nowrap truncate border ${
                                 active
-                                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                               }`}
                             >
                               {opt.label}
@@ -1468,7 +1470,7 @@ export function UploadWorkspace({
                     <div className="grid grid-cols-2 gap-4 pt-1">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <label htmlFor="min-clips-range" className="font-medium text-slate-300">
+                          <label htmlFor="min-clips-range" className="font-medium text-[#334155]">
                             Min Clips
                           </label>
                           <CompactNumberInput
@@ -1503,13 +1505,13 @@ export function UploadWorkspace({
                               maxClips: Math.max(settings.maxClips, nextMin),
                             });
                           }}
-                          className="w-full accent-violet-500 cursor-pointer"
+                          className="w-full accent-[#1599D6] cursor-pointer"
                         />
                       </div>
 
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <label htmlFor="max-clips-range" className="font-medium text-slate-300">
+                          <label htmlFor="max-clips-range" className="font-medium text-[#334155]">
                             Max Clips
                           </label>
                           <CompactNumberInput
@@ -1544,13 +1546,13 @@ export function UploadWorkspace({
                               minClips: Math.min(settings.minClips, nextMax),
                             });
                           }}
-                          className="w-full accent-violet-500 cursor-pointer"
+                          className="w-full accent-[#1599D6] cursor-pointer"
                         />
                       </div>
                     </div>
 
                     <div className="space-y-1.5">
-                      <label htmlFor="focus-topic" className="block text-xs font-medium text-slate-300">
+                      <label htmlFor="focus-topic" className="block text-xs font-medium text-[#334155]">
                         Focus Keywords (optional)
                       </label>
                       <input
@@ -1561,7 +1563,7 @@ export function UploadWorkspace({
                           onSettingsChange({ ...settings, focusTopic: e.target.value })
                         }
                         placeholder="e.g. pricing mistakes, product demo, funny stories"
-                        className="w-full rounded-lg border border-[#312C56] bg-[#1B1833] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                        className="w-full rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                       />
                     </div>
                   </CollapsibleToolGroup>
@@ -1576,14 +1578,14 @@ export function UploadWorkspace({
                       defaultOpen={true}
                     >
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-300">Execution Mode</span>
+                        <span className="font-medium text-[#334155]">Execution Mode</span>
                         {aiMode === 'offline' ? (
-                          <span className="text-[11px] font-mono text-slate-400">
+                          <span className="text-[11px] font-mono text-[#718096]">
                             Offline · Zero AI Calls
                           </span>
                         ) : (
                           aiProviderStatus && (
-                            <span className="text-[11px] font-mono text-slate-400">
+                            <span className="text-[11px] font-mono text-[#718096]">
                               {aiProviderStatus.hasGeminiKey ||
                               aiProviderStatus.hasOpenAiKey ||
                               aiProviderStatus.hasGroqKey ||
@@ -1652,14 +1654,14 @@ export function UploadWorkspace({
                                 onClick={() => onAiModeChange(opt.id)}
                                 className={`text-left rounded-lg border p-2 transition-all cursor-pointer ${
                                   active
-                                    ? 'bg-violet-600/20 border-violet-500 text-slate-50'
-                                    : 'bg-[#1B1833] border-[#312C56] text-slate-200 hover:border-violet-400/50'
+                                    ? 'bg-[#E5F4FC] border-[#1599D6] text-slate-50'
+                                    : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#172033] hover:border-[#1599D6]'
                                 }`}
                               >
                                 <div className="flex items-center gap-1.5">
                                   <ModeIcon
                                     className={`w-3.5 h-3.5 shrink-0 ${
-                                      active ? 'text-violet-300' : 'text-slate-400'
+                                      active ? 'text-[#1599D6]' : 'text-[#718096]'
                                     }`}
                                     aria-hidden="true"
                                   />
@@ -1667,7 +1669,7 @@ export function UploadWorkspace({
                                     {opt.title}
                                   </span>
                                 </div>
-                                <p className="text-[10px] mt-1 leading-tight text-slate-400">
+                                <p className="text-[10px] mt-1 leading-tight text-[#718096]">
                                   {opt.desc}
                                 </p>
                               </button>
@@ -1677,8 +1679,8 @@ export function UploadWorkspace({
                       )}
 
                       {aiMode === 'offline' ? (
-                        <div className="rounded-lg border border-[#262344] bg-[#0B0A16] px-3 py-2.5 text-[11px] text-slate-300 leading-relaxed">
-                          <span className="font-semibold text-slate-100">
+                        <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2.5 text-[11px] text-[#334155] leading-relaxed">
+                          <span className="font-semibold text-[#172033]">
                             Offline Editing Active:
                           </span>{' '}
                           No AI API models will be called. Videos are segmented locally via FFmpeg
@@ -1687,9 +1689,9 @@ export function UploadWorkspace({
                         </div>
                       ) : (
                         <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#262344] bg-[#0B0A16] px-2.5 py-1.5">
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5">
                             <div className="min-w-0 text-[11px]">
-                              <span className="text-slate-400">
+                              <span className="text-[#718096]">
                                 {aiMode === 'ai_hunt'
                                   ? 'AI Hunt pick: '
                                   : aiMode === 'pro'
@@ -1698,7 +1700,7 @@ export function UploadWorkspace({
                                   ? 'Hybrid target: '
                                   : 'Best non-limited: '}
                               </span>
-                              <span className="font-mono font-semibold text-slate-100 truncate">
+                              <span className="font-mono font-semibold text-[#172033] truncate">
                                 {aiModel !== 'auto'
                                   ? aiModels.find((m) => m.id === aiModel)?.label || aiModel
                                   : aiProviderStatus?.activeBestModel
@@ -1714,7 +1716,7 @@ export function UploadWorkspace({
                                   onClick={onOpenAiUsageDashboard}
                                   className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-semibold whitespace-nowrap cursor-pointer"
                                 >
-                                  <Activity className="w-3 h-3 text-violet-400" aria-hidden="true" />
+                                  <Activity className="w-3 h-3 text-[#1599D6]" aria-hidden="true" />
                                   <span>Usage</span>
                                 </button>
                               )}
@@ -1744,12 +1746,12 @@ export function UploadWorkspace({
                                   const status = m.status || 'untested';
                                   const statusTextColor =
                                     status === 'available'
-                                      ? 'text-emerald-400'
+                                      ? 'text-emerald-700'
                                       : status === 'limit_hit'
-                                      ? 'text-red-400'
+                                      ? 'text-red-700'
                                       : status === 'overloaded'
-                                      ? 'text-amber-400'
-                                      : 'text-slate-400';
+                                      ? 'text-amber-700'
+                                      : 'text-[#718096]';
                                   const statusText =
                                     status === 'available'
                                       ? 'OK'
@@ -1762,9 +1764,9 @@ export function UploadWorkspace({
                                     <div
                                       key={m.id}
                                       title={m.description}
-                                      className="flex items-center justify-between gap-2 px-2 py-1 rounded border border-[#262344] bg-[#0B0A16]"
+                                      className="flex items-center justify-between gap-2 px-2 py-1 rounded border border-[#E3EAF1] bg-[#F5F8FC]"
                                     >
-                                      <span className="truncate text-slate-200">{m.label}</span>
+                                      <span className="truncate text-[#172033]">{m.label}</span>
                                       <span className={`font-semibold shrink-0 ${statusTextColor}`}>
                                         {statusText}
                                       </span>
@@ -1780,7 +1782,7 @@ export function UploadWorkspace({
                               aria-label="AI Model"
                               value={aiModels.some((m) => m.id === aiModel) ? aiModel : 'auto'}
                               onChange={(e) => onAiModelChange(e.target.value)}
-                              className="w-full rounded-lg border border-[#312C56] bg-[#1B1833] px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
+                              className="w-full rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer"
                             >
                               <option value="auto">
                                 {aiMode === 'ai_hunt'
@@ -1849,11 +1851,11 @@ export function UploadWorkspace({
                     icon={Layers}
                     defaultOpen={true}
                   >
-                    <div className="rounded-lg border border-[#262344] bg-[#0B0A16] p-3 space-y-2">
+                    <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label
                           htmlFor="upload-saved-preset"
-                          className="block text-xs font-semibold text-slate-200"
+                          className="block text-xs font-semibold text-[#172033]"
                         >
                           Studio Preset (Use Anywhere)
                         </label>
@@ -1924,7 +1926,7 @@ export function UploadWorkspace({
                             id="upload-saved-preset"
                             value={selectedPresetId}
                             onChange={(e) => onSelectPresetId(e.target.value)}
-                            className="w-full rounded-lg border border-[#312C56] bg-[#1B1833] px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
+                            className="w-full rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] px-3 py-2 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer"
                           >
                             <option value="">Default — No preset override</option>
                             {builtIns.length > 0 && (
@@ -1955,31 +1957,31 @@ export function UploadWorkspace({
                         const reqs = detectPresetRequirements(activeUnified);
                         return (
                           <div className="flex flex-wrap gap-1 pt-0.5 text-[10px]">
-                            <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 font-medium">
+                            <span className="px-1.5 py-0.5 rounded bg-[#E5F4FC] text-[#1599D6] font-medium">
                               {activeUnified.settings.aspectRatio}
                             </span>
                             {reqs.requiresSplitScreen && (
-                              <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 font-medium">
+                              <span className="px-1.5 py-0.5 rounded bg-[#E5F4FC] text-[#1599D6] font-medium">
                                 Split-Screen
                               </span>
                             )}
                             {reqs.requiresFacecamDetection && (
-                              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 font-medium">
+                              <span className="px-1.5 py-0.5 rounded bg-[#E5F4FC] text-[#1599D6] font-medium">
                                 Auto Facecam Detect
                               </span>
                             )}
                             {reqs.requiresContinuousOnScreenText && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-medium">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">
                                 Continuous Text
                               </span>
                             )}
                             {reqs.hasEffects && (
-                              <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-200 font-medium">
+                              <span className="px-1.5 py-0.5 rounded bg-[#E5F4FC] text-[#1599D6] font-medium">
                                 Effects
                               </span>
                             )}
                             {reqs.hasSfx && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-medium">
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">
                                 SFX
                               </span>
                             )}
@@ -1996,29 +1998,29 @@ export function UploadWorkspace({
                         <p
                           role={presetNotice.type === 'error' ? 'alert' : 'status'}
                           className={`text-[11px] font-medium ${
-                            presetNotice.type === 'error' ? 'text-red-400' : 'text-emerald-400'
+                            presetNotice.type === 'error' ? 'text-red-700' : 'text-emerald-700'
                           }`}
                         >
                           {presetNotice.text}
                         </p>
                       )}
 
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-[#718096]">
                         {resolveUnifiedPresetById(selectedPresetId, savedPresets)
                           ? 'AI clip detection and generated clips will automatically follow this preset configuration.'
                           : 'Upload an exported .klipcut-preset.json file to apply your Studio setup on any device.'}
                       </p>
                     </div>
 
-                    <div className="divide-y divide-[#262344] border border-[#262344] rounded-lg bg-[#0B0A16]">
+                    <div className="divide-y divide-[#E3EAF1] border border-[#E3EAF1] rounded-lg bg-[#F5F8FC]">
                       <label className="flex items-center justify-between gap-3 px-3 py-2.5 cursor-pointer">
                         <div>
-                          <span className="block text-xs font-medium text-slate-100">
+                          <span className="block text-xs font-medium text-[#172033]">
                             {aiMode === 'offline'
                               ? 'Auto-segment clips locally (Offline)'
                               : 'Auto-detect viral clips with AI'}
                           </span>
-                          <span className="block text-[11px] text-slate-400">
+                          <span className="block text-[11px] text-[#718096]">
                             {aiMode === 'offline'
                               ? 'Splits video using local audio speech peaks without AI calls'
                               : 'Turn off for instant upload & manual clipping'}
@@ -2028,16 +2030,16 @@ export function UploadWorkspace({
                           type="checkbox"
                           checked={autoAnalyze}
                           onChange={(e) => onAutoAnalyzeChange(e.target.checked)}
-                          className="h-4 w-4 accent-violet-500 rounded cursor-pointer"
+                          className="h-4 w-4 accent-[#1599D6] rounded cursor-pointer"
                         />
                       </label>
 
                       <label className="flex items-center justify-between gap-3 px-3 py-2.5 cursor-pointer">
                         <div>
-                          <span className="block text-xs font-medium text-slate-100">
+                          <span className="block text-xs font-medium text-[#172033]">
                             Auto-add Subtitles, Hook Text &amp; Color
                           </span>
-                          <span className="block text-[11px] text-slate-400">
+                          <span className="block text-[11px] text-[#718096]">
                             Clips arrive styled and toggleable in Studio
                           </span>
                         </div>
@@ -2050,7 +2052,7 @@ export function UploadWorkspace({
                               autoApplyAiEdits: e.target.checked,
                             })
                           }
-                          className="h-4 w-4 accent-violet-500 rounded cursor-pointer"
+                          className="h-4 w-4 accent-[#1599D6] rounded cursor-pointer"
                         />
                       </label>
 
@@ -2062,10 +2064,10 @@ export function UploadWorkspace({
                         }`}
                       >
                         <div>
-                          <span className="block text-xs font-medium text-slate-100">
+                          <span className="block text-xs font-medium text-[#172033]">
                             Auto-place AI SFX on clips
                           </span>
-                          <span className="block text-[11px] text-slate-400">
+                          <span className="block text-[11px] text-[#718096]">
                             Adds impact &amp; meme SFX at key punchlines
                           </span>
                         </div>
@@ -2078,7 +2080,7 @@ export function UploadWorkspace({
                           onChange={(e) =>
                             onSettingsChange({ ...settings, autoSfx: e.target.checked })
                           }
-                          className="h-4 w-4 accent-violet-500 rounded cursor-pointer disabled:cursor-not-allowed"
+                          className="h-4 w-4 accent-[#1599D6] rounded cursor-pointer disabled:cursor-not-allowed"
                         />
                       </label>
                     </div>
@@ -2092,11 +2094,11 @@ export function UploadWorkspace({
           <section id="uploaded-library" className="space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg bg-violet-600/20 border border-violet-500/35 text-violet-400 flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-lg bg-[#E5F4FC] border border-[#B9E0F4] text-[#1599D6] flex items-center justify-center shrink-0">
                   <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                 </span>
-                <h2 className="text-lg font-bold tracking-tight text-white">Your Videos</h2>
-                <span className="text-xs font-mono text-slate-400 tabular-nums">
+                <h2 className="text-lg font-bold tracking-tight text-[#172033]">Your Videos</h2>
+                <span className="text-xs font-mono text-[#718096] tabular-nums">
                   ({projects.length} {projects.length === 1 ? 'video' : 'videos'} · {totalClipsCount}{' '}
                   {totalClipsCount === 1 ? 'clip' : 'clips'})
                 </span>
@@ -2107,7 +2109,7 @@ export function UploadWorkspace({
                   <>
                     <div className="relative flex-1 sm:w-48 sm:flex-initial">
                       <Search
-                        className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        className="w-3.5 h-3.5 text-[#718096] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                         aria-hidden="true"
                       />
                       <input
@@ -2116,7 +2118,7 @@ export function UploadWorkspace({
                         onChange={(e) => setLibraryQuery(e.target.value)}
                         placeholder="Search videos..."
                         aria-label="Search uploaded videos"
-                        className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#121022] pl-8 pr-7 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                        className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] pl-8 pr-7 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                       />
                       {libraryQuery && (
                         <button
@@ -2124,14 +2126,14 @@ export function UploadWorkspace({
                           onClick={() => setLibraryQuery('')}
                           title="Clear search"
                           aria-label="Clear video search"
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100 cursor-pointer"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[#718096] hover:text-[#172033] cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       )}
                     </div>
 
-                    <div className="inline-flex rounded-lg border border-[#262344] bg-[#121022] p-0.5">
+                    <div className="inline-flex rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-0.5">
                       {(
                         [
                           { id: 'all', label: 'All' },
@@ -2146,8 +2148,8 @@ export function UploadWorkspace({
                           onClick={() => setLibraryModeFilter(modeOpt.id)}
                           className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                             libraryModeFilter === modeOpt.id
-                              ? 'bg-violet-600 text-white'
-                              : 'text-slate-400 hover:text-slate-100'
+                              ? 'bg-[#1599D6] text-white'
+                              : 'text-[#718096] hover:text-[#172033]'
                           }`}
                         >
                           {modeOpt.label}
@@ -2159,7 +2161,7 @@ export function UploadWorkspace({
                       aria-label="Sort videos"
                       value={librarySort}
                       onChange={(e) => setLibrarySort(e.target.value as VideoSortOrder)}
-                      className="h-8 rounded-lg border border-[#2B274B] bg-[#121022] px-2.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+                      className="h-8 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-2.5 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer"
                     >
                       <option value="newest">Newest</option>
                       <option value="most-clips">Most Clips</option>
@@ -2172,7 +2174,7 @@ export function UploadWorkspace({
                   <button
                     type="button"
                     onClick={() => setShowAllVideos((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-violet-400 hover:text-violet-300 cursor-pointer whitespace-nowrap px-2 py-1"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#1599D6] hover:text-[#1184BA] cursor-pointer whitespace-nowrap px-2 py-1"
                   >
                     <span>
                       {showAllVideos ? 'Show Top 4' : `View All (${filteredProjects.length})`}
@@ -2203,32 +2205,32 @@ export function UploadWorkspace({
                     )
                   : 0;
               return (
-                <div className="rounded-xl border border-[#242042] bg-[#121022] px-4 py-3 space-y-2.5">
+                <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] px-4 py-3 space-y-2.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-violet-600/20 border border-violet-500/35 flex items-center justify-center shrink-0">
-                        <HardDrive className="w-4 h-4 text-violet-300" aria-hidden="true" />
+                      <span className="w-8 h-8 rounded-lg bg-[#E5F4FC] border border-[#B9E0F4] flex items-center justify-center shrink-0">
+                        <HardDrive className="w-4 h-4 text-[#1599D6]" aria-hidden="true" />
                       </span>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-xs font-semibold text-slate-100">
+                          <h3 className="text-xs font-semibold text-[#172033]">
                             On-Device Video Vault
                           </h3>
-                          <span className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#2F2A54] text-[10px] font-medium text-violet-200">
+                          <span className="px-1.5 py-0.5 rounded bg-[#F0F5FA] border border-[#E3EAF1] text-[10px] font-medium text-[#1599D6]">
                             {localVaultStatus.opfsAvailable ? 'OPFS Streaming' : 'Browser DB'}
                           </span>
                           {localVaultStatus.persisted ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700">
                               <ShieldCheck className="w-3 h-3" aria-hidden="true" />
                               <span>Protected</span>
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/35 text-[10px] font-medium text-amber-200">
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-700">
                               Standard Mode
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5">
+                        <p className="text-[11px] font-mono text-[#718096] tabular-nums mt-0.5">
                           {formatBytes(localVaultStatus.vaultBytesUsed)} /{' '}
                           {formatBytes(localVaultStatus.softBudgetBytes)} target
                           {` · ${localVaultStatus.entryCount} saved`}
@@ -2247,10 +2249,10 @@ export function UploadWorkspace({
                         <button
                           type="button"
                           onClick={onProtectVaultStorage}
-                          className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-emerald-200 hover:text-white cursor-pointer"
+                          className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-emerald-700 hover:text-[#172033] cursor-pointer"
                           title="Ask browser to keep saved videos permanently without auto-cleanup"
                         >
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
                           <span>Protect Storage</span>
                         </button>
                       )}
@@ -2258,7 +2260,7 @@ export function UploadWorkspace({
                         <button
                           type="button"
                           onClick={onClearUnusedVaultEntries}
-                          className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-slate-300 hover:text-red-300 cursor-pointer"
+                          className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-[#334155] hover:text-red-800 cursor-pointer"
                           title={`Delete ${clearableEntries.length} unpinned cached video(s) to free ${formatBytes(clearableBytes)}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2270,19 +2272,19 @@ export function UploadWorkspace({
                     </div>
                   </div>
 
-                  <div className="w-full h-1.5 rounded-full bg-[#090814] overflow-hidden border border-[#221E3D]">
+                  <div className="w-full h-1.5 rounded-full bg-[#F5F8FC] overflow-hidden border border-[#E3EAF1]">
                     <div
                       className={`h-full transition-all duration-300 ${
                         usedPct >= 90
                           ? 'bg-amber-500'
-                          : 'bg-gradient-to-r from-violet-500 to-sky-400'
+                          : 'bg-gradient-to-r from-[#1599D6] to-sky-400'
                       }`}
                       style={{ width: `${Math.max(localVaultStatus.vaultBytesUsed > 0 ? 2 : 0, usedPct)}%` }}
                     />
                   </div>
 
                   {vaultSaveProgress && (
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-violet-200">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#1599D6]">
                       <span className="truncate">
                         Saving "{vaultSaveProgress.fileName}" locally...
                       </span>
@@ -2296,10 +2298,10 @@ export function UploadWorkspace({
                     <div
                       className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-[11px] ${
                         vaultNotice.tone === 'success'
-                          ? 'border-emerald-500/35 bg-emerald-950/40 text-emerald-200'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                           : vaultNotice.tone === 'warning'
-                          ? 'border-amber-500/40 bg-amber-950/40 text-amber-200'
-                          : 'border-[#2E2A52] bg-[#181530] text-slate-200'
+                          ? 'border-amber-200 bg-amber-50 text-amber-700'
+                          : 'border-[#E3EAF1] bg-[#FFFFFF] text-[#172033]'
                       }`}
                     >
                       <span>{vaultNotice.text}</span>
@@ -2320,17 +2322,17 @@ export function UploadWorkspace({
             })()}
 
             {projects.length === 0 && restorableVaultEntries.length === 0 ? (
-              <div className="rounded-2xl border border-[#242042] bg-[#121022] px-6 py-10 text-center space-y-2.5">
-                <Film className="w-8 h-8 text-violet-400/70 mx-auto" aria-hidden="true" />
-                <p className="text-sm font-semibold text-slate-100">No videos uploaded yet</p>
-                <p className="text-xs text-slate-400 max-w-md mx-auto">
+              <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] px-6 py-10 text-center space-y-2.5">
+                <Film className="w-8 h-8 text-[#1599D6] mx-auto" aria-hidden="true" />
+                <p className="text-sm font-semibold text-[#172033]">No videos uploaded yet</p>
+                <p className="text-xs text-[#718096] max-w-md mx-auto">
                   Upload a video above or click Try Sample Video to detect viral clips and open Studio.
                 </p>
               </div>
             ) : projects.length > 0 && filteredProjects.length === 0 ? (
-              <div className="rounded-xl border border-[#242042] bg-[#121022] px-6 py-8 text-center space-y-1.5">
-                <p className="text-sm font-medium text-slate-100">No matching videos found</p>
-                <p className="text-xs text-slate-400">
+              <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] px-6 py-8 text-center space-y-1.5">
+                <p className="text-sm font-medium text-[#172033]">No matching videos found</p>
+                <p className="text-xs text-[#718096]">
                   Clear your search query or workflow filter to view all {projects.length} videos.
                 </p>
               </div>
@@ -2352,10 +2354,10 @@ export function UploadWorkspace({
                     return (
                       <div
                         key={proj.id}
-                        className={`ui-card-hover group relative rounded-xl border bg-[#121022] overflow-hidden flex flex-col transition-all ${
+                        className={`ui-card-hover group relative rounded-xl border bg-[#FFFFFF] overflow-hidden flex flex-col transition-all ${
                           isSelected
-                            ? 'border-violet-500 ring-1 ring-violet-500/40'
-                            : 'border-[#242042] hover:border-violet-500/60'
+                            ? 'border-[#1599D6] ring-1 ring-[#1599D6]/35'
+                            : 'border-[#E3EAF1] hover:border-[#1599D6]'
                         }`}
                       >
                         {/* Thumbnail */}
@@ -2363,10 +2365,10 @@ export function UploadWorkspace({
                           type="button"
                           disabled={isBusy}
                           onClick={() => onSelectProject(proj)}
-                          className="relative aspect-video w-full bg-[#080711] overflow-hidden cursor-pointer disabled:cursor-not-allowed block"
+                          className="relative aspect-video w-full bg-[#F5F8FC] overflow-hidden cursor-pointer disabled:cursor-not-allowed block"
                         >
                           <div className="absolute inset-0 flex items-center justify-center">
-                            <Film className="w-7 h-7 text-violet-400/35" aria-hidden="true" />
+                            <Film className="w-7 h-7 text-[#1599D6]" aria-hidden="true" />
                           </div>
                           <img
                             src={apiUrl(`/api/videos/${proj.id}/thumbnail/1`)}
@@ -2380,7 +2382,7 @@ export function UploadWorkspace({
                           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 opacity-80" />
 
                           {cachedLocally && vaultMatch && (
-                            <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/85 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+                            <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700">
                               {vaultMatch.pinned && <Pin className="w-2.5 h-2.5" aria-hidden="true" />}
                               <span>
                                 {vaultMatch.pinned
@@ -2397,7 +2399,7 @@ export function UploadWorkspace({
                           </span>
 
                           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                            <span className="w-10 h-10 rounded-full bg-violet-600/90 text-white flex items-center justify-center shadow-lg">
+                            <span className="w-10 h-10 rounded-full bg-[#1599D6] text-white flex items-center justify-center shadow-lg">
                               <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
                             </span>
                           </div>
@@ -2413,8 +2415,8 @@ export function UploadWorkspace({
                               >
                                 {proj.originalName}
                               </p>
-                              <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5 tabular-nums truncate">
-                                <span className="font-semibold text-violet-300">
+                              <p className="text-[11px] text-[#718096] mt-1 flex items-center gap-1.5 tabular-nums truncate">
+                                <span className="font-semibold text-[#1599D6]">
                                   {proj.clips.length} {proj.clips.length === 1 ? 'clip' : 'clips'}
                                 </span>
                                 <span aria-hidden="true">·</span>
@@ -2433,13 +2435,13 @@ export function UploadWorkspace({
                                 onClick={() =>
                                   setOpenMenuProjectId((cur) => (cur === proj.id ? null : proj.id))
                                 }
-                                className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1F1B38] cursor-pointer transition-colors"
+                                className="p-1 rounded-md text-[#718096] hover:text-[#172033] hover:bg-[#F0F5FA] cursor-pointer transition-colors"
                               >
                                 <MoreVertical className="w-4 h-4" aria-hidden="true" />
                               </button>
 
                               {menuOpen && (
-                                <div className="absolute right-0 top-7 z-30 w-44 rounded-xl border border-[#312C56] bg-[#161329] shadow-xl py-1 text-xs">
+                                <div className="absolute right-0 top-7 z-30 w-44 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] shadow-xl py-1 text-xs">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -2450,9 +2452,9 @@ export function UploadWorkspace({
                                         onSelectProject(proj);
                                       }
                                     }}
-                                    className="w-full px-3 py-1.5 text-left text-slate-100 hover:bg-violet-600/20 flex items-center gap-2 cursor-pointer"
+                                    className="w-full px-3 py-1.5 text-left text-[#172033] hover:bg-[#D4ECFA] flex items-center gap-2 cursor-pointer"
                                   >
-                                    <Play className="w-3.5 h-3.5 text-violet-400" />
+                                    <Play className="w-3.5 h-3.5 text-[#1599D6]" />
                                     <span>Open Studio</span>
                                   </button>
                                   <button
@@ -2465,9 +2467,9 @@ export function UploadWorkspace({
                                         onSelectProject(proj);
                                       }
                                     }}
-                                    className="w-full px-3 py-1.5 text-left text-slate-100 hover:bg-violet-600/20 flex items-center gap-2 cursor-pointer"
+                                    className="w-full px-3 py-1.5 text-left text-[#172033] hover:bg-[#D4ECFA] flex items-center gap-2 cursor-pointer"
                                   >
-                                    <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                                    <Sparkles className="w-3.5 h-3.5 text-[#1599D6]" />
                                     <span>Send to Quick Edit</span>
                                   </button>
                                   {onReuseProject && (
@@ -2478,9 +2480,9 @@ export function UploadWorkspace({
                                           setOpenMenuProjectId(null);
                                           onReuseProject(proj, 'new-clips');
                                         }}
-                                        className="w-full px-3 py-1.5 text-left text-slate-200 hover:bg-violet-600/20 flex items-center gap-2 cursor-pointer"
+                                        className="w-full px-3 py-1.5 text-left text-[#172033] hover:bg-[#D4ECFA] flex items-center gap-2 cursor-pointer"
                                       >
-                                        <RefreshCw className="w-3.5 h-3.5 text-violet-400" />
+                                        <RefreshCw className="w-3.5 h-3.5 text-[#1599D6]" />
                                         <span>New Clips</span>
                                       </button>
                                       <button
@@ -2489,9 +2491,9 @@ export function UploadWorkspace({
                                           setOpenMenuProjectId(null);
                                           onReuseProject(proj, 'podcast');
                                         }}
-                                        className="w-full px-3 py-1.5 text-left text-slate-200 hover:bg-violet-600/20 flex items-center gap-2 cursor-pointer"
+                                        className="w-full px-3 py-1.5 text-left text-[#172033] hover:bg-[#D4ECFA] flex items-center gap-2 cursor-pointer"
                                       >
-                                        <Mic className="w-3.5 h-3.5 text-violet-400" />
+                                        <Mic className="w-3.5 h-3.5 text-[#1599D6]" />
                                         <span>Podcast Studio</span>
                                       </button>
                                     </>
@@ -2506,16 +2508,16 @@ export function UploadWorkspace({
                                           !vaultMatch.pinned
                                         );
                                       }}
-                                      className="w-full px-3 py-1.5 text-left text-emerald-200 hover:bg-emerald-500/15 flex items-center gap-2 cursor-pointer"
+                                      className="w-full px-3 py-1.5 text-left text-emerald-700 hover:bg-emerald-500/15 flex items-center gap-2 cursor-pointer"
                                     >
                                       {vaultMatch.pinned ? (
                                         <>
-                                          <PinOff className="w-3.5 h-3.5 text-emerald-300" />
+                                          <PinOff className="w-3.5 h-3.5 text-emerald-700" />
                                           <span>Unpin Local Copy</span>
                                         </>
                                       ) : (
                                         <>
-                                          <Pin className="w-3.5 h-3.5 text-emerald-300" />
+                                          <Pin className="w-3.5 h-3.5 text-emerald-700" />
                                           <span>Pin Local Copy</span>
                                         </>
                                       )}
@@ -2527,7 +2529,7 @@ export function UploadWorkspace({
                                       setOpenMenuProjectId(null);
                                       onDeleteProject(proj.id);
                                     }}
-                                    className="w-full px-3 py-1.5 text-left text-red-400 hover:bg-red-500/15 flex items-center gap-2 cursor-pointer"
+                                    className="w-full px-3 py-1.5 text-left text-red-700 hover:bg-red-500/15 flex items-center gap-2 cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                     <span>Delete Video</span>
@@ -2538,7 +2540,7 @@ export function UploadWorkspace({
                           </div>
 
                           {/* Card Action Rows */}
-                          <div className="pt-2 border-t border-[#1F1C38] space-y-1.5">
+                          <div className="pt-2 border-t border-[#E3EAF1] space-y-1.5">
                             <div className="grid grid-cols-2 gap-1.5">
                               <button
                                 type="button"
@@ -2546,12 +2548,12 @@ export function UploadWorkspace({
                                 onClick={() => onSelectProject(proj)}
                                 className="ui-btn-primary px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
                               >
-                                Studio
+                                Open in Studio
                               </button>
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                title="Put this video into Quick Edit"
+                                title="Open this video in Quick Edit"
                                 onClick={() =>
                                   onSendToQuickEdit ? onSendToQuickEdit(proj) : onSelectProject(proj)
                                 }
@@ -2561,6 +2563,18 @@ export function UploadWorkspace({
                               </button>
                             </div>
                             <div className="flex items-center gap-1.5">
+                              {onOpenAiEdit && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  title="Configure and run AI clipping for this video"
+                                  onClick={() => onOpenAiEdit(proj)}
+                                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] px-2 py-1 text-[11px] font-semibold text-[#1599D6] hover:bg-sky-500/25 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  AI Edit
+                                </button>
+                              )}
                               {onReuseProject && (
                                 <button
                                   type="button"
@@ -2581,7 +2595,7 @@ export function UploadWorkspace({
                                   onClick={() => onReuseProject(proj, 'podcast')}
                                   className="ui-btn-secondary p-1.5 rounded-lg border cursor-pointer disabled:opacity-50"
                                 >
-                                  <Mic className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                                  <Mic className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                                 </button>
                               )}
                               <button
@@ -2589,7 +2603,7 @@ export function UploadWorkspace({
                                 title={`Delete ${proj.originalName}`}
                                 aria-label={`Delete ${proj.originalName}`}
                                 onClick={() => onDeleteProject(proj.id)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer ml-auto"
+                                className="p-1.5 rounded-lg text-[#718096] hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer ml-auto"
                               >
                                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
@@ -2608,17 +2622,17 @@ export function UploadWorkspace({
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg bg-violet-600/20 border border-violet-500/35 text-violet-400 flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-lg bg-[#E5F4FC] border border-[#B9E0F4] text-[#1599D6] flex items-center justify-center shrink-0">
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                 </span>
-                <h2 className="text-lg font-bold tracking-tight text-white">Recent Projects</h2>
+                <h2 className="text-lg font-bold tracking-tight text-[#172033]">Recent Projects</h2>
               </div>
 
               {projects.length > 3 && (
                 <button
                   type="button"
                   onClick={() => setShowAllRecent((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-violet-400 hover:text-violet-300 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#1599D6] hover:text-[#1184BA] cursor-pointer whitespace-nowrap"
                 >
                   <span>{showAllRecent ? 'Show Recent 3' : `View All (${projects.length})`}</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2632,13 +2646,13 @@ export function UploadWorkspace({
                 type="button"
                 disabled={isBusy}
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[198px] rounded-xl border-2 border-dashed border-[#312C56] hover:border-violet-500 bg-[#110F20]/80 hover:bg-violet-600/10 p-5 flex flex-col items-center justify-center text-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                className="min-h-[198px] rounded-xl border-2 border-dashed border-[#E3EAF1] hover:border-[#1599D6] bg-[#F5F8FC]/80 hover:bg-[#D4ECFA] p-5 flex flex-col items-center justify-center text-center gap-2 transition-all cursor-pointer disabled:opacity-50"
               >
-                <span className="w-11 h-11 rounded-xl bg-violet-600/20 border border-violet-500/35 text-violet-300 flex items-center justify-center">
+                <span className="w-11 h-11 rounded-xl bg-[#E5F4FC] border border-[#B9E0F4] text-[#1599D6] flex items-center justify-center">
                   <Clapperboard className="w-5 h-5" aria-hidden="true" />
                 </span>
-                <p className="text-sm font-semibold text-white">New Project</p>
-                <p className="text-xs text-slate-400">Start editing now</p>
+                <p className="text-sm font-semibold text-[#172033]">New Project</p>
+                <p className="text-xs text-[#718096]">Start editing now</p>
               </button>
 
               {recentProjectsSorted.map((proj) => {
@@ -2646,20 +2660,20 @@ export function UploadWorkspace({
                 return (
                   <div
                     key={`recent_${proj.id}`}
-                    className={`ui-card-hover group rounded-xl border bg-[#121022] overflow-hidden flex flex-col transition-all ${
+                    className={`ui-card-hover group rounded-xl border bg-[#FFFFFF] overflow-hidden flex flex-col transition-all ${
                       isSelected
-                        ? 'border-violet-500 ring-1 ring-violet-500/40'
-                        : 'border-[#242042] hover:border-violet-500/60'
+                        ? 'border-[#1599D6] ring-1 ring-[#1599D6]/35'
+                        : 'border-[#E3EAF1] hover:border-[#1599D6]'
                     }`}
                   >
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => onSelectProject(proj)}
-                      className="relative aspect-video w-full bg-[#080711] overflow-hidden cursor-pointer disabled:cursor-not-allowed block"
+                      className="relative aspect-video w-full bg-[#F5F8FC] overflow-hidden cursor-pointer disabled:cursor-not-allowed block"
                     >
                       <div className="absolute inset-0 flex items-center justify-center">
-                        <Film className="w-6 h-6 text-violet-400/35" aria-hidden="true" />
+                        <Film className="w-6 h-6 text-[#1599D6]" aria-hidden="true" />
                       </div>
                       <img
                         src={apiUrl(`/api/videos/${proj.id}/thumbnail/1`)}
@@ -2683,20 +2697,20 @@ export function UploadWorkspace({
                         >
                           {proj.originalName}
                         </p>
-                        <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
-                          <Clock className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
+                        <p className="text-[11px] text-[#718096] mt-1 flex items-center gap-1.5">
+                          <Clock className="w-3 h-3 text-[#718096] shrink-0" aria-hidden="true" />
                           <span>{formatRelativeTimeLabel(proj.analyzedAt || proj.createdAt)}</span>
                           <span aria-hidden="true">·</span>
                           <span>{formatBytes(proj.sizeBytes)}</span>
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#1F1C38]">
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#E3EAF1]">
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => onSelectProject(proj)}
-                          className="text-xs font-semibold text-violet-300 hover:text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="text-xs font-semibold text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <span>Continue Editing</span>
                           <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -2706,7 +2720,7 @@ export function UploadWorkspace({
                             type="button"
                             disabled={isBusy}
                             onClick={() => onReuseProject(proj, 'new-clips')}
-                            className="text-[11px] font-medium text-slate-400 hover:text-violet-300 cursor-pointer disabled:opacity-50"
+                            className="text-[11px] font-medium text-[#718096] hover:text-[#1184BA] cursor-pointer disabled:opacity-50"
                           >
                             New Clips
                           </button>
@@ -2720,19 +2734,19 @@ export function UploadWorkspace({
 
             {/* Restorable Local Browser Cache Vault */}
             {restorableVaultEntries.length > 0 && (
-              <div className="rounded-xl border border-[#242042] bg-[#121022] overflow-hidden">
-                <div className="px-5 py-3 bg-[#0D0B1A] border-b border-[#242042] flex items-center justify-between gap-2">
+              <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden">
+                <div className="px-5 py-3 bg-[#F5F8FC] border-b border-[#E3EAF1] flex items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-xs font-semibold text-slate-100">
-                      Saved in This Browser (Auto-Restorable)
+                    <h3 className="text-xs font-semibold text-[#172033]">
+                      Recoverable from This Device (Server Copy Missing)
                     </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Cached locally on this device. Click Restore to use without picking the file again.
+                    <p className="text-[11px] text-[#718096]">
+                      Only shown when the server copy is missing and a local device backup exists. Click Recover from This Device to continue editing.
                     </p>
                   </div>
-                  <HardDrive className="w-4 h-4 text-violet-400 shrink-0" aria-hidden="true" />
+                  <HardDrive className="w-4 h-4 text-[#1599D6] shrink-0" aria-hidden="true" />
                 </div>
-                <div className="divide-y divide-[#242042]">
+                <div className="divide-y divide-[#E3EAF1]">
                   {restorableVaultEntries.map((entry) => (
                     <div
                       key={entry.cacheKey}
@@ -2740,25 +2754,25 @@ export function UploadWorkspace({
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-semibold text-slate-100 truncate">
+                          <p className="text-sm font-semibold text-[#172033] truncate">
                             {entry.originalName}
                           </p>
-                          <span className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#2E2A52] text-[10px] font-medium text-violet-200">
+                          <span className="px-1.5 py-0.5 rounded bg-[#F0F5FA] border border-[#E3EAF1] text-[10px] font-medium text-[#1599D6]">
                             {entry.storageBackend === 'opfs' ? 'OPFS' : 'Local'}
                           </span>
                           {entry.pinned && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700">
                               <Pin className="w-2.5 h-2.5" aria-hidden="true" />
                               <span>Pinned</span>
                             </span>
                           )}
                           {typeof entry.savedClipCount === 'number' && entry.savedClipCount > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-sky-950/70 border border-sky-500/35 text-[10px] font-medium text-sky-200">
+                            <span className="px-1.5 py-0.5 rounded bg-[#E5F4FC] border border-[#B9E0F4] text-[10px] font-medium text-[#1599D6]">
                               {entry.savedClipCount} clip{entry.savedClipCount === 1 ? '' : 's'} saved
                             </span>
                           )}
                         </div>
-                        <p className="text-xs font-mono text-slate-400 tabular-nums">
+                        <p className="text-xs font-mono text-[#718096] tabular-nums">
                           {entry.duration ? `${formatDurationLabel(entry.duration)} · ` : ''}
                           {entry.width && entry.height ? `${entry.width}×${entry.height} · ` : ''}
                           {formatBytes(entry.sizeBytes)}
@@ -2773,7 +2787,7 @@ export function UploadWorkspace({
                               onClick={() => onRestoreVaultEntry(entry, 'studio')}
                               className="ui-btn-primary px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                             >
-                              {entry.savedClipCount ? 'Restore Video & Clips' : 'Restore & Open'}
+                              {entry.savedClipCount ? 'Recover from This Device & Clips' : 'Recover from This Device'}
                             </button>
                             <button
                               type="button"
@@ -2781,7 +2795,7 @@ export function UploadWorkspace({
                               onClick={() => onRestoreVaultEntry(entry, 'new-clips')}
                               className="ui-btn-secondary px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50"
                             >
-                              Restore &amp; New Clips
+                              Recover &amp; New Clips
                             </button>
                           </>
                         )}
@@ -2801,8 +2815,8 @@ export function UploadWorkspace({
                             onClick={() => onTogglePinVaultEntry(entry.cacheKey, !entry.pinned)}
                             className={`p-2 rounded-lg transition-colors cursor-pointer ${
                               entry.pinned
-                                ? 'text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25'
-                                : 'text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/10'
+                                ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-500/25'
+                                : 'text-[#718096] hover:text-emerald-300 hover:bg-emerald-500/10'
                             }`}
                           >
                             {entry.pinned ? (
@@ -2818,7 +2832,7 @@ export function UploadWorkspace({
                             title={`Remove cached ${entry.originalName}`}
                             aria-label={`Remove cached ${entry.originalName}`}
                             onClick={() => onRemoveVaultEntry(entry.cacheKey)}
-                            className="p-2 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer"
+                            className="p-2 rounded-lg text-[#718096] hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>

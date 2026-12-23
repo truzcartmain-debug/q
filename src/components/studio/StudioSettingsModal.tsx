@@ -190,16 +190,16 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         aria-modal="true"
         aria-label="Studio & AI Settings"
         onClick={(e) => e.stopPropagation()}
-        className="animate-ui-modal w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-[#312C56] bg-[#110F22] shadow-2xl shadow-black/90"
+        className="animate-ui-modal w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-[#E3EAF1] bg-[#F5F8FC] shadow-2xl shadow-black/90"
       >
-        <div className="sticky top-0 z-10 px-5 py-4 border-b border-[#252142] bg-[#110F22]/95 backdrop-blur flex items-center justify-between">
+        <div className="sticky top-0 z-10 px-5 py-4 border-b border-[#E3EAF1] bg-[#F5F8FC]/95 backdrop-blur flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-xl bg-violet-600/20 border border-violet-500/35 text-violet-300 flex items-center justify-center">
+            <span className="w-8 h-8 rounded-xl bg-[#E5F4FC] border border-[#B9E0F4] text-[#1599D6] flex items-center justify-center">
               <Sliders className="w-4 h-4" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="text-sm font-bold text-white">Studio & AI Settings</h2>
-              <p className="text-[11px] text-slate-400">
+              <h2 className="text-sm font-bold text-[#172033]">Studio & AI Settings</h2>
+              <p className="text-[11px] text-[#718096]">
                 Configure AI routing, OpenRouter catalogue, provider quota health, and workflow layout.
               </p>
             </div>
@@ -208,7 +208,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="w-8 h-8 rounded-lg border border-[#262244] bg-[#181530] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] text-[#718096] hover:text-[#172033] flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -218,8 +218,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
           {/* AI Execution Mode */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <Bot className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              <label className="text-xs font-semibold text-[#172033] flex items-center gap-1.5">
+                <Bot className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                 AI Execution Mode
               </label>
               {onOpenAiUsage && (
@@ -229,7 +229,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     onClose();
                     onOpenAiUsage();
                   }}
-                  className="text-[11px] font-semibold text-violet-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] font-semibold text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Activity className="w-3 h-3" aria-hidden="true" />
                   Open AI Quota &amp; Usage Dashboard
@@ -247,12 +247,12 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     onClick={() => onAiModeChange?.(m.id)}
                     className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
                       active
-                        ? 'border-violet-500 bg-violet-600/15 ring-1 ring-violet-500/40'
-                        : 'border-[#252142] bg-[#16132B] hover:border-violet-400/45'
+                        ? 'border-[#1599D6] bg-[#E5F4FC] ring-1 ring-[#1599D6]/35'
+                        : 'border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6]'
                     }`}
                   >
-                    <div className="text-xs font-semibold text-white">{m.label}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">{m.desc}</div>
+                    <div className="text-xs font-semibold text-[#172033]">{m.label}</div>
+                    <div className="text-[10px] text-[#718096] mt-0.5">{m.desc}</div>
                   </button>
                 );
               })}
@@ -260,10 +260,10 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
           </section>
 
           {/* Preferred Model & Live Provider Health */}
-          <section className="rounded-xl border border-[#252142] bg-[#16132B]/80 p-3.5 space-y-3">
+          <section className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF]/80 p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                <Cpu className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#172033]">
+                <Cpu className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                 Model Routing &amp; Provider Health
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -308,8 +308,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
               <div
                 className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
                   orTestStatus.ok
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
-                    : 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : 'border-amber-200 bg-amber-50 text-amber-700'
                 }`}
               >
                 {orTestStatus.message}
@@ -318,11 +318,11 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
 
             {aiModels.length > 0 && onAiModelChange && (
               <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400">Preferred AI Model</label>
+                <label className="block text-[11px] text-[#718096]">Preferred AI Model</label>
                 <select
                   value={aiModel}
                   onChange={(e) => onAiModelChange(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-[#2B264E] bg-[#0F0D1D] px-3 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                  className="w-full h-9 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-3 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
                 >
                   <option value="auto">
                     {aiMode === 'ai_hunt'
@@ -358,12 +358,12 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 ].map((p) => (
                   <div
                     key={p.label}
-                    className="rounded-lg border border-[#262244] bg-[#0F0D1D] px-2.5 py-1.5 flex items-center justify-between"
+                    className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 flex items-center justify-between"
                   >
-                    <span className="text-slate-300 font-medium">{p.label}</span>
+                    <span className="text-[#334155] font-medium">{p.label}</span>
                     <span
                       className={`font-semibold ${
-                        p.active ? 'text-emerald-400' : 'text-slate-500'
+                        p.active ? 'text-emerald-700' : 'text-[#718096]'
                       }`}
                     >
                       {p.active ? 'Ready' : 'Off'}
@@ -374,11 +374,11 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
             )}
 
             {orSummary && (
-              <div className="rounded-lg border border-[#262244] bg-[#0F0D1D]/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+              <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC]/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#718096]">
                 <span>
-                  OpenRouter catalogue: <span className="text-emerald-300 font-semibold">{orSummary.freeCount} free</span>
+                  OpenRouter catalogue: <span className="text-emerald-700 font-semibold">{orSummary.freeCount} free</span>
                   {' · '}
-                  <span className="text-violet-300 font-semibold">{orSummary.paidCuratedCount} curated paid</span>
+                  <span className="text-[#1599D6] font-semibold">{orSummary.paidCuratedCount} curated paid</span>
                   {orSummary.totalCatalogCount > 0 ? ` (of ${orSummary.totalCatalogCount} live)` : ''}
                 </span>
                 <span>
@@ -394,8 +394,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
           {/* Video Layout Mode & Content Preset */}
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              <label className="text-xs font-semibold text-[#172033] flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                 Project Video Mode
               </label>
               <div className="space-y-1.5">
@@ -407,20 +407,20 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     onClick={() => onSwitchVideoMode?.(vm.id)}
                     className={`w-full px-3 py-2 rounded-lg border text-left transition-all cursor-pointer disabled:opacity-60 ${
                       videoMode === vm.id
-                        ? 'border-violet-500 bg-violet-600/15'
-                        : 'border-[#252142] bg-[#16132B] hover:border-violet-400/45'
+                        ? 'border-[#1599D6] bg-[#E5F4FC]'
+                        : 'border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6]'
                     }`}
                   >
-                    <div className="text-xs font-semibold text-white">{vm.label}</div>
-                    <div className="text-[10px] text-slate-400">{vm.desc}</div>
+                    <div className="text-xs font-semibold text-[#172033]">{vm.label}</div>
+                    <div className="text-[10px] text-[#718096]">{vm.desc}</div>
                   </button>
                 ))}
               </div>
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              <label className="text-xs font-semibold text-[#172033] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                 Content Workflow Focus
               </label>
               <div className="grid grid-cols-2 gap-1.5">
@@ -431,20 +431,20 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     onClick={() => onContentTypeChange(id)}
                     className={`px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-all ${
                       contentType === id
-                        ? 'border-violet-500 bg-violet-600/20 text-white'
-                        : 'border-[#252142] bg-[#16132B] text-slate-300 hover:border-violet-400/45'
+                        ? 'border-[#1599D6] bg-[#E5F4FC] text-[#172033]'
+                        : 'border-[#E3EAF1] bg-[#FFFFFF] text-[#334155] hover:border-[#1599D6]'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                    <Icon className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
                     <span className="truncate">{label}</span>
                   </button>
                 ))}
               </div>
 
-              <label className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#252142] bg-[#16132B] px-3 py-2 cursor-pointer">
+              <label className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-3 py-2 cursor-pointer">
                 <div>
-                  <div className="text-xs font-medium text-white">Show All Specialty Tools</div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-xs font-medium text-[#172033]">Show All Specialty Tools</div>
+                  <div className="text-[10px] text-[#718096]">
                     Expose streamer split, gaming banner, and phonk skull options regardless of workflow
                   </div>
                 </div>
@@ -452,14 +452,14 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   type="checkbox"
                   checked={showAllSpecialtyTools}
                   onChange={(e) => onToggleShowAllSpecialtyTools(e.target.checked)}
-                  className="accent-violet-500 w-4 h-4 cursor-pointer shrink-0"
+                  className="accent-[#1599D6] w-4 h-4 cursor-pointer shrink-0"
                 />
               </label>
             </div>
           </section>
 
           {/* Reanalyze Footer */}
-          <div className="pt-3 border-t border-[#252142] flex flex-wrap items-center justify-between gap-3">
+          <div className="pt-3 border-t border-[#E3EAF1] flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={onReanalyzeProject}

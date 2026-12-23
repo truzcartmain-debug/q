@@ -108,11 +108,11 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Layers className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-          <span className="text-xs font-semibold text-white truncate">
+          <Layers className="w-3.5 h-3.5 text-[#1599D6] shrink-0" />
+          <span className="text-xs font-semibold text-[#172033] truncate">
             Stacked Effect Layers
           </span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 font-medium">
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E5F4FC] text-[#1599D6] font-medium">
             {activeCount}/{layers.length} active
           </span>
         </div>
@@ -120,7 +120,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
           <button
             type="button"
             onClick={() => onChange([])}
-            className="text-[10px] text-zinc-400 hover:text-rose-300 transition-colors cursor-pointer"
+            className="text-[10px] text-zinc-400 hover:text-red-800 transition-colors cursor-pointer"
           >
             Clear
           </button>
@@ -133,10 +133,10 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
           value={selectedTypeToAdd}
           onChange={(e) => setSelectedTypeToAdd(e.target.value as EffectLayerType)}
           aria-label="Effect layer type"
-          className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-violet-500/60"
+          className="flex-1 min-w-0 bg-[#F5F8FC] border border-[#E3EAF1] rounded-lg px-2 py-1.5 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
         >
           {EFFECT_LAYER_CATALOG.map((tpl) => (
-            <option key={tpl.type} value={tpl.type} className="bg-[#120e24] text-white">
+            <option key={tpl.type} value={tpl.type} className="bg-[#F5F8FC] text-[#172033]">
               {tpl.label} — {tpl.description}
             </option>
           ))}
@@ -144,7 +144,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
         <button
           type="button"
           onClick={() => handleAddLayer(selectedTypeToAdd)}
-          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium transition-colors cursor-pointer"
+          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white text-xs font-medium transition-colors cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           Add
@@ -162,7 +162,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                   key={type}
                   type="button"
                   onClick={() => handleAddLayer(type)}
-                  className="text-[10px] px-2 py-1 rounded bg-white/5 hover:bg-violet-500/20 border border-white/10 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                  className="text-[10px] px-2 py-1 rounded bg-[#F5F8FC] hover:bg-[#D4ECFA] border border-[#E3EAF1] text-zinc-300 hover:text-[#172033] transition-colors cursor-pointer"
                 >
                   + {tpl.label}
                 </button>
@@ -174,7 +174,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
 
       {/* Layer Stack */}
       {layers.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-3 py-3 text-center">
+        <div className="rounded-lg border border-dashed border-[#E3EAF1] bg-[#F5F8FC] px-3 py-3 text-center">
           <p className="text-[11px] text-zinc-400">
             No stacked layers yet. Add effects to combine them with independent timing, intensity, and position.
           </p>
@@ -193,8 +193,8 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                 key={layer.id}
                 className={`rounded-lg border transition-colors ${
                   layer.enabled
-                    ? 'bg-white/[0.04] border-white/10'
-                    : 'bg-white/[0.01] border-white/5 opacity-60'
+                    ? 'bg-[#F5F8FC] border-[#E3EAF1]'
+                    : 'bg-white/[0.01] border-[#E3EAF1] opacity-60'
                 }`}
               >
                 {/* Header row */}
@@ -204,7 +204,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                     onClick={() => handleUpdate(layer.id, { enabled: !layer.enabled })}
                     title={layer.enabled ? 'Disable layer' : 'Enable layer'}
                     className={`p-1 rounded transition-colors cursor-pointer ${
-                      layer.enabled ? 'text-violet-300 hover:bg-violet-500/20' : 'text-zinc-500 hover:bg-white/10'
+                      layer.enabled ? 'text-[#1599D6] hover:bg-[#D4ECFA]' : 'text-zinc-500 hover:bg-[#E5F4FC]'
                     }`}
                   >
                     {layer.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -216,7 +216,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                     className="flex-1 min-w-0 text-left cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-white truncate">
+                      <span className="text-[11px] font-semibold text-[#172033] truncate">
                         {index + 1}. {layer.label}
                       </span>
                       <span className="text-[10px] text-zinc-400 shrink-0">
@@ -234,7 +234,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                       disabled={index === 0}
                       onClick={() => handleMove(index, -1)}
                       title="Move layer up"
-                      className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                      className="p-1 rounded text-zinc-400 hover:text-[#172033] hover:bg-[#E5F4FC] disabled:opacity-30 cursor-pointer"
                     >
                       <ArrowUp className="w-3 h-3" />
                     </button>
@@ -243,7 +243,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                       disabled={index === layers.length - 1}
                       onClick={() => handleMove(index, 1)}
                       title="Move layer down"
-                      className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                      className="p-1 rounded text-zinc-400 hover:text-[#172033] hover:bg-[#E5F4FC] disabled:opacity-30 cursor-pointer"
                     >
                       <ArrowDown className="w-3 h-3" />
                     </button>
@@ -253,8 +253,8 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                       title="Configure layer"
                       className={`p-1 rounded cursor-pointer ${
                         isExpanded
-                          ? 'text-violet-300 bg-violet-500/20'
-                          : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                          ? 'text-[#1599D6] bg-[#E5F4FC]'
+                          : 'text-zinc-400 hover:text-[#172033] hover:bg-[#E5F4FC]'
                       }`}
                     >
                       <SlidersHorizontal className="w-3 h-3" />
@@ -263,7 +263,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                       type="button"
                       onClick={() => handleDuplicate(layer)}
                       title="Duplicate layer"
-                      className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                      className="p-1 rounded text-zinc-400 hover:text-[#172033] hover:bg-[#E5F4FC] cursor-pointer"
                     >
                       <Copy className="w-3 h-3" />
                     </button>
@@ -280,7 +280,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
 
                 {/* Controls body */}
                 {isExpanded && (
-                  <div className="px-2.5 pb-2.5 pt-1 border-t border-white/5 space-y-2">
+                  <div className="px-2.5 pb-2.5 pt-1 border-t border-[#E3EAF1] space-y-2">
                     <div>
                       <div className="flex justify-between text-[10px] text-zinc-400 mb-0.5">
                         <span>Intensity</span>
@@ -294,7 +294,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                         onChange={(e) =>
                           handleUpdate(layer.id, { intensity: Number(e.target.value) })
                         }
-                        className="w-full accent-violet-500"
+                        className="w-full accent-[#1599D6]"
                       />
                     </div>
 
@@ -314,7 +314,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                               startTime: Math.max(0, Math.min(safeDur, Number(e.target.value) || 0)),
                             })
                           }
-                          className="w-full bg-white/5 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+                          className="w-full bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1 text-[11px] text-[#172033]"
                         />
                       </div>
                       <div>
@@ -332,7 +332,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                               duration: Math.max(0, Math.min(safeDur, Number(e.target.value) || 0)),
                             })
                           }
-                          className="w-full bg-white/5 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+                          className="w-full bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1 text-[11px] text-[#172033]"
                         />
                       </div>
                     </div>
@@ -349,10 +349,10 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                               position: e.target.value as EffectLayerPosition,
                             })
                           }
-                          className="w-full bg-white/5 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+                          className="w-full bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1 text-[11px] text-[#172033]"
                         >
                           {POSITION_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value} className="bg-[#120e24]">
+                            <option key={opt.value} value={opt.value} className="bg-[#F5F8FC]">
                               {opt.label}
                             </option>
                           ))}
@@ -373,7 +373,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                               onChange={(e) =>
                                 handleUpdateParam(layer.id, { color: e.target.value })
                               }
-                              className="w-7 h-6 rounded border border-white/10 bg-transparent cursor-pointer"
+                              className="w-7 h-6 rounded border border-[#E3EAF1] bg-transparent cursor-pointer"
                             />
                             <span className="text-[10px] text-zinc-400 font-mono">
                               {layer.params?.color || '#a855f7'}
@@ -394,10 +394,10 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                                 flashColor: e.target.value as FlashColor,
                               })
                             }
-                            className="w-full bg-white/5 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+                            className="w-full bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1 text-[11px] text-[#172033]"
                           >
                             {FLASH_COLOR_OPTIONS.map((opt) => (
-                              <option key={opt.value} value={opt.value} className="bg-[#120e24]">
+                              <option key={opt.value} value={opt.value} className="bg-[#F5F8FC]">
                                 {opt.label}
                               </option>
                             ))}
@@ -419,7 +419,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                             onChange={(e) =>
                               handleUpdateParam(layer.id, { zoomScale: Number(e.target.value) })
                             }
-                            className="w-full accent-violet-500 mt-1"
+                            className="w-full accent-[#1599D6] mt-1"
                           />
                         </div>
                       )}
@@ -438,7 +438,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                             onChange={(e) =>
                               handleUpdateParam(layer.id, { blurPx: Number(e.target.value) })
                             }
-                            className="w-full accent-violet-500 mt-1"
+                            className="w-full accent-[#1599D6] mt-1"
                           />
                         </div>
                       )}
@@ -461,7 +461,7 @@ export const EffectLayersPanel: React.FC<EffectLayersPanelProps> = ({
                           onChange={(e) =>
                             handleUpdateParam(layer.id, { pulseHz: Number(e.target.value) })
                           }
-                          className="w-full accent-violet-500"
+                          className="w-full accent-[#1599D6]"
                         />
                       </div>
                     )}

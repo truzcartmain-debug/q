@@ -303,8 +303,8 @@ export function SubtitleTimeline({
     <section
       className={
         embedded
-          ? 'border-b border-[#201C3B]'
-          : 'rounded-xl border border-[#282348] bg-[#121024] overflow-hidden shrink-0'
+          ? 'border-b border-[#1D283A]'
+          : 'rounded-xl border border-[#2A364B] bg-[#161F2E] overflow-hidden shrink-0'
       }
     >
       {/* Interactive Captions Track Row */}
@@ -312,7 +312,7 @@ export function SubtitleTimeline({
         <div
           className={
             embedded
-              ? 'flex items-stretch border-b border-[#201C3B]'
+              ? 'flex items-stretch border-b border-[#1D283A]'
               : 'px-3 pt-2.5 flex items-stretch gap-2.5'
           }
         >
@@ -320,16 +320,16 @@ export function SubtitleTimeline({
             onClick={() => onSelectTrack?.()}
             className={
               embedded
-                ? `w-[110px] sm:w-[132px] shrink-0 border-r border-[#201C3B] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
+                ? `w-[110px] sm:w-[132px] shrink-0 border-r border-[#1D283A] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
                     isSelectedTrack
-                      ? 'bg-[#191533] text-white'
-                      : 'bg-[#100E20] text-slate-200 hover:bg-[#141128]'
+                      ? 'bg-[#161F2E] text-white'
+                      : 'bg-[#111827] text-slate-200 hover:bg-[#161F2E]'
                   }`
-                : 'hidden sm:flex w-[112px] shrink-0 rounded-lg border border-[#262344] bg-[#0B0A17] px-2 items-center justify-between gap-1 text-xs font-medium text-slate-300'
+                : 'hidden sm:flex w-[112px] shrink-0 rounded-lg border border-[#1D283A] bg-[#111827] px-2 items-center justify-between gap-1 text-xs font-medium text-slate-300'
             }
           >
             <div className="flex items-center gap-1.5 min-w-0">
-              <Captions className={`w-3.5 h-3.5 shrink-0 ${visible ? 'text-violet-400' : 'text-slate-600'}`} aria-hidden="true" />
+              <Captions className={`w-3.5 h-3.5 shrink-0 ${visible ? 'text-sky-300' : 'text-slate-600'}`} aria-hidden="true" />
               <span className={`truncate text-[11px] ${visible ? '' : 'text-slate-500 line-through'}`}>
                 Captions
               </span>
@@ -342,7 +342,7 @@ export function SubtitleTimeline({
                     onClick={onToggleVisible}
                     aria-label={visible ? 'Hide Captions track' : 'Show Captions track'}
                     title={visible ? 'Hide Captions track' : 'Show Captions track'}
-                    className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                    className={`p-1 rounded hover:bg-[#1D283A] cursor-pointer transition-colors ${
                       visible ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-300'
                     }`}
                   >
@@ -355,7 +355,7 @@ export function SubtitleTimeline({
                     onClick={onToggleLock}
                     aria-label={locked ? 'Unlock Captions track' : 'Lock Captions track'}
                     title={locked ? 'Unlock Captions track' : 'Lock Captions track'}
-                    className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                    className={`p-1 rounded hover:bg-[#1D283A] cursor-pointer transition-colors ${
                       locked ? 'text-amber-400' : 'text-slate-500 hover:text-slate-200'
                     }`}
                   >
@@ -366,7 +366,7 @@ export function SubtitleTimeline({
             )}
           </div>
 
-          <div className={embedded ? 'flex-1 min-w-0 p-1 bg-[#0A0816]' : 'flex-1 min-w-0'}>
+          <div className={embedded ? 'flex-1 min-w-0 p-1 bg-[#111827]' : 'flex-1 min-w-0'}>
             <div
               ref={trackRef}
               onClick={(e) => {
@@ -376,7 +376,7 @@ export function SubtitleTimeline({
                 const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                 onSeekTo(Number((clip.startTime + ratio * clipDur).toFixed(2)));
               }}
-              className={`relative w-full h-11 rounded-lg border border-[#242042] bg-[#0D0B1A] overflow-hidden cursor-pointer select-none touch-none transition-opacity ${
+              className={`relative w-full h-11 rounded-lg border border-[#1D283A] bg-[#111827] overflow-hidden cursor-pointer select-none touch-none transition-opacity ${
                 visible ? 'opacity-100' : 'opacity-40'
               }`}
             >
@@ -422,10 +422,10 @@ export function SubtitleTimeline({
                     locked ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'
                   } ${
                     isPlayingHere
-                      ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-300 z-10 shadow-[0_2px_10px_rgba(124,58,237,0.65)]'
+                      ? 'bg-gradient-to-r from-[#1599D6] to-[#1184BA] text-white border-[#1599D6]/50 z-10 shadow-[0_2px_10px_rgba(21,153,214,0.35)]'
                       : isSelected
                       ? 'bg-sky-500/35 text-white border-sky-400 ring-1 ring-sky-400 z-10'
-                      : 'bg-violet-600/35 text-violet-100 border-violet-500/50 hover:bg-violet-600/55 hover:border-violet-400'
+                      : 'bg-[#1599D6]/30 text-sky-300 border-[#1599D6]/50 hover:bg-[#1184BA] hover:border-[#1599D6]'
                   }`}
                 >
                   {/* Left resize handle */}
@@ -472,7 +472,7 @@ export function SubtitleTimeline({
               {/* Playhead Needle */}
               <div
                 style={{ left: `${playheadPct}%` }}
-                className="absolute inset-y-0 w-0.5 bg-violet-300 shadow-[0_0_8px_rgba(167,139,250,0.95)] z-20 pointer-events-none"
+                className="absolute inset-y-0 w-0.5 bg-[#1599D6] shadow-sm z-20 pointer-events-none"
               />
             </div>
           </div>
@@ -484,8 +484,8 @@ export function SubtitleTimeline({
         <div
           className={
             embedded
-              ? 'rounded-lg border border-[#312C56] bg-[#17142B] px-3 py-2 space-y-2 animate-ui-list'
-              : 'mx-3 mt-2 rounded-lg border border-[#312C56] bg-[#17142B] px-3 py-2 space-y-2 animate-ui-list'
+              ? 'rounded-lg border border-[#2A364B] bg-[#161F2E] px-3 py-2 space-y-2 animate-ui-list'
+              : 'mx-3 mt-2 rounded-lg border border-[#2A364B] bg-[#161F2E] px-3 py-2 space-y-2 animate-ui-list'
           }
         >
           <div className="flex flex-wrap items-center gap-2">
@@ -501,10 +501,10 @@ export function SubtitleTimeline({
                 );
                 onUpdateClip({ captions: updated });
               }}
-              className="flex-1 min-w-[160px] rounded-md border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:outline-none focus:border-violet-500 disabled:opacity-50"
+              className="flex-1 min-w-[160px] rounded-md border border-[#2A364B] bg-[#111827] px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:outline-none focus:border-[#1599D6] disabled:opacity-50"
             />
 
-            <label className="flex items-center gap-1 rounded-md border border-[#312C56] bg-[#0B0A17] px-2 py-1 text-[11px] text-slate-400">
+            <label className="flex items-center gap-1 rounded-md border border-[#2A364B] bg-[#111827] px-2 py-1 text-[11px] text-slate-400">
               <span>In</span>
               <input
                 type="number"
@@ -538,7 +538,7 @@ export function SubtitleTimeline({
               />
             </label>
 
-            <label className="flex items-center gap-1 rounded-md border border-[#312C56] bg-[#0B0A17] px-2 py-1 text-[11px] text-slate-400">
+            <label className="flex items-center gap-1 rounded-md border border-[#2A364B] bg-[#111827] px-2 py-1 text-[11px] text-slate-400">
               <span>Out</span>
               <input
                 type="number"
@@ -595,7 +595,7 @@ export function SubtitleTimeline({
               }}
               title="Delete selected subtitle cue"
               aria-label="Delete selected subtitle cue"
-              className="p-1.5 rounded-md border border-[#312C56] bg-[#141226] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer disabled:opacity-40"
+              className="p-1.5 rounded-md border border-[#2A364B] bg-[#161F2E] hover:bg-red-500/15 hover:border-red-500/40 text-slate-400 hover:text-red-300 cursor-pointer disabled:opacity-40"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -607,8 +607,8 @@ export function SubtitleTimeline({
       <div
         className={
           embedded
-            ? 'px-3 py-2 bg-[#141226] flex flex-wrap items-center justify-between gap-2'
-            : 'px-3.5 py-2 border-t border-[#262344] flex flex-wrap items-center justify-between gap-2 bg-[#0F0E1E]'
+            ? 'px-3 py-2 bg-[#161F2E] flex flex-wrap items-center justify-between gap-2'
+            : 'px-3.5 py-2 border-t border-[#1D283A] flex flex-wrap items-center justify-between gap-2 bg-[#111827]'
         }
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -617,7 +617,7 @@ export function SubtitleTimeline({
             onClick={() => setCollapsed((c) => !c)}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100 hover:text-white cursor-pointer"
           >
-            <AlignLeft className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <AlignLeft className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
             <span>Subtitle Timeline</span>
             {collapsed ? (
               <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
@@ -629,12 +629,12 @@ export function SubtitleTimeline({
             {captions.length} cues
           </span>
           {uploadedFileName && (
-            <span className="text-[10px] font-mono text-violet-300 border border-[#312C56] bg-[#1B1833] px-1.5 py-0.5 rounded truncate max-w-[140px]">
+            <span className="text-[10px] font-mono text-sky-300 border border-[#2A364B] bg-[#161F2E] px-1.5 py-0.5 rounded truncate max-w-[140px]">
               {uploadedFileName}
             </span>
           )}
           {captionOffset !== 0 && (
-            <span className="text-[10px] font-mono text-slate-200 border border-[#312C56] bg-[#1B1833] px-1.5 py-0.5 rounded tabular-nums">
+            <span className="text-[10px] font-mono text-slate-200 border border-[#2A364B] bg-[#161F2E] px-1.5 py-0.5 rounded tabular-nums">
               {captionOffset > 0 ? '+' : ''}
               {captionOffset.toFixed(2)}s
             </span>
@@ -643,7 +643,7 @@ export function SubtitleTimeline({
 
         <div className="flex flex-wrap items-center gap-1.5">
           {uploadedRawCues && uploadedRawCues.length > 0 && onReapplyUploadedMode && (
-            <div className="flex items-center gap-0.5 rounded-md border border-[#312C56] bg-[#1B1833] p-0.5 mr-1">
+            <div className="flex items-center gap-0.5 rounded-md border border-[#2A364B] bg-[#161F2E] p-0.5 mr-1">
               {(
                 [
                   { id: 'clip', label: 'Start 0s' },
@@ -658,7 +658,7 @@ export function SubtitleTimeline({
                   onClick={() => onReapplyUploadedMode(m.id)}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-all ${
                     uploadTimingMode === m.id
-                      ? 'bg-violet-600 text-white font-semibold'
+                      ? 'bg-[#1599D6] text-white font-semibold'
                       : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
@@ -711,7 +711,7 @@ export function SubtitleTimeline({
             title="Stretch or compress all cues to fill the clip timeline"
             className="ui-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap disabled:opacity-40"
           >
-            <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
+            <Sparkles className="w-3 h-3 text-sky-300" aria-hidden="true" />
             <span>Fit Clip</span>
           </button>
           <button
@@ -721,7 +721,7 @@ export function SubtitleTimeline({
             title="Add a new subtitle cue at playhead"
             className="ui-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-40"
           >
-            <Plus className="w-3 h-3 text-violet-400" aria-hidden="true" />
+            <Plus className="w-3 h-3 text-sky-300" aria-hidden="true" />
             <span>Add Subtitle</span>
           </button>
           {onAutoSync && (
@@ -730,7 +730,7 @@ export function SubtitleTimeline({
               disabled={isSyncing}
               onClick={onAutoSync}
               title="Re-sync subtitles with AI"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-violet-500/50 bg-violet-600/18 hover:bg-violet-600/30 text-violet-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#1599D6]/50 bg-[#1599D6]/20 hover:bg-[#1184BA] text-sky-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
             >
               <RefreshCw
                 className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`}

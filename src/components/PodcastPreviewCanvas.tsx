@@ -706,13 +706,13 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
     <div className="flex flex-col items-center gap-2.5">
       {/* Top Stage Header Bar */}
       <div className="w-full flex items-center justify-between gap-2 px-1">
-        <div className="inline-flex rounded-lg border border-[#262344] bg-[#0F0E1E] p-0.5 text-[11px] font-semibold">
+        <div className="inline-flex rounded-lg border border-[#1D283A] bg-[#111827] p-0.5 text-[11px] font-semibold">
           <button
             type="button"
             onClick={() => setViewMode('composited')}
             className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
               viewMode === 'composited'
-                ? 'bg-violet-600 text-white shadow-xs shadow-violet-950/60'
+                ? 'bg-[#1599D6] text-white shadow-xs'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -723,7 +723,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
             onClick={() => setViewMode('original')}
             className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
               viewMode === 'original'
-                ? 'bg-violet-600 text-white shadow-xs shadow-violet-950/60'
+                ? 'bg-[#1599D6] text-white shadow-xs'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -739,7 +739,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
 
       {/* 9:16 Vertical Stage Viewport */}
       <div
-        className={`relative rounded-xl overflow-hidden border border-[#262344] bg-black shadow-sm flex items-center justify-center ${
+        className={`relative rounded-xl overflow-hidden border border-[#1D283A] bg-black shadow-sm flex items-center justify-center ${
           short.aspectRatio === '16:9'
             ? 'w-full max-w-[440px] aspect-video'
             : short.aspectRatio === '1:1'
@@ -866,7 +866,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
       )}
 
       {/* Playback Transport Bar */}
-      <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-[#262344] bg-[#141226] px-2.5 py-1.5">
+      <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-[#1D283A] bg-[#161F2E] px-2.5 py-1.5">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -920,7 +920,7 @@ export const PodcastPreviewCanvas: React.FC<PodcastPreviewCanvasProps> = ({
               onUpdateFx({ audioMuted: false, audioGain: Number(e.target.value) })
             }
             aria-label="Podcast audio level"
-            className="w-16 accent-violet-500 cursor-pointer"
+            className="w-16 accent-[#1599D6] cursor-pointer"
           />
           <CompactNumberInput
             ariaLabel="Podcast audio level percentage"

@@ -47,6 +47,8 @@ import { getPriorityOrderForRouter } from "./server/aiHuntEvolution.ts";
 import { runAiHuntDiscovery } from "./server/aiHuntDiscovery.ts";
 import { recommendModelForTask } from "./server/aiHuntOrchestrator.ts";
 import { registerAiHuntRoutes } from "./server/aiHuntRoutes.ts";
+import { registerHopeClipsRoutes } from "./server/hopeClipsRoutes.ts";
+import { resolveHopeClipsDataRoot } from "./server/storageAdapter.ts";
 import { startAiHuntScheduler } from "./server/aiHuntScheduler.ts";
 import {
   recordNonAiToolInSession,
@@ -510,7 +512,14 @@ async function ensureFfmpegBinary(): Promise<void> {
 }
 
 const PORT = Number(process.env.PORT) || 3000;
-const WORK_ROOT = process.env.KLIPCUT_DATA_DIR?.trim() || "/tmp/klipcut";
+const RESOLVED_STORAGE = resolveHopeClipsDataRoot();
+const WORK_ROOT = RESOLVED_STORAGE.dataRoot;
+if (RESOLVED_STORAGE.migratedFromLegacy) {
+  console.log(`[Hope Clips Storage] Non-destructively migrated legacy data from ${RESOLVED_STORAGE.legacySourcePath} to ${WORK_ROOT}`);
+}
+if (RESOLVED_STORAGE.warning) {
+  console.warn(`[Hope Clips Storage] ${RESOLVED_STORAGE.warning}`);
+}
 const UPLOAD_DIR = path.join(WORK_ROOT, "uploads");
 const WORK_DIR = path.join(WORK_ROOT, "work");
 const EXPORT_DIR = path.join(WORK_ROOT, "exports");
@@ -10916,6 +10925,15 @@ async function startServer() {
   // AI Hunt Intelligence, Discovery, Benchmarking & Evolution routes
   registerAiHuntRoutes(app, {
     getUserId: (req) => resolveRequestAuth(req).user?.id || null,
+  });
+
+  // Hope Clips durable storage health, community template marketplace, AI template creator, Studio AI assistant & social publishing status routes
+  registerHopeClipsRoutes(app, {
+    resolvedStorage: RESOLVED_STORAGE,
+    getUser: (req) => {
+      const u = resolveRequestAuth(req).user;
+      return u ? { id: u.id, name: u.name, email: u.email } : null;
+    },
   });
 
   // Auth routes

@@ -141,19 +141,121 @@
   font-display: swap;
 }
 
+@theme {
+  --color-hc-bg: #F5F8FC;
+  --color-hc-surface: #FFFFFF;
+  --color-hc-surface-subtle: #F0F5FA;
+  --color-hc-primary: #1599D6;
+  --color-hc-primary-hover: #1184BA;
+  --color-hc-primary-light: #E5F4FC;
+  --color-hc-primary-border: #B9E0F4;
+  --color-hc-ink: #172033;
+  --color-hc-secondary: #718096;
+  --color-hc-border: #E3EAF1;
+  --color-hc-border-strong: #CBD6E2;
+  --color-hc-canvas: #111827;
+  --color-hc-timeline: #161F2E;
+}
+
+:root {
+  /* Core Hope Clips Light Palette */
+  --hc-bg: #F5F8FC;
+  --hc-surface: #FFFFFF;
+  --hc-surface-subtle: #F0F5FA;
+  --hc-surface-hover: #EAF2F9;
+  --hc-primary: #1599D6;
+  --hc-primary-hover: #1184BA;
+  --hc-primary-active: #0E709F;
+  --hc-primary-light: #E5F4FC;
+  --hc-primary-border: #B9E0F4;
+  --hc-text: #172033;
+  --hc-text-secondary: #718096;
+  --hc-text-muted: #8493A8;
+  --hc-border: #E3EAF1;
+  --hc-border-strong: #CBD6E2;
+
+  /* Preserved Dark Media Surfaces */
+  --hc-canvas: #111827;
+  --hc-canvas-elevated: #1A2332;
+  --hc-timeline: #161F2E;
+  --hc-timeline-track: #1D283A;
+  --hc-timeline-border: #2A364B;
+
+  /* Shadows & Radii */
+  --hc-shadow-xs: 0 1px 2px rgba(23, 32, 51, 0.04);
+  --hc-shadow-sm: 0 4px 12px -2px rgba(23, 32, 51, 0.06), 0 1px 3px rgba(23, 32, 51, 0.04);
+  --hc-shadow-md: 0 10px 26px -6px rgba(23, 32, 51, 0.09), 0 2px 6px rgba(23, 32, 51, 0.04);
+  --hc-radius-sm: 8px;
+  --hc-radius-md: 12px;
+  --hc-radius-lg: 16px;
+}
+
 @layer base {
   html,
   body {
-    background-color: #090812;
-    color: #f1f5f9;
-    color-scheme: dark;
+    background-color: var(--hc-bg);
+    color: var(--hc-text);
+    color-scheme: light;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(139, 92, 246, 0.32) transparent;
+    scrollbar-color: rgba(21, 153, 214, 0.28) transparent;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--hc-primary);
+    outline-offset: 2px;
+  }
+}
+
+.studio-canvas-dark {
+  background-color: var(--hc-canvas);
+  color: #F1F5F9;
+  color-scheme: dark;
+}
+
+.studio-canvas-dark * {
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.studio-timeline-dark {
+  background-color: var(--hc-timeline);
+  color: #E2E8F0;
+  color-scheme: dark;
+  border-color: var(--hc-timeline-border);
+}
+
+.studio-timeline-dark * {
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.hc-card {
+  background-color: var(--hc-surface);
+  border: 1px solid var(--hc-border);
+  border-radius: var(--hc-radius-md);
+  box-shadow: var(--hc-shadow-xs);
+}
+
+.hc-input {
+  background-color: var(--hc-surface);
+  border: 1px solid var(--hc-border);
+  border-radius: var(--hc-radius-sm);
+  color: var(--hc-text);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+.hc-input::placeholder {
+  color: var(--hc-text-muted);
+}
+.hc-input:focus {
+  outline: none;
+  border-color: var(--hc-primary);
+  box-shadow: 0 0 0 3px var(--hc-primary-light);
 }
 
 .font-display {
@@ -168,36 +270,61 @@
   display: none;
 }
 
-/* Primary & Secondary KlipCut SaaS Action Buttons */
+/* Primary & Secondary Hope Clips Action Buttons (Calm Blue, No Neon Glow) */
 .ui-btn-primary {
-  background-image: linear-gradient(135deg, #7c3aed 0%, #9333ea 55%, #6d28d9 100%);
-  color: #ffffff;
-  border: 1px solid rgba(167, 139, 250, 0.35);
-  box-shadow: 0 6px 20px -6px rgba(124, 58, 237, 0.65);
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, filter 180ms ease;
+  background-color: var(--hc-primary);
+  color: #FFFFFF;
+  border: 1px solid var(--hc-primary);
+  box-shadow: 0 1px 2px rgba(21, 153, 214, 0.18), 0 4px 10px -4px rgba(21, 153, 214, 0.28);
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 140ms ease;
 }
 .ui-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.09);
-  box-shadow: 0 10px 26px -6px rgba(139, 92, 246, 0.8);
-  transform: translateY(-1px);
+  background-color: var(--hc-primary-hover);
+  border-color: var(--hc-primary-hover);
+  box-shadow: 0 4px 12px -4px rgba(21, 153, 214, 0.36);
 }
 .ui-btn-primary:active:not(:disabled) {
-  transform: translateY(0px) scale(0.985);
+  background-color: var(--hc-primary-active);
+  transform: scale(0.99);
+}
+.ui-btn-primary:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 .ui-btn-secondary {
-  background-color: #16132b;
-  color: #e2e8f0;
-  border-color: #2c2750;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+  background-color: var(--hc-surface);
+  color: var(--hc-text);
+  border: 1px solid var(--hc-border);
+  box-shadow: var(--hc-shadow-xs);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 140ms ease;
 }
 .ui-btn-secondary:hover:not(:disabled) {
-  background-color: #1f1b3c;
-  border-color: rgba(139, 92, 246, 0.55);
-  color: #ffffff;
+  background-color: var(--hc-primary-light);
+  border-color: var(--hc-primary-border);
+  color: var(--hc-primary-hover);
 }
 .ui-btn-secondary:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.99);
+}
+.ui-btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.studio-canvas-dark .ui-btn-secondary,
+.studio-timeline-dark .ui-btn-secondary {
+  background-color: #1E293B;
+  color: #E2E8F0;
+  border-color: #334155;
+  box-shadow: none;
+}
+.studio-canvas-dark .ui-btn-secondary:hover:not(:disabled),
+.studio-timeline-dark .ui-btn-secondary:hover:not(:disabled) {
+  background-color: #273549;
+  border-color: #475569;
+  color: #FFFFFF;
 }
 
 /* Smooth UI Entrance Transitions */
@@ -467,32 +594,79 @@
   }
 }
 
+/* Hope Clips Smooth Damped-Decay Camera Shake */
+@keyframes hopeDampedShake {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  12% {
+    transform: translate3d(-4px, 2px, 0) rotate(-0.45deg);
+  }
+  26% {
+    transform: translate3d(3.2px, -2.4px, 0) rotate(0.35deg);
+  }
+  42% {
+    transform: translate3d(-2.2px, 1.4px, 0) rotate(-0.22deg);
+  }
+  60% {
+    transform: translate3d(1.3px, -0.9px, 0) rotate(0.12deg);
+  }
+  78% {
+    transform: translate3d(-0.6px, 0.4px, 0) rotate(-0.05deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+/* Hope Clips Subtle Low-Opacity Dark Impact Flash */
+@keyframes hopeDarkImpactFlash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: var(--hope-flash-peak, 0.24);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @keyframes klipImpactShake {
   0%,
   100% {
-    transform: translate(0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
   }
-  20% {
-    transform: translate(-5px, 3px) rotate(-0.8deg);
+  16% {
+    transform: translate3d(-3.8px, 2.1px, 0) rotate(-0.45deg);
   }
-  40% {
-    transform: translate(5px, -4px) rotate(0.8deg);
+  34% {
+    transform: translate3d(2.9px, -2.1px, 0) rotate(0.32deg);
   }
-  60% {
-    transform: translate(-4px, -2px) rotate(-0.5deg);
+  54% {
+    transform: translate3d(-1.8px, 1.1px, 0) rotate(-0.18deg);
   }
-  80% {
-    transform: translate(3px, 3px) rotate(0.4deg);
+  76% {
+    transform: translate3d(0.9px, -0.6px, 0) rotate(0.08deg);
   }
 }
 
 @keyframes klipRageFlash {
   0% {
-    opacity: 0.72;
+    opacity: 0.28;
   }
   100% {
     opacity: 0;
   }
+}
+
+.animate-hope-damped-shake {
+  animation: hopeDampedShake var(--hope-shake-ms, 260ms) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-hope-dark-flash {
+  background-color: #05070d;
+  animation: hopeDarkImpactFlash var(--hope-flash-ms, 160ms) ease-out forwards;
 }
 
 @keyframes klipSmokeDrift {
@@ -641,13 +815,13 @@
   0%,
   100% {
     box-shadow:
-      0 0 0 1px rgba(167, 139, 250, 0.42),
-      0 6px 20px -4px rgba(124, 58, 237, 0.45);
+      0 0 0 1px rgba(14, 165, 233, 0.38),
+      0 6px 20px -4px rgba(2, 132, 199, 0.32);
   }
   50% {
     box-shadow:
-      0 0 0 1px rgba(245, 197, 66, 0.52),
-      0 10px 28px -4px rgba(168, 85, 247, 0.62);
+      0 0 0 1px rgba(245, 197, 66, 0.55),
+      0 10px 26px -4px rgba(14, 165, 233, 0.45);
   }
 }
 
@@ -689,33 +863,40 @@
 
 .rankings-glow-btn {
   position: relative;
-  background-image: linear-gradient(135deg, rgba(30, 22, 62, 0.96) 0%, rgba(44, 24, 86, 0.96) 55%, rgba(28, 20, 56, 0.96) 100%);
-  animation: rankingsBorderGlow 3.2s ease-in-out infinite;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms ease;
+  background-color: var(--hc-primary);
+  color: #ffffff;
+  border: 1px solid var(--hc-primary);
+  box-shadow: 0 4px 12px -4px rgba(21, 153, 214, 0.35);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, box-shadow 180ms ease;
 }
 
 .rankings-glow-btn:hover {
-  transform: perspective(600px) translateY(-1.5px) rotateX(6deg);
-  filter: brightness(1.12);
+  background-color: var(--hc-primary-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -4px rgba(21, 153, 214, 0.42);
 }
 
 .rankings-glow-btn:active {
-  transform: perspective(600px) translateY(0) scale(0.985);
+  background-color: var(--hc-primary-active);
+  transform: translateY(0) scale(0.99);
 }
 
 .rankings-podium-pedestal-1 {
-  background: linear-gradient(180deg, rgba(245, 197, 66, 0.22) 0%, rgba(124, 58, 237, 0.14) 52%, rgba(18, 16, 36, 0.95) 100%);
-  box-shadow: 0 -10px 30px -12px rgba(245, 197, 66, 0.35), inset 0 1px 0 rgba(254, 240, 138, 0.45);
+  background: linear-gradient(180deg, #FEF9E7 0%, #FFFFFF 100%);
+  border: 1px solid #F3DC8B;
+  box-shadow: 0 6px 18px -8px rgba(180, 130, 18, 0.18);
 }
 
 .rankings-podium-pedestal-2 {
-  background: linear-gradient(180deg, rgba(203, 213, 225, 0.18) 0%, rgba(100, 116, 139, 0.1) 55%, rgba(18, 16, 36, 0.95) 100%);
-  box-shadow: 0 -8px 24px -12px rgba(203, 213, 225, 0.25), inset 0 1px 0 rgba(226, 232, 240, 0.35);
+  background: linear-gradient(180deg, #F1F5F9 0%, #FFFFFF 100%);
+  border: 1px solid #CBD5E1;
+  box-shadow: 0 4px 14px -8px rgba(71, 85, 105, 0.14);
 }
 
 .rankings-podium-pedestal-3 {
-  background: linear-gradient(180deg, rgba(217, 119, 6, 0.2) 0%, rgba(120, 53, 15, 0.12) 55%, rgba(18, 16, 36, 0.95) 100%);
-  box-shadow: 0 -8px 24px -12px rgba(217, 119, 6, 0.25), inset 0 1px 0 rgba(251, 191, 36, 0.32);
+  background: linear-gradient(180deg, #FFF7ED 0%, #FFFFFF 100%);
+  border: 1px solid #F6D5A9;
+  box-shadow: 0 4px 14px -8px rgba(180, 83, 9, 0.14);
 }
 
 @media (prefers-reduced-motion: reduce) {

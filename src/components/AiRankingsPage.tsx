@@ -42,13 +42,13 @@ const STATUS_LABELS: Record<AiHuntLeaderboardEntry['lifecycleStatus'], string> =
 };
 
 const STATUS_TEXT_CLASS: Record<AiHuntLeaderboardEntry['lifecycleStatus'], string> = {
-  approved: 'text-emerald-300',
-  benchmarked: 'text-sky-300',
-  verified: 'text-violet-300',
-  accessible: 'text-slate-200',
-  discovered: 'text-slate-400',
+  approved: 'text-emerald-700',
+  benchmarked: 'text-[#1599D6]',
+  verified: 'text-[#1599D6]',
+  accessible: 'text-[#172033]',
+  discovered: 'text-[#718096]',
   deprecated: 'text-amber-400/80',
-  failed: 'text-rose-400',
+  failed: 'text-red-700',
 };
 
 const PROVIDER_STYLE: Record<
@@ -58,16 +58,16 @@ const PROVIDER_STYLE: Record<
   gemini: {
     label: 'Google Gemini',
     short: 'G',
-    bg: 'bg-sky-500/15',
-    fg: 'text-sky-200',
-    border: 'border-sky-400/35',
+    bg: 'bg-[#E5F4FC]',
+    fg: 'text-[#1599D6]',
+    border: 'border-[#B9E0F4]',
   },
   openai: {
     label: 'OpenAI',
     short: 'O',
-    bg: 'bg-emerald-500/15',
-    fg: 'text-emerald-200',
-    border: 'border-emerald-400/35',
+    bg: 'bg-emerald-50',
+    fg: 'text-emerald-700',
+    border: 'border-emerald-200',
   },
   groq: {
     label: 'Groq',
@@ -79,15 +79,15 @@ const PROVIDER_STYLE: Record<
   openrouter: {
     label: 'OpenRouter',
     short: 'R',
-    bg: 'bg-violet-500/15',
-    fg: 'text-violet-200',
-    border: 'border-violet-400/35',
+    bg: 'bg-[#E5F4FC]',
+    fg: 'text-[#1599D6]',
+    border: 'border-[#B9E0F4]',
   },
   custom: {
     label: 'Custom',
     short: 'C',
     bg: 'bg-slate-500/15',
-    fg: 'text-slate-200',
+    fg: 'text-[#172033]',
     border: 'border-slate-400/30',
   },
 };
@@ -177,13 +177,13 @@ function formatLatency(ms: number | null): string {
 function RankMovement({ entry }: { entry: AiHuntLeaderboardEntry }) {
   if (entry.rank === null) return <span className="text-slate-600 text-[11px]">—</span>;
   if (entry.isNewEntry) {
-    return <span className="text-[10px] font-semibold tracking-wide text-violet-300">NEW</span>;
+    return <span className="text-[10px] font-semibold tracking-wide text-[#1599D6]">NEW</span>;
   }
   if (entry.rankDelta === null) return <span className="text-slate-600 text-[11px]">—</span>;
   if (entry.rankDelta > 0) {
     return (
       <span
-        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-400 tabular-nums"
+        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums"
         title={`Moved up from #${entry.previousRank}`}
       >
         <ArrowUp className="w-3 h-3" aria-hidden="true" />
@@ -194,7 +194,7 @@ function RankMovement({ entry }: { entry: AiHuntLeaderboardEntry }) {
   if (entry.rankDelta < 0) {
     return (
       <span
-        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-rose-400 tabular-nums"
+        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-red-700 tabular-nums"
         title={`Moved down from #${entry.previousRank}`}
       >
         <ArrowDown className="w-3 h-3" aria-hidden="true" />
@@ -203,7 +203,7 @@ function RankMovement({ entry }: { entry: AiHuntLeaderboardEntry }) {
     );
   }
   return (
-    <span className="text-[11px] text-slate-500 tabular-nums" title="No change from previous snapshot">
+    <span className="text-[11px] text-[#718096] tabular-nums" title="No change from previous snapshot">
       0
     </span>
   );
@@ -244,9 +244,9 @@ function PodiumCard({
 
   const medalColor =
     position === 1
-      ? 'text-amber-300'
+      ? 'text-amber-700'
       : position === 2
-      ? 'text-slate-200'
+      ? 'text-[#172033]'
       : 'text-amber-500';
 
   const pedestalClass =
@@ -281,7 +281,7 @@ function PodiumCard({
                 transform: `perspective(1000px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
               }
         }
-        className={`rankings-tilt-card group w-full text-left rounded-t-2xl border border-b-0 bg-[#121024]/95 p-4 sm:p-5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${accentBorder}`}
+        className={`rankings-tilt-card group w-full text-left rounded-t-2xl border border-b-0 bg-[#FFFFFF]/95 p-4 sm:p-5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6] ${accentBorder}`}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -291,56 +291,56 @@ function PodiumCard({
                 <span className={`font-display font-bold text-sm tabular-nums ${medalColor}`}>
                   #{position}
                 </span>
-                <span className="text-[11px] text-slate-400 truncate">
+                <span className="text-[11px] text-[#718096] truncate">
                   {entry.providerLabel}
                 </span>
               </div>
-              <h3 className="font-display font-bold text-white text-sm sm:text-base leading-tight truncate mt-0.5">
+              <h3 className="font-display font-bold text-[#172033] text-sm sm:text-base leading-tight truncate mt-0.5">
                 {entry.displayName}
               </h3>
             </div>
           </div>
 
           <div className="text-right shrink-0">
-            <div className="font-display font-bold text-2xl sm:text-3xl leading-none text-white tabular-nums">
+            <div className="font-display font-bold text-2xl sm:text-3xl leading-none text-[#172033] tabular-nums">
               {entry.overallScore !== null ? entry.overallScore.toFixed(1) : '—'}
             </div>
-            <div className="text-[10px] font-medium mt-1 text-slate-400">
+            <div className="text-[10px] font-medium mt-1 text-[#718096]">
               {entry.rankingSource === 'benchmarked' ? 'Verified score' : 'Provisional'}
             </div>
           </div>
         </div>
 
-        <p className="text-[11px] text-slate-500 font-mono truncate mt-2.5" title={entry.modelId}>
+        <p className="text-[11px] text-[#718096] font-mono truncate mt-2.5" title={entry.modelId}>
           {entry.modelId}
         </p>
 
-        <div className="mt-3.5 pt-3 border-t border-white/[0.07] grid grid-cols-3 gap-2 text-[11px]">
+        <div className="mt-3.5 pt-3 border-t border-[#E3EAF1] grid grid-cols-3 gap-2 text-[11px]">
           <div>
-            <div className="text-slate-500">Speed</div>
-            <div className="text-slate-200 font-medium tabular-nums mt-0.5">
+            <div className="text-[#718096]">Speed</div>
+            <div className="text-[#172033] font-medium tabular-nums mt-0.5">
               {entry.latencyMs !== null ? formatLatency(entry.latencyMs) : 'Unmeasured'}
             </div>
           </div>
           <div>
-            <div className="text-slate-500">Cost</div>
+            <div className="text-[#718096]">Cost</div>
             <div
               className={`font-medium tabular-nums mt-0.5 ${
-                entry.isFree === true ? 'text-emerald-300' : 'text-slate-200'
+                entry.isFree === true ? 'text-emerald-700' : 'text-[#172033]'
               }`}
             >
               {formatCostCell(entry)}
             </div>
           </div>
           <div>
-            <div className="text-slate-500">Status</div>
+            <div className="text-[#718096]">Status</div>
             <div className={`font-medium mt-0.5 truncate ${STATUS_TEXT_CLASS[entry.lifecycleStatus]}`}>
               {STATUS_LABELS[entry.lifecycleStatus]}
             </div>
           </div>
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+        <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#718096]">
           <span className="truncate">
             {entry.contextLength ? `${formatContext(entry.contextLength)} ctx` : entry.comparableGroup}
             {entry.reliabilityScore !== null ? ` · ${entry.reliabilityScore}% rel` : ''}
@@ -355,7 +355,7 @@ function PodiumCard({
       >
         <div className="flex items-center gap-1.5 text-xs font-semibold">
           {position === 1 ? (
-            <Trophy className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+            <Trophy className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
           ) : (
             <Award className={`w-4 h-4 ${medalColor} shrink-0`} aria-hidden="true" />
           )}
@@ -363,7 +363,7 @@ function PodiumCard({
             {position === 1 ? 'Rank #1 Leader' : position === 2 ? 'Runner-Up' : 'Third Place'}
           </span>
         </div>
-        <span className="text-[11px] text-slate-400 tabular-nums">
+        <span className="text-[11px] text-[#718096] tabular-nums">
           {entry.sampleCount > 0 ? `${entry.sampleCount} runs` : 'Unbenchmarked'}
         </span>
       </div>
@@ -537,19 +537,19 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
   const sortIndicator = (field: AiHuntLeaderboardSortField) => {
     if (sortBy !== field) return <ArrowUpDown className="w-3 h-3 text-slate-600" aria-hidden="true" />;
     return sortDir === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-violet-300" aria-hidden="true" />
+      <ArrowUp className="w-3 h-3 text-[#1599D6]" aria-hidden="true" />
     ) : (
-      <ArrowDown className="w-3 h-3 text-violet-300" aria-hidden="true" />
+      <ArrowDown className="w-3 h-3 text-[#1599D6]" aria-hidden="true" />
     );
   };
 
   return (
-    <div className="rankings-page-enter min-h-full bg-[#090812] text-slate-100 overflow-x-clip">
+    <div className="rankings-page-enter min-h-full bg-[#F5F8FC] text-[#172033] overflow-x-clip">
       <div className="relative max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-24 md:pb-8 space-y-6">
         {/* Soft Ambient Depth Backdrop */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-full max-w-[780px] h-[260px] rounded-full bg-violet-700/14 blur-[120px]"
+          className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-full max-w-[780px] h-[260px] rounded-full bg-[#E5F4FC]/70 blur-[120px]"
         />
 
         {/* Header */}
@@ -558,21 +558,21 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
             <button
               type="button"
               onClick={onBackHome}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-violet-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#718096] hover:text-[#1184BA] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Back to Home</span>
             </button>
 
             <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400/25 via-violet-500/25 to-purple-700/35 border border-amber-300/30 flex items-center justify-center shrink-0">
-                <Trophy className="w-5 h-5 text-amber-300" aria-hidden="true" />
+              <span className="w-10 h-10 rounded-xl bg-[#E5F4FC] border border-[#B9E0F4] flex items-center justify-center shrink-0">
+                <Trophy className="w-5 h-5 text-[#1599D6]" aria-hidden="true" />
               </span>
               <div>
-                <h1 className="font-display font-bold text-2xl sm:text-3xl tracking-tight text-white">
+                <h1 className="font-display font-bold text-2xl sm:text-3xl tracking-tight text-[#172033]">
                   AI Rankings
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-400">
+                <p className="text-xs sm:text-sm text-[#718096]">
                   Live leaderboard of every AI model discovered by AI Hunt across all providers.
                 </p>
               </div>
@@ -586,7 +586,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
               disabled={snapBusy || loading}
               className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              <Camera className="w-3.5 h-3.5 text-violet-300" aria-hidden="true" />
+              <Camera className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
               <span>{snapBusy ? 'Saving...' : snapFeedback || 'Save Snapshot'}</span>
             </button>
 
@@ -595,7 +595,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
               onClick={() => setSnapshotsOpen((v) => !v)}
               className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
             >
-              <Clock className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
+              <Clock className="w-3.5 h-3.5 text-[#334155]" aria-hidden="true" />
               <span className="tabular-nums">History ({data?.snapshotsCount ?? 0})</span>
             </button>
 
@@ -624,47 +624,47 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
         {/* Compact Inventory Summary Strip (Hairline Dividers, Tabular Numerals) */}
         <section
           aria-label="Model Inventory Summary"
-          className="relative z-10 rounded-2xl border border-[#242040] bg-[#121024]/85 px-4 sm:px-5 py-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-y-3 gap-x-4"
+          className="relative z-10 rounded-2xl border border-[#E3EAF1] bg-white px-4 sm:px-5 py-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-y-3 gap-x-4 shadow-xs"
         >
           <div>
-            <div className="text-[11px] text-slate-400">Discovered</div>
-            <div className="font-display font-bold text-lg text-white tabular-nums mt-0.5">
+            <div className="text-[11px] text-[#718096]">Discovered</div>
+            <div className="font-display font-bold text-lg text-[#172033] tabular-nums mt-0.5">
               {data ? data.totalAllDiscovered : '—'}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-400">Accessible</div>
-            <div className="font-display font-bold text-lg text-slate-100 tabular-nums mt-0.5">
+            <div className="text-[11px] text-[#718096]">Accessible</div>
+            <div className="font-display font-bold text-lg text-[#172033] tabular-nums mt-0.5">
               {data ? data.statusCounts.accessible ?? 0 : '—'}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-400">Verified</div>
-            <div className="font-display font-bold text-lg text-violet-300 tabular-nums mt-0.5">
+            <div className="text-[11px] text-[#718096]">Verified</div>
+            <div className="font-display font-bold text-lg text-[#1599D6] tabular-nums mt-0.5">
               {data ? data.statusCounts.verified ?? 0 : '—'}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-400">Benchmarked</div>
-            <div className="font-display font-bold text-lg text-sky-300 tabular-nums mt-0.5">
+            <div className="text-[11px] text-[#718096]">Benchmarked</div>
+            <div className="font-display font-bold text-lg text-[#1599D6] tabular-nums mt-0.5">
               {data ? data.statusCounts.benchmarked ?? 0 : '—'}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-400">Approved</div>
-            <div className="font-display font-bold text-lg text-emerald-300 tabular-nums mt-0.5">
+            <div className="text-[11px] text-[#718096]">Approved</div>
+            <div className="font-display font-bold text-lg text-emerald-700 tabular-nums mt-0.5">
               {data ? data.statusCounts.approved ?? 0 : '—'}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-400">Free Models</div>
-            <div className="font-display font-bold text-lg text-emerald-200 tabular-nums mt-0.5">
+            <div className="text-[11px] text-[#718096]">Free Models</div>
+            <div className="font-display font-bold text-lg text-emerald-700 tabular-nums mt-0.5">
               {data ? data.pricingCounts.free : '—'}
             </div>
           </div>
           <div className="col-span-2 sm:col-span-1">
-            <div className="text-[11px] text-slate-400">Last Discovery</div>
-            <div className="text-xs font-medium text-slate-200 mt-1.5 truncate">
+            <div className="text-[11px] text-[#718096]">Last Discovery</div>
+            <div className="text-xs font-medium text-[#172033] mt-1.5 truncate">
               {data ? formatRelativeTime(data.lastDiscoveryAt) : '—'}
             </div>
           </div>
@@ -672,37 +672,37 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
 
         {/* Collapsible Historical Snapshots Drawer */}
         {snapshotsOpen && (
-          <section className="relative z-10 rounded-2xl border border-[#2C2750] bg-[#121024]/95 p-4 animate-ui-enter space-y-3">
+          <section className="relative z-10 rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF]/95 p-4 animate-ui-enter space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="font-display font-semibold text-sm text-white">
+                <h2 className="font-display font-semibold text-sm text-[#172033]">
                   Ranking Snapshots History
                 </h2>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[#718096]">
                   Rank movement arrows compare against persisted snapshots captured after discovery scans, benchmarks, or manual saves.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSnapshotsOpen(false)}
-                className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                className="text-xs text-[#718096] hover:text-[#172033] cursor-pointer"
               >
                 Close
               </button>
             </div>
             {data && data.recentSnapshots.length > 0 ? (
-              <div className="divide-y divide-white/[0.06] text-xs">
+              <div className="divide-y divide-[#E3EAF1] text-xs">
                 {data.recentSnapshots.map((s) => (
                   <div key={s.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-slate-200 font-medium">{s.reason}</span>
-                    <span className="text-slate-400 tabular-nums">
+                    <span className="text-[#172033] font-medium">{s.reason}</span>
+                    <span className="text-[#718096] tabular-nums">
                       {s.totalModels} models · {formatShortDate(s.createdAt)}
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-slate-400 py-2">
+              <p className="text-xs text-[#718096] py-2">
                 No historical snapshots saved yet. Click Save Snapshot above or run a discovery scan in AI Hunt to start tracking rank movement.
               </p>
             )}
@@ -724,12 +724,12 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                 onClick={() => handleCategoryChange(cat.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 border transition-all cursor-pointer tabular-nums ${
                   active
-                    ? 'bg-gradient-to-r from-violet-600/90 to-purple-600/90 text-white border-violet-400/50 shadow-[0_6px_18px_-6px_rgba(124,58,237,0.75)]'
-                    : 'bg-[#121024]/80 text-slate-300 border-[#242040] hover:border-violet-400/40 hover:text-white'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs'
+                    : 'bg-white text-[#172033] border-[#E3EAF1] hover:border-[#B9E0F4] hover:bg-[#E5F4FC] hover:text-[#1599D6]'
                 }`}
               >
                 <span>{cat.shortLabel}</span>
-                <span className={`text-[10px] ${active ? 'text-violet-100' : 'text-slate-500'}`}>
+                <span className={`text-[10px] ${active ? 'text-white/90' : 'text-[#718096]'}`}>
                   {count}
                 </span>
               </button>
@@ -739,9 +739,9 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
 
         {/* Error State */}
         {error && (
-          <div className="relative z-10 rounded-2xl border border-rose-500/35 bg-rose-950/25 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 text-sm text-rose-200">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="relative z-10 rounded-2xl border border-red-200 bg-red-50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-sm text-red-700">
+              <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{error}</span>
             </div>
             <button
@@ -758,11 +758,11 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
         {loading && !data && !error && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-              <div className="h-52 rounded-2xl bg-[#121024] border border-[#242040] animate-pulse md:order-1" />
-              <div className="h-64 rounded-2xl bg-[#16132b] border border-[#2C2750] animate-pulse md:order-2" />
-              <div className="h-44 rounded-2xl bg-[#121024] border border-[#242040] animate-pulse md:order-3" />
+              <div className="h-52 rounded-2xl bg-[#FFFFFF] border border-[#E3EAF1] animate-pulse md:order-1" />
+              <div className="h-64 rounded-2xl bg-[#FFFFFF] border border-[#E3EAF1] animate-pulse md:order-2" />
+              <div className="h-44 rounded-2xl bg-[#FFFFFF] border border-[#E3EAF1] animate-pulse md:order-3" />
             </div>
-            <div className="h-80 rounded-2xl bg-[#121024] border border-[#242040] animate-pulse" />
+            <div className="h-80 rounded-2xl bg-[#FFFFFF] border border-[#E3EAF1] animate-pulse" />
           </div>
         )}
 
@@ -770,19 +770,19 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
         {data && (
           <>
             {/* Active Category Description & Comparability Notice */}
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400 border-b border-white/[0.06] pb-3">
+            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#718096] border-b border-[#E3EAF1] pb-3">
               <div className="space-y-0.5">
-                <span className="text-slate-200 font-semibold">{data.categoryMeta.label}</span>
+                <span className="text-[#172033] font-semibold">{data.categoryMeta.label}</span>
                 <span className="mx-2 text-slate-600">·</span>
                 <span>{data.categoryMeta.description}</span>
               </div>
               <div className="shrink-0 text-[11px]">
                 {data.hasBenchmarkedModels ? (
-                  <span className="text-sky-300 font-medium">
+                  <span className="text-[#1599D6] font-medium">
                     Verified benchmarks active
                   </span>
                 ) : (
-                  <span className="text-amber-300/90 font-medium">
+                  <span className="text-amber-700 font-medium">
                     Provisional ranking (no benchmarks run in this category yet)
                   </span>
                 )}
@@ -790,7 +790,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
             </div>
 
             {data.comparabilityNotice && (
-              <div className="relative z-10 rounded-xl border border-violet-500/25 bg-violet-950/20 px-4 py-2.5 text-xs text-violet-200/90">
+              <div className="relative z-10 rounded-xl border border-[#B9E0F4] bg-[#E5F4FC] px-4 py-2.5 text-xs text-[#1599D6]">
                 {data.comparabilityNotice}
               </div>
             )}
@@ -816,13 +816,13 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
             <section
               ref={tableRef}
               aria-label="Complete Model Rankings"
-              className="relative z-10 rounded-2xl border border-[#242040] bg-[#121024]/90 overflow-hidden"
+              className="relative z-10 rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF]/90 overflow-hidden"
             >
-              <div className="p-3.5 sm:p-4 border-b border-white/[0.06] space-y-3">
+              <div className="p-3.5 sm:p-4 border-b border-[#E3EAF1] space-y-3">
                 <div className="flex flex-col lg:flex-row gap-2.5">
                   <div className="relative flex-1 min-w-[200px]">
                     <Search
-                      className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                       aria-hidden="true"
                     />
                     <input
@@ -831,7 +831,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                       onChange={(e) => setSearchInput(e.target.value)}
                       placeholder="Search models, IDs, providers, capabilities..."
                       aria-label="Search models"
-                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#0D0B1C] border border-[#2A2648] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-400/70"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#F5F8FC] border border-[#E3EAF1] text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                     />
                   </div>
 
@@ -843,7 +843,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                         setProviderFilter(e.target.value as AiHuntProvider | '');
                         setPage(1);
                       }}
-                      className="px-3 py-2 rounded-xl bg-[#0D0B1C] border border-[#2A2648] text-xs text-slate-200 focus:outline-none focus:border-violet-400/70 cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-[#F5F8FC] border border-[#E3EAF1] text-xs text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer"
                     >
                       <option value="">All Providers</option>
                       {Object.entries(data.providerCounts)
@@ -862,7 +862,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                         setPricingFilter(e.target.value as typeof pricingFilter);
                         setPage(1);
                       }}
-                      className="px-3 py-2 rounded-xl bg-[#0D0B1C] border border-[#2A2648] text-xs text-slate-200 focus:outline-none focus:border-violet-400/70 cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-[#F5F8FC] border border-[#E3EAF1] text-xs text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer"
                     >
                       <option value="all">All Pricing</option>
                       <option value="free">Free ({data.pricingCounts.free})</option>
@@ -877,7 +877,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                         setStatusFilter(e.target.value as typeof statusFilter);
                         setPage(1);
                       }}
-                      className="px-3 py-2 rounded-xl bg-[#0D0B1C] border border-[#2A2648] text-xs text-slate-200 focus:outline-none focus:border-violet-400/70 cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-[#F5F8FC] border border-[#E3EAF1] text-xs text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer"
                     >
                       <option value="all">All Status</option>
                       <option value="approved">Approved</option>
@@ -898,7 +898,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                         setSortDir(next === 'rank' || next === 'cost' || next === 'name' ? 'asc' : 'desc');
                         setPage(1);
                       }}
-                      className="px-3 py-2 rounded-xl bg-[#0D0B1C] border border-[#2A2648] text-xs text-slate-200 focus:outline-none focus:border-violet-400/70 cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-[#F5F8FC] border border-[#E3EAF1] text-xs text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer"
                     >
                       <option value="rank">Sort: Rank</option>
                       <option value="score">Sort: Overall Score</option>
@@ -914,19 +914,19 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                       onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
                       title={sortDir === 'asc' ? 'Ascending (click for descending)' : 'Descending (click for ascending)'}
                       aria-label={`Sort direction ${sortDir}`}
-                      className="px-2.5 py-2 rounded-xl bg-[#0D0B1C] border border-[#2A2648] text-xs text-slate-200 hover:border-violet-400/60 cursor-pointer inline-flex items-center gap-1"
+                      className="px-2.5 py-2 rounded-xl bg-[#F5F8FC] border border-[#E3EAF1] text-xs text-[#172033] hover:border-[#1599D6] cursor-pointer inline-flex items-center gap-1"
                     >
                       {sortDir === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-violet-300" aria-hidden="true" />
+                        <ArrowUp className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                       ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-violet-300" aria-hidden="true" />
+                        <ArrowDown className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                       )}
                       <span className="uppercase text-[11px]">{sortDir}</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#718096]">
                   <div className="flex flex-wrap items-center gap-4">
                     <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
                       <input
@@ -936,7 +936,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                           setIncludeAliases(e.target.checked);
                           setPage(1);
                         }}
-                        className="accent-violet-500 rounded [color-scheme:dark]"
+                        className="accent-[#1599D6] rounded [color-scheme:dark]"
                       />
                       <span>Include mirror aliases</span>
                     </label>
@@ -948,7 +948,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                           setIncludeDeprecated(e.target.checked);
                           setPage(1);
                         }}
-                        className="accent-violet-500 rounded [color-scheme:dark]"
+                        className="accent-[#1599D6] rounded [color-scheme:dark]"
                       />
                       <span>Include deprecated</span>
                     </label>
@@ -956,7 +956,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                       <button
                         type="button"
                         onClick={clearFilters}
-                        className="text-violet-300 hover:text-violet-200 font-medium cursor-pointer"
+                        className="text-[#1599D6] hover:text-[#1184BA] font-medium cursor-pointer"
                       >
                         Reset filters
                       </button>
@@ -974,7 +974,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                         setPageSize(Number(e.target.value));
                         setPage(1);
                       }}
-                      className="px-2 py-1 rounded-lg bg-[#0D0B1C] border border-[#2A2648] text-[11px] text-slate-200 cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-[#F5F8FC] border border-[#E3EAF1] text-[11px] text-[#172033] cursor-pointer"
                     >
                       <option value={25}>25 / page</option>
                       <option value={50}>50 / page</option>
@@ -988,10 +988,10 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
               {/* Table */}
               {data.items.length === 0 ? (
                 <div className="py-14 px-6 text-center space-y-2">
-                  <p className="font-display font-semibold text-base text-slate-200">
+                  <p className="font-display font-semibold text-base text-[#172033]">
                     No models match this view
                   </p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[#718096]">
                     {hasActiveFilters
                       ? 'Try clearing search or filter constraints to see all discovered models.'
                       : 'Run a discovery scan inside AI Hunt to populate models for this category.'}
@@ -1018,12 +1018,12 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                 <div key={`tbl-${category}-${page}-${sortBy}-${sortDir}`} className="rankings-row-enter overflow-x-auto">
                   <table className="w-full text-left border-collapse min-w-[820px]">
                     <thead>
-                      <tr className="border-b border-white/[0.06] text-[11px] font-semibold text-slate-400 uppercase tracking-wider bg-[#0F0D1E]/70">
+                      <tr className="border-b border-[#E3EAF1] text-[11px] font-semibold text-[#718096] uppercase tracking-wider bg-[#F5F8FC]/70">
                         <th className="py-3 pl-4 pr-2 w-20">
                           <button
                             type="button"
                             onClick={() => handleSort('rank')}
-                            className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+                            className="inline-flex items-center gap-1 hover:text-[#172033] cursor-pointer"
                           >
                             <span>Rank</span>
                             {sortIndicator('rank')}
@@ -1033,7 +1033,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                           <button
                             type="button"
                             onClick={() => handleSort('name')}
-                            className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+                            className="inline-flex items-center gap-1 hover:text-[#172033] cursor-pointer"
                           >
                             <span>Model</span>
                             {sortIndicator('name')}
@@ -1044,7 +1044,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                           <button
                             type="button"
                             onClick={() => handleSort('score')}
-                            className="inline-flex items-center gap-1 hover:text-white cursor-pointer ml-auto"
+                            className="inline-flex items-center gap-1 hover:text-[#172033] cursor-pointer ml-auto"
                           >
                             <span>Score</span>
                             {sortIndicator('score')}
@@ -1054,7 +1054,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                           <button
                             type="button"
                             onClick={() => handleSort('quality')}
-                            className="inline-flex items-center gap-1 hover:text-white cursor-pointer ml-auto"
+                            className="inline-flex items-center gap-1 hover:text-[#172033] cursor-pointer ml-auto"
                           >
                             <span>Quality</span>
                             {sortIndicator('quality')}
@@ -1064,7 +1064,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                           <button
                             type="button"
                             onClick={() => handleSort('speed')}
-                            className="inline-flex items-center gap-1 hover:text-white cursor-pointer ml-auto"
+                            className="inline-flex items-center gap-1 hover:text-[#172033] cursor-pointer ml-auto"
                           >
                             <span>Speed</span>
                             {sortIndicator('speed')}
@@ -1074,7 +1074,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                           <button
                             type="button"
                             onClick={() => handleSort('cost')}
-                            className="inline-flex items-center gap-1 hover:text-white cursor-pointer ml-auto"
+                            className="inline-flex items-center gap-1 hover:text-[#172033] cursor-pointer ml-auto"
                           >
                             <span>Cost</span>
                             {sortIndicator('cost')}
@@ -1084,7 +1084,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                           <button
                             type="button"
                             onClick={() => handleSort('reliability')}
-                            className="inline-flex items-center gap-1 hover:text-white cursor-pointer ml-auto"
+                            className="inline-flex items-center gap-1 hover:text-[#172033] cursor-pointer ml-auto"
                           >
                             <span>Rel.</span>
                             {sortIndicator('reliability')}
@@ -1093,7 +1093,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                         <th className="py-3 pl-3 pr-4">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/[0.05] text-xs">
+                    <tbody className="divide-y divide-[#E3EAF1] text-xs">
                       {data.items.map((entry) => {
                         const expanded = expandedKey === entry.modelKey;
                         return (
@@ -1103,8 +1103,8 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                               onClick={() => setExpandedKey(expanded ? null : entry.modelKey)}
                               className={`cursor-pointer transition-colors ${
                                 expanded
-                                  ? 'bg-violet-600/[0.11]'
-                                  : 'hover:bg-white/[0.03]'
+                                  ? 'bg-[#E5F4FC]'
+                                  : 'hover:bg-[#E5F4FC]'
                               }`}
                             >
                               <td className="py-3 pl-4 pr-2 align-middle">
@@ -1112,13 +1112,13 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                   <span
                                     className={`font-display font-bold tabular-nums w-7 ${
                                       entry.rank === 1
-                                        ? 'text-amber-300'
+                                        ? 'text-amber-700'
                                         : entry.rank === 2
-                                        ? 'text-slate-200'
+                                        ? 'text-[#172033]'
                                         : entry.rank === 3
                                         ? 'text-amber-500'
                                         : entry.rank !== null
-                                        ? 'text-slate-300'
+                                        ? 'text-[#334155]'
                                         : 'text-slate-600 font-normal'
                                     }`}
                                   >
@@ -1132,21 +1132,21 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                 <div className="flex items-center gap-2 min-w-0">
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5">
-                                      <span className="font-semibold text-white truncate">
+                                      <span className="font-semibold text-[#172033] truncate">
                                         {entry.displayName}
                                       </span>
                                       {entry.isChampion && (
-                                        <span className="text-[10px] font-semibold text-amber-300 shrink-0">
+                                        <span className="text-[10px] font-semibold text-amber-700 shrink-0">
                                           · Champ
                                         </span>
                                       )}
                                       {entry.isManualOverride && (
-                                        <span className="text-[10px] font-semibold text-violet-300 shrink-0">
+                                        <span className="text-[10px] font-semibold text-[#1599D6] shrink-0">
                                           · Pinned
                                         </span>
                                       )}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                                    <div className="text-[11px] text-[#718096] truncate mt-0.5">
                                       <span className="font-mono">{entry.modelId}</span>
                                       {entry.capabilitiesSummary.length > 0 && (
                                         <span> · {entry.capabilitiesSummary.slice(0, 3).join(' · ')}</span>
@@ -1154,7 +1154,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                     </div>
                                   </div>
                                   {expanded ? (
-                                    <ChevronUp className="w-3.5 h-3.5 text-slate-500 shrink-0 ml-auto" aria-hidden="true" />
+                                    <ChevronUp className="w-3.5 h-3.5 text-[#718096] shrink-0 ml-auto" aria-hidden="true" />
                                   ) : (
                                     <ChevronDown className="w-3.5 h-3.5 text-slate-600 shrink-0 ml-auto" aria-hidden="true" />
                                   )}
@@ -1164,17 +1164,17 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                               <td className="py-3 px-3 align-middle">
                                 <div className="flex items-center gap-2 whitespace-nowrap">
                                   <ProviderMark provider={entry.provider} />
-                                  <span className="text-slate-300">{entry.providerLabel}</span>
+                                  <span className="text-[#334155]">{entry.providerLabel}</span>
                                 </div>
                               </td>
 
                               <td className="py-3 px-3 align-middle text-right tabular-nums">
                                 {entry.overallScore !== null ? (
                                   <div>
-                                    <span className="font-display font-bold text-sm text-white">
+                                    <span className="font-display font-bold text-sm text-[#172033]">
                                       {entry.overallScore.toFixed(1)}
                                     </span>
-                                    <div className="text-[10px] text-slate-500">
+                                    <div className="text-[10px] text-[#718096]">
                                       {entry.rankingSource === 'benchmarked' ? 'Verified' : 'Provisional'}
                                     </div>
                                   </div>
@@ -1185,9 +1185,9 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
 
                               <td className="py-3 px-3 align-middle text-right tabular-nums">
                                 {entry.qualityScore !== null ? (
-                                  <span className="text-sky-300 font-medium">{entry.qualityScore.toFixed(1)}</span>
+                                  <span className="text-[#1599D6] font-medium">{entry.qualityScore.toFixed(1)}</span>
                                 ) : entry.provisionalQualityScore !== null ? (
-                                  <span className="text-slate-400" title="Provisional capability estimate (not yet benchmarked)">
+                                  <span className="text-[#718096]" title="Provisional capability estimate (not yet benchmarked)">
                                     ~{entry.provisionalQualityScore}
                                   </span>
                                 ) : (
@@ -1195,7 +1195,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                 )}
                               </td>
 
-                              <td className="py-3 px-3 align-middle text-right tabular-nums text-slate-300">
+                              <td className="py-3 px-3 align-middle text-right tabular-nums text-[#334155]">
                                 {entry.latencyMs !== null ? (
                                   formatLatency(entry.latencyMs)
                                 ) : (
@@ -1207,10 +1207,10 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                 <span
                                   className={
                                     entry.isFree === true
-                                      ? 'text-emerald-300 font-medium'
+                                      ? 'text-emerald-700 font-medium'
                                       : entry.isFree === false
-                                      ? 'text-slate-200'
-                                      : 'text-slate-500'
+                                      ? 'text-[#172033]'
+                                      : 'text-[#718096]'
                                   }
                                 >
                                   {formatCostCell(entry)}
@@ -1222,10 +1222,10 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                   <span
                                     className={
                                       entry.reliabilityScore >= 95
-                                        ? 'text-emerald-300'
+                                        ? 'text-emerald-700'
                                         : entry.reliabilityScore >= 80
-                                        ? 'text-amber-300'
-                                        : 'text-rose-400'
+                                        ? 'text-amber-700'
+                                        : 'text-red-700'
                                     }
                                   >
                                     {entry.reliabilityScore}%
@@ -1239,21 +1239,21 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                 <div className={`font-medium ${STATUS_TEXT_CLASS[entry.lifecycleStatus]}`}>
                                   {STATUS_LABELS[entry.lifecycleStatus]}
                                 </div>
-                                <div className="text-[10px] text-slate-500">
+                                <div className="text-[10px] text-[#718096]">
                                   {entry.accessibleWithKey ? 'API key ready' : 'No key'}
                                 </div>
                               </td>
                             </tr>
 
                             {expanded && (
-                              <tr className="bg-[#0E0C1D]/90">
+                              <tr className="bg-[#F5F8FC]/90">
                                 <td colSpan={9} className="px-4 sm:px-6 py-4 text-xs">
                                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                     <div className="md:col-span-2 space-y-2">
-                                      <p className="text-slate-300 leading-relaxed">
+                                      <p className="text-[#334155] leading-relaxed">
                                         {entry.description || 'No description provided by the provider catalog.'}
                                       </p>
-                                      <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
+                                      <div className="text-[11px] text-[#718096] flex flex-wrap gap-x-3 gap-y-1">
                                         <span>Group: {entry.comparableGroup}</span>
                                         <span>· Context: {formatContext(entry.contextLength)}</span>
                                         <span>· Confidence: {Math.round(entry.researchConfidence * 100)}%</span>
@@ -1261,20 +1261,20 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                         {entry.releaseDate && <span>· Released: {entry.releaseDate}</span>}
                                       </div>
                                       {entry.championTasks.length > 0 && (
-                                        <div className="text-[11px] text-amber-300">
+                                        <div className="text-[11px] text-amber-700">
                                           Active champion for: {entry.championTasks.join(', ')}
                                         </div>
                                       )}
                                       {entry.isAliasOrDuplicateOf && (
-                                        <div className="text-[11px] text-slate-400">
+                                        <div className="text-[11px] text-[#718096]">
                                           Mirror alias of: <span className="font-mono">{entry.isAliasOrDuplicateOf}</span>
                                         </div>
                                       )}
                                     </div>
-                                    <div className="space-y-1.5 text-[11px] text-slate-400 md:border-l md:border-white/[0.06] md:pl-4">
+                                    <div className="space-y-1.5 text-[11px] text-[#718096] md:border-l md:border-white/[0.06] md:pl-4">
                                       <div className="flex justify-between">
                                         <span>Input price / 1M</span>
-                                        <span className="text-slate-200 tabular-nums">
+                                        <span className="text-[#172033] tabular-nums">
                                           {entry.promptPricePerMillionUsd !== null
                                             ? `$${entry.promptPricePerMillionUsd.toFixed(3)}`
                                             : '—'}
@@ -1282,7 +1282,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                       </div>
                                       <div className="flex justify-between">
                                         <span>Output price / 1M</span>
-                                        <span className="text-slate-200 tabular-nums">
+                                        <span className="text-[#172033] tabular-nums">
                                           {entry.completionPricePerMillionUsd !== null
                                             ? `$${entry.completionPricePerMillionUsd.toFixed(3)}`
                                             : '—'}
@@ -1290,15 +1290,15 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                                       </div>
                                       <div className="flex justify-between">
                                         <span>Discovered</span>
-                                        <span className="text-slate-200">{formatShortDate(entry.discoveredAt)}</span>
+                                        <span className="text-[#172033]">{formatShortDate(entry.discoveredAt)}</span>
                                       </div>
                                       <div className="flex justify-between">
                                         <span>Last verified</span>
-                                        <span className="text-slate-200">{formatShortDate(entry.lastVerifiedAt)}</span>
+                                        <span className="text-[#172033]">{formatShortDate(entry.lastVerifiedAt)}</span>
                                       </div>
                                       <div className="flex justify-between">
                                         <span>Last benchmarked</span>
-                                        <span className="text-slate-200">{formatShortDate(entry.lastBenchmarkedAt)}</span>
+                                        <span className="text-[#172033]">{formatShortDate(entry.lastBenchmarkedAt)}</span>
                                       </div>
                                     </div>
                                   </div>
@@ -1315,7 +1315,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
 
               {/* Pagination Footer */}
               {data.totalPages > 1 && (
-                <div className="px-4 py-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 bg-[#0F0D1E]/50">
+                <div className="px-4 py-3 border-t border-[#E3EAF1] flex flex-wrap items-center justify-between gap-3 text-xs text-[#718096] bg-[#F5F8FC]/50">
                   <span className="tabular-nums">
                     Page {data.page} of {data.totalPages} · {data.total} models
                   </span>
@@ -1324,7 +1324,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                       type="button"
                       disabled={data.page <= 1}
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#2A2648] bg-[#0D0B1C] text-slate-200 hover:border-violet-400/60 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] text-[#172033] hover:border-[#1599D6] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Prev</span>
@@ -1337,8 +1337,8 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                         onClick={() => setPage(num)}
                         className={`min-w-[32px] px-2 py-1.5 rounded-lg border tabular-nums cursor-pointer transition-colors ${
                           num === data.page
-                            ? 'bg-violet-600 text-white border-violet-400/60 font-semibold'
-                            : 'bg-[#0D0B1C] border-[#2A2648] text-slate-300 hover:border-violet-400/50'
+                            ? 'bg-[#1599D6] text-white border-[#B9E0F4] font-semibold'
+                            : 'bg-[#F5F8FC] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6]'
                         }`}
                       >
                         {num}
@@ -1349,7 +1349,7 @@ export function AiRankingsPage({ onBackHome, onOpenAiHunt }: AiRankingsPageProps
                       type="button"
                       disabled={data.page >= data.totalPages}
                       onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#2A2648] bg-[#0D0B1C] text-slate-200 hover:border-violet-400/60 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] text-[#172033] hover:border-[#1599D6] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <span>Next</span>
                       <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />

@@ -89,13 +89,13 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
   };
 
   return (
-    <div className="space-y-3 pt-4 border-t border-[#262344]">
+    <div className="space-y-3 pt-4 border-t border-[#E3EAF1]">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <span className="text-xs font-semibold text-slate-100 block">
+          <span className="text-xs font-semibold text-[#172033] block">
             Top Hook Banner
           </span>
-          <span className="text-[10px] text-slate-400 block leading-tight">
+          <span className="text-[10px] text-[#718096] block leading-tight">
             {cfg.animation === 'none'
               ? `Fixed header bar (${Math.round(cfg.widthPct)}% × ${cfg.heightPct.toFixed(1)}%)`
               : `Animated header bar (${Math.round(cfg.widthPct)}% × ${cfg.heightPct.toFixed(1)}%)`}
@@ -108,7 +108,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
           aria-label="Toggle Top Hook Banner"
           onClick={toggleEnabled}
           className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
-            cfg.enabled ? 'bg-violet-600' : 'bg-[#312C56]'
+            cfg.enabled ? 'bg-[#1599D6]' : 'bg-[#E3EAF1]'
           }`}
         >
           <span
@@ -120,13 +120,13 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
       </div>
 
       {cfg.enabled && (
-        <div className="space-y-3 rounded-lg border border-[#262344] bg-[#1B1833]/75 p-2.5 animate-ui-list">
+        <div className="space-y-3 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA]/75 p-2.5 animate-ui-list">
           {/* Hook Text */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="gaming-hook-banner-text"
-                className="text-[11px] font-medium text-slate-300"
+                className="text-[11px] font-medium text-[#334155]"
               >
                 Hook Text (2 lines supported)
               </label>
@@ -138,7 +138,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                       text: formatHookLinesFromText(clip.hook || clip.title || ''),
                     })
                   }
-                  className="inline-flex items-center gap-1 text-[10px] font-medium text-violet-300 hover:text-violet-200 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[10px] font-medium text-[#1599D6] hover:text-[#1184BA] cursor-pointer"
                   title="Fill from clip hook"
                 >
                   <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
@@ -154,7 +154,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                         patchCfg({ text: formatHookLinesFromText(firstOst) });
                       }
                     }}
-                    className="inline-flex items-center gap-1 text-[10px] font-medium text-violet-300 hover:text-violet-200 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-[#1599D6] hover:text-[#1184BA] cursor-pointer"
                     title="Fill from active On-Screen Text"
                   >
                     <span>Use On-Screen</span>
@@ -165,8 +165,8 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   onClick={() => patchCfg({ uppercase: !cfg.uppercase })}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-all ${
                     cfg.uppercase
-                      ? 'bg-violet-600 text-white border-violet-500'
-                      : 'bg-[#141226] text-slate-400 border-[#312C56] hover:text-slate-100'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                      : 'bg-[#FFFFFF] text-[#718096] border-[#E3EAF1] hover:text-[#172033]'
                   }`}
                 >
                   AA
@@ -180,7 +180,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
               value={cfg.text}
               onChange={(e) => patchCfg({ text: e.target.value })}
               placeholder={"POV: WHEN YOU CAN'T CONTROL\nYOUR RAGE"}
-              className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 resize-none"
+              className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs font-semibold text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6] resize-none"
             />
           </div>
 
@@ -189,7 +189,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
             <div className="space-y-1">
               <label
                 htmlFor="gaming-hook-banner-font"
-                className="block text-[10px] font-medium text-slate-400"
+                className="block text-[10px] font-medium text-[#718096]"
               >
                 Font Family
               </label>
@@ -199,7 +199,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                 onChange={(e) =>
                   patchCfg({ fontFamily: e.target.value as GamingHookBannerFont })
                 }
-                className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2 py-1.5 text-[11px] font-medium text-slate-100 focus:outline-none focus:border-violet-500"
+                className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 py-1.5 text-[11px] font-medium text-[#172033] focus:outline-none focus:border-[#1599D6]"
               >
                 {FONT_OPTIONS.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -209,7 +209,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
               </select>
             </div>
             <div className="space-y-1">
-              <span className="block text-[10px] font-medium text-slate-400">
+              <span className="block text-[10px] font-medium text-[#718096]">
                 Weight
               </span>
               <div className="grid grid-cols-3 gap-1">
@@ -220,8 +220,8 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                     onClick={() => patchCfg({ fontWeight: w.id })}
                     className={`py-1.5 px-1 rounded-md text-[10px] font-semibold border cursor-pointer transition-all ${
                       cfg.fontWeight === w.id
-                        ? 'bg-violet-600 text-white border-violet-500'
-                        : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                        : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                     }`}
                   >
                     {w.label === 'ExtraBold' ? 'ExBold' : w.label === 'SemiBold' ? 'Semi' : 'Bold'}
@@ -234,7 +234,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
           {/* Text Alignment & Colors */}
           <div className="grid grid-cols-3 gap-2">
             <div className="space-y-1">
-              <span className="block text-[10px] font-medium text-slate-400">
+              <span className="block text-[10px] font-medium text-[#718096]">
                 Align
               </span>
               <div className="grid grid-cols-3 gap-1">
@@ -247,8 +247,8 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                     onClick={() => patchCfg({ textAlign: id })}
                     className={`p-1.5 rounded-md border flex items-center justify-center cursor-pointer transition-all ${
                       cfg.textAlign === id
-                        ? 'bg-violet-600 text-white border-violet-500'
-                        : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                        : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                     }`}
                   >
                     <Icon className="w-3 h-3" aria-hidden="true" />
@@ -260,11 +260,11 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
             <div className="space-y-1">
               <label
                 htmlFor="gaming-hook-text-color"
-                className="block text-[10px] font-medium text-slate-400"
+                className="block text-[10px] font-medium text-[#718096]"
               >
                 Text Color
               </label>
-              <div className="flex items-center gap-1 rounded-md border border-[#312C56] bg-[#0F0E1E] px-1.5 py-1">
+              <div className="flex items-center gap-1 rounded-md border border-[#E3EAF1] bg-[#F5F8FC] px-1.5 py-1">
                 <input
                   id="gaming-hook-text-color"
                   type="color"
@@ -272,7 +272,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   onChange={(e) => patchCfg({ textColor: e.target.value })}
                   className="w-5 h-5 rounded border-0 p-0 cursor-pointer bg-transparent shrink-0"
                 />
-                <span className="text-[10px] font-mono text-slate-200 truncate">
+                <span className="text-[10px] font-mono text-[#172033] truncate">
                   {cfg.textColor}
                 </span>
               </div>
@@ -281,11 +281,11 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
             <div className="space-y-1">
               <label
                 htmlFor="gaming-hook-bg-color"
-                className="block text-[10px] font-medium text-slate-400"
+                className="block text-[10px] font-medium text-[#718096]"
               >
                 Banner Bg
               </label>
-              <div className="flex items-center gap-1 rounded-md border border-[#312C56] bg-[#0F0E1E] px-1.5 py-1">
+              <div className="flex items-center gap-1 rounded-md border border-[#E3EAF1] bg-[#F5F8FC] px-1.5 py-1">
                 <input
                   id="gaming-hook-bg-color"
                   type="color"
@@ -293,7 +293,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   onChange={(e) => patchCfg({ backgroundColor: e.target.value })}
                   className="w-5 h-5 rounded border-0 p-0 cursor-pointer bg-transparent shrink-0"
                 />
-                <span className="text-[10px] font-mono text-slate-200 truncate">
+                <span className="text-[10px] font-mono text-[#172033] truncate">
                   {cfg.backgroundColor}
                 </span>
               </div>
@@ -304,7 +304,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
           <div className="grid grid-cols-3 gap-2">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-slate-400">Size</span>
+                <span className="text-[#718096]">Size</span>
                 <CompactNumberInput
                   ariaLabel="Banner font size number"
                   value={cfg.fontSize}
@@ -323,13 +323,13 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                 step={1}
                 value={cfg.fontSize}
                 onChange={(e) => patchCfg({ fontSize: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
 
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-slate-400">Space</span>
+                <span className="text-[#718096]">Space</span>
                 <CompactNumberInput
                   ariaLabel="Banner letter spacing number"
                   value={cfg.letterSpacing}
@@ -348,13 +348,13 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                 step={0.01}
                 value={cfg.letterSpacing}
                 onChange={(e) => patchCfg({ letterSpacing: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
 
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-slate-400">Gap</span>
+                <span className="text-[#718096]">Gap</span>
                 <CompactNumberInput
                   ariaLabel="Banner line spacing number"
                   value={cfg.lineSpacing}
@@ -373,15 +373,15 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                 step={0.02}
                 value={cfg.lineSpacing}
                 onChange={(e) => patchCfg({ lineSpacing: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
           </div>
 
           {/* Dimensions & X/Y Position */}
-          <div className="space-y-2 pt-2 border-t border-[#262344]">
+          <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-slate-300">
+              <span className="text-[10px] font-semibold text-[#334155]">
                 Banner Width, Height &amp; Position
               </span>
               <button
@@ -394,7 +394,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                     yPct: 0,
                   })
                 }
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-violet-300 hover:text-violet-200 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-[#1599D6] hover:text-[#1184BA] cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
                 <span>Reset Size &amp; Pos</span>
@@ -404,7 +404,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">Width</span>
+                  <span className="text-[#718096]">Width</span>
                   <CompactNumberInput
                     ariaLabel="Banner width percentage number"
                     value={cfg.widthPct}
@@ -424,13 +424,13 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   step={1}
                   value={Math.min(250, Math.max(1, cfg.widthPct))}
                   onChange={(e) => patchCfg({ widthPct: Number(e.target.value) })}
-                  className="w-full accent-violet-500 cursor-pointer"
+                  className="w-full accent-[#1599D6] cursor-pointer"
                 />
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">Height</span>
+                  <span className="text-[#718096]">Height</span>
                   <CompactNumberInput
                     ariaLabel="Banner height percentage number"
                     value={cfg.heightPct}
@@ -450,13 +450,13 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   step={0.5}
                   value={Math.min(150, Math.max(1, cfg.heightPct))}
                   onChange={(e) => patchCfg({ heightPct: Number(e.target.value) })}
-                  className="w-full accent-violet-500 cursor-pointer"
+                  className="w-full accent-[#1599D6] cursor-pointer"
                 />
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">X Offset</span>
+                  <span className="text-[#718096]">X Offset</span>
                   <CompactNumberInput
                     ariaLabel="Banner X position number"
                     value={cfg.xPct}
@@ -476,13 +476,13 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   step={0.5}
                   value={Math.min(100, Math.max(-100, cfg.xPct))}
                   onChange={(e) => patchCfg({ xPct: Number(e.target.value) })}
-                  className="w-full accent-violet-500 cursor-pointer"
+                  className="w-full accent-[#1599D6] cursor-pointer"
                 />
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">Y Offset</span>
+                  <span className="text-[#718096]">Y Offset</span>
                   <CompactNumberInput
                     ariaLabel="Banner Y position number"
                     value={cfg.yPct}
@@ -502,20 +502,20 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   step={0.5}
                   value={Math.min(100, Math.max(0, cfg.yPct))}
                   onChange={(e) => patchCfg({ yPct: Number(e.target.value) })}
-                  className="w-full accent-violet-500 cursor-pointer"
+                  className="w-full accent-[#1599D6] cursor-pointer"
                 />
               </div>
             </div>
           </div>
 
           {/* Banner Animation Style & Speed */}
-          <div className="space-y-2 pt-2 border-t border-[#262344]">
+          <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-slate-300">
+              <span className="text-[10px] font-semibold text-[#334155]">
                 Hook Animation
               </span>
               {cfg.animation !== 'none' && (
-                <span className="text-[10px] font-mono tabular-nums text-violet-300">
+                <span className="text-[10px] font-mono tabular-nums text-[#1599D6]">
                   {cfg.animationDuration.toFixed(2)}s
                 </span>
               )}
@@ -528,8 +528,8 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   onClick={() => patchCfg({ animation: opt.id })}
                   className={`py-1.5 px-1.5 rounded-md text-[10px] font-semibold border cursor-pointer transition-all ${
                     cfg.animation === opt.id
-                      ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
-                      : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+                      : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                   }`}
                 >
                   {opt.label}
@@ -539,7 +539,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
             {cfg.animation !== 'none' && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">Entrance Duration</span>
+                  <span className="text-[#718096]">Entrance Duration</span>
                   <CompactNumberInput
                     ariaLabel="Banner animation duration number"
                     value={cfg.animationDuration}
@@ -561,16 +561,16 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                   onChange={(e) =>
                     patchCfg({ animationDuration: Number(e.target.value) })
                   }
-                  className="w-full accent-violet-500 cursor-pointer"
+                  className="w-full accent-[#1599D6] cursor-pointer"
                 />
               </div>
             )}
           </div>
 
           {/* Timing: Start & Duration */}
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-slate-300">
+              <span className="text-[10px] font-semibold text-[#334155]">
                 Timing Window
               </span>
               <button
@@ -578,15 +578,15 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                 onClick={() => patchCfg({ startTime: 0, duration: 0 })}
                 className={`text-[10px] font-medium cursor-pointer ${
                   cfg.startTime === 0 && isFullClipDuration
-                    ? 'text-violet-300 font-semibold underline'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? 'text-[#1599D6] font-semibold underline'
+                    : 'text-[#718096] hover:text-[#172033]'
                 }`}
               >
                 Full Clip ({clipDur.toFixed(1)}s)
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <label className="flex items-center justify-between gap-1.5 bg-[#0F0E1E] border border-[#312C56] rounded px-2 py-1 text-slate-400">
+              <label className="flex items-center justify-between gap-1.5 bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1 text-[#718096]">
                 <span>Start (s)</span>
                 <input
                   type="number"
@@ -599,10 +599,10 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                       startTime: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="w-14 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+                  className="w-14 bg-transparent text-right font-mono text-[#172033] tabular-nums focus:outline-none"
                 />
               </label>
-              <label className="flex items-center justify-between gap-1.5 bg-[#0F0E1E] border border-[#312C56] rounded px-2 py-1 text-slate-400">
+              <label className="flex items-center justify-between gap-1.5 bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1 text-[#718096]">
                 <span>Dur (s)</span>
                 <input
                   type="number"
@@ -616,7 +616,7 @@ export const GamingHookBannerControls: React.FC<GamingHookBannerControlsProps> =
                       duration: val >= clipDur - windowRange.start - 0.05 ? 0 : val,
                     });
                   }}
-                  className="w-14 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+                  className="w-14 bg-transparent text-right font-mono text-[#172033] tabular-nums focus:outline-none"
                 />
               </label>
             </div>

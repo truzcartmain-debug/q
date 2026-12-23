@@ -93,18 +93,18 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
         aria-modal="true"
         aria-label="Streamer Split Area Crop"
         onClick={(e) => e.stopPropagation()}
-        className="animate-ui-modal w-full max-w-2xl rounded-2xl border border-[#312C56] bg-[#110F22] shadow-2xl overflow-hidden"
+        className="animate-ui-modal w-full max-w-2xl rounded-2xl border border-[#E3EAF1] bg-[#F5F8FC] shadow-2xl overflow-hidden"
       >
-        <div className="px-5 py-3.5 border-b border-[#252142] flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-[#E3EAF1] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Crop className="w-4 h-4 text-violet-400" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-white">Select Split-Screen Crop Area</h2>
+            <Crop className="w-4 h-4 text-[#1599D6]" aria-hidden="true" />
+            <h2 className="text-sm font-bold text-[#172033]">Select Split-Screen Crop Area</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close crop modal"
-            className="w-8 h-8 rounded-lg border border-[#262244] bg-[#181530] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] text-[#718096] hover:text-[#172033] flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -112,14 +112,14 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
 
         <div className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-xl border border-[#28234A] bg-[#0C0A18] p-1">
+            <div className="inline-flex rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-1">
               <button
                 type="button"
                 onClick={() => setTarget('top')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                   target === 'top'
-                    ? 'bg-violet-600 text-white'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#1599D6] text-white'
+                    : 'text-[#718096] hover:text-[#172033]'
                 }`}
               >
                 Top Facecam Area
@@ -129,8 +129,8 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
                 onClick={() => setTarget('bottom')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                   target === 'bottom'
-                    ? 'bg-violet-600 text-white'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#1599D6] text-white'
+                    : 'text-[#718096] hover:text-[#172033]'
                 }`}
               >
                 Bottom Gameplay / Main Area
@@ -165,7 +165,7 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
               if (dragging) updateFromPointer(e.clientX, e.clientY);
             }}
             onPointerUp={() => setDragging(false)}
-            className="relative w-full aspect-video rounded-xl overflow-hidden border border-[#2C2750] bg-black select-none cursor-crosshair"
+            className="relative w-full aspect-video rounded-xl overflow-hidden border border-[#E3EAF1] bg-black select-none cursor-crosshair"
           >
             <video
               ref={videoRef}
@@ -178,7 +178,7 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
             />
             <div className="absolute inset-0 bg-black/35 pointer-events-none" />
             <div
-              className="absolute border-2 border-violet-400 bg-violet-500/15 shadow-[0_0_0_9999px_rgba(0,0,0,0.42)] rounded-md pointer-events-none transition-[left,top,width,height] duration-75"
+              className="absolute border-2 border-[#1599D6] bg-[#E5F4FC] shadow-[0_0_0_9999px_rgba(0,0,0,0.42)] rounded-md pointer-events-none transition-[left,top,width,height] duration-75"
               style={{
                 left: `${boxLeftPct}%`,
                 top: `${boxTopPct}%`,
@@ -186,7 +186,7 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
                 height: `${boxHeightPct}%`,
               }}
             >
-              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-violet-600 text-[10px] font-semibold text-white">
+              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#1599D6] text-[10px] font-semibold text-white">
                 {target === 'top' ? 'Facecam Crop' : 'Gameplay Crop'}
               </span>
             </div>
@@ -195,9 +195,9 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
           {/* Fine Sliders */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <label className="space-y-1">
-              <span className="flex items-center justify-between text-slate-300">
+              <span className="flex items-center justify-between text-[#334155]">
                 <span>Center X</span>
-                <span className="font-mono text-violet-300">{Math.round(activeCrop.x * 100)}%</span>
+                <span className="font-mono text-[#1599D6]">{Math.round(activeCrop.x * 100)}%</span>
               </span>
               <input
                 type="range"
@@ -208,13 +208,13 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
                 onChange={(e) =>
                   setActiveCrop((prev) => ({ ...prev, x: Number(e.target.value) }))
                 }
-                className="w-full accent-violet-500"
+                className="w-full accent-[#1599D6]"
               />
             </label>
             <label className="space-y-1">
-              <span className="flex items-center justify-between text-slate-300">
+              <span className="flex items-center justify-between text-[#334155]">
                 <span>Center Y</span>
-                <span className="font-mono text-violet-300">{Math.round(activeCrop.y * 100)}%</span>
+                <span className="font-mono text-[#1599D6]">{Math.round(activeCrop.y * 100)}%</span>
               </span>
               <input
                 type="range"
@@ -225,16 +225,16 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
                 onChange={(e) =>
                   setActiveCrop((prev) => ({ ...prev, y: Number(e.target.value) }))
                 }
-                className="w-full accent-violet-500"
+                className="w-full accent-[#1599D6]"
               />
             </label>
             <label className="space-y-1">
-              <span className="flex items-center justify-between text-slate-300">
+              <span className="flex items-center justify-between text-[#334155]">
                 <span className="inline-flex items-center gap-1">
-                  <ZoomIn className="w-3 h-3 text-violet-400" aria-hidden="true" />
+                  <ZoomIn className="w-3 h-3 text-[#1599D6]" aria-hidden="true" />
                   Zoom
                 </span>
-                <span className="font-mono text-violet-300">{activeCrop.zoom.toFixed(2)}×</span>
+                <span className="font-mono text-[#1599D6]">{activeCrop.zoom.toFixed(2)}×</span>
               </span>
               <input
                 type="range"
@@ -245,12 +245,12 @@ export const AreaCropModal: React.FC<AreaCropModalProps> = ({
                 onChange={(e) =>
                   setActiveCrop((prev) => ({ ...prev, zoom: Number(e.target.value) }))
                 }
-                className="w-full accent-violet-500"
+                className="w-full accent-[#1599D6]"
               />
             </label>
           </div>
 
-          <div className="pt-2 border-t border-[#252142] flex items-center justify-end gap-2">
+          <div className="pt-2 border-t border-[#E3EAF1] flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}

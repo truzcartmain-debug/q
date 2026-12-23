@@ -46,10 +46,10 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
   };
 
   return (
-    <div className={compact ? 'space-y-2' : 'space-y-2.5 rounded-lg border border-[#262344] bg-[#1B1833]/75 p-2.5'}>
+    <div className={compact ? 'space-y-2' : 'space-y-2.5 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA]/75 p-2.5'}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-100">Word / Phrase Controller</span>
-        <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+        <span className="text-xs font-semibold text-[#172033]">Word / Phrase Controller</span>
+        <span className="text-[10px] font-mono text-[#718096] tabular-nums">
           {effectiveMax === 1 ? '1 word/beat' : `Max ${effectiveMax}w`}
           {clip.captions.length > 0 ? ` · ${phraseCount} beats` : ''}
         </span>
@@ -69,8 +69,8 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
           }
           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap border ${
             currentMode === 'phrase'
-              ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
-              : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+              ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs shadow-slate-200/60'
+              : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
           }`}
         >
           Phrase (Max {currentMode === 'phrase' ? effectiveMax : clip.captionMaxWords && clip.captionMaxWords >= 2 ? clampCaptionMaxWords(clip.captionMaxWords) : 4} words)
@@ -85,8 +85,8 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
           }
           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap border ${
             currentMode === 'single-word'
-              ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
-              : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+              ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs shadow-slate-200/60'
+              : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
           }`}
         >
           Single Word (1)
@@ -95,7 +95,7 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
 
       <div className="space-y-1.5 pt-0.5">
         <div className="flex items-center justify-between text-[11px]">
-          <span className="font-medium text-slate-300">Max Words Per Phrase</span>
+          <span className="font-medium text-[#334155]">Max Words Per Phrase</span>
           <CompactNumberInput
             ariaLabel="Maximum words per subtitle phrase"
             value={effectiveMax}
@@ -115,7 +115,7 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
           step={1}
           value={effectiveMax}
           onChange={(e) => setMaxWords(Number(e.target.value))}
-          className="w-full accent-violet-500 cursor-pointer"
+          className="w-full accent-[#1599D6] cursor-pointer"
         />
         <div className="grid grid-cols-7 gap-1">
           {QUICK_WORD_COUNTS.map((n) => {
@@ -128,8 +128,8 @@ export const WordPhraseController: React.FC<WordPhraseControllerProps> = ({
                 onClick={() => setMaxWords(n)}
                 className={`py-1 rounded text-[11px] font-mono transition-all cursor-pointer border ${
                   active
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
-                    : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs shadow-slate-200/60'
+                    : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
                 }`}
               >
                 {n}

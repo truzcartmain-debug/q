@@ -145,14 +145,14 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
   const activeSocialCaption = clip.socialCaption || '';
 
   return (
-    <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-3">
+    <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-xs font-bold text-slate-50 flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+            <Sparkles className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
             <span>Title &amp; Caption Generator</span>
           </h3>
-          <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+          <p className="text-[11px] text-[#718096] mt-0.5 leading-snug">
             Generate viral video titles, post captions &amp; hashtags for this clip.
           </p>
         </div>
@@ -161,8 +161,8 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
           onClick={() => setIncludeHashtags((v) => !v)}
           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer shrink-0 transition-all ${
             includeHashtags
-              ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/50'
-              : 'bg-[#1B1833] text-slate-400 border-[#312C56] hover:text-slate-100'
+              ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+              : 'bg-[#F0F5FA] text-[#718096] border-[#E3EAF1] hover:text-[#172033]'
           }`}
         >
           <Hash className="w-2.5 h-2.5" aria-hidden="true" />
@@ -171,14 +171,14 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
       </div>
 
       {/* Current Clip Title + Social Post Caption */}
-      <div className="space-y-2 rounded-lg border border-[#262344] bg-[#1B1833]/75 p-2.5">
+      <div className="space-y-2 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA]/75 p-2.5">
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2 text-[11px]">
-            <label htmlFor="score-clip-title-input" className="font-semibold text-slate-200">
+            <label htmlFor="score-clip-title-input" className="font-semibold text-[#172033]">
               Clip Title
             </label>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+              <span className="font-mono text-[10px] text-[#718096] tabular-nums">
                 {clip.title.length} chars
               </span>
               {clip.title.trim() && (
@@ -199,7 +199,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                       });
                       setAppliedNote('Clip title pushed to On-Screen Text.');
                     }}
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
                     title="Push clip title to On-Screen Text overlay"
                   >
                     <Type className="w-2.5 h-2.5" aria-hidden="true" />
@@ -210,7 +210,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                     onClick={() =>
                       sendTextToHookBar(clip.title, undefined, 'Clip title put into Hook Bar.')
                     }
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-300 hover:text-violet-200 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#1599D6] hover:text-[#1184BA] cursor-pointer"
                     title="Put clip title into Top Hook Bar"
                   >
                     <Gamepad2 className="w-2.5 h-2.5" aria-hidden="true" />
@@ -221,12 +221,12 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
               <button
                 type="button"
                 onClick={() => markCopied('active-title', clip.title)}
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-slate-100 cursor-pointer"
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#718096] hover:text-[#172033] cursor-pointer"
               >
                 {copiedKey === 'active-title' ? (
                   <>
-                    <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                    <span className="text-emerald-300">Copied</span>
+                    <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                    <span className="text-emerald-700">Copied</span>
                   </>
                 ) : (
                   <>
@@ -243,29 +243,29 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
             value={clip.title}
             onChange={(e) => onUpdateClip({ title: e.target.value })}
             placeholder="Enter a scroll-stopping clip title..."
-            className="w-full rounded-md border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+            className="w-full rounded-md border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs font-medium text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
           />
         </div>
 
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2 text-[11px]">
-            <label htmlFor="score-social-caption-input" className="font-semibold text-slate-200">
+            <label htmlFor="score-social-caption-input" className="font-semibold text-[#172033]">
               Post Caption &amp; Hashtags
             </label>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+              <span className="font-mono text-[10px] text-[#718096] tabular-nums">
                 {activeSocialCaption.length} chars
               </span>
               {activeSocialCaption.trim() && (
                 <button
                   type="button"
                   onClick={() => markCopied('active-caption', activeSocialCaption)}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-slate-100 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#718096] hover:text-[#172033] cursor-pointer"
                 >
                   {copiedKey === 'active-caption' ? (
                     <>
-                      <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                      <span className="text-emerald-300">Copied</span>
+                      <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                      <span className="text-emerald-700">Copied</span>
                     </>
                   ) : (
                     <>
@@ -283,7 +283,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
             value={activeSocialCaption}
             onChange={(e) => onUpdateClip({ socialCaption: e.target.value })}
             placeholder="Generate or write your post caption + hashtags for Shorts, Reels, or TikTok..."
-            className="w-full rounded-md border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 resize-y"
+            className="w-full rounded-md border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6] resize-y"
           />
         </div>
       </div>
@@ -305,8 +305,8 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
               onClick={() => setPlatform(p.id)}
               className={`py-1 px-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border transition-all ${
                 platform === p.id
-                  ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
-                  : 'bg-[#1B1833] text-slate-400 border-[#312C56] hover:text-slate-100 hover:border-violet-400/50'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs shadow-slate-200/60'
+                  : 'bg-[#F0F5FA] text-[#718096] border-[#E3EAF1] hover:text-[#172033] hover:border-[#1599D6]'
               }`}
             >
               {p.label}
@@ -330,8 +330,8 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
               onClick={() => setTone(t.id)}
               className={`py-1.5 px-1 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap border transition-all ${
                 tone === t.id
-                  ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
-                  : 'bg-[#1B1833] text-slate-400 border-[#312C56] hover:text-slate-100 hover:border-violet-400/50'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs shadow-slate-200/60'
+                  : 'bg-[#F0F5FA] text-[#718096] border-[#E3EAF1] hover:text-[#172033] hover:border-[#1599D6]'
               }`}
             >
               {t.label}
@@ -339,11 +339,11 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
           ))}
         </div>
 
-        <div className="flex items-center gap-2 rounded-lg border border-[#312C56] bg-[#1B1833] px-2.5 py-1.5">
-          <Globe className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-2 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] px-2.5 py-1.5">
+          <Globe className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
           <label
             htmlFor="score-title-language-select"
-            className="text-[11px] font-medium text-slate-300 shrink-0"
+            className="text-[11px] font-medium text-[#334155] shrink-0"
           >
             Language
           </label>
@@ -351,13 +351,13 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
             id="score-title-language-select"
             value={outputLanguage}
             onChange={(e) => setOutputLanguage(e.target.value as SubtitleLanguage)}
-            className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
+            className="flex-1 min-w-0 bg-transparent text-xs font-medium text-[#172033] focus:outline-none cursor-pointer"
           >
             {CONTENT_LANGUAGE_OPTIONS.map((lang) => (
               <option
                 key={lang.id}
                 value={lang.id}
-                className="bg-[#141226] text-slate-100"
+                className="bg-[#FFFFFF] text-[#172033]"
               >
                 {lang.label}
               </option>
@@ -371,7 +371,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
           value={customFocus}
           onChange={(e) => setCustomFocus(e.target.value)}
           placeholder="Optional focus (e.g. twist ending, funny reaction, tutorial)..."
-          className="w-full rounded-lg border border-[#312C56] bg-[#1B1833] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 focus:bg-[#231F42]"
+          className="w-full rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6] focus:bg-[#F0F5FA]"
         />
 
         <button
@@ -385,13 +385,13 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
         </button>
 
         {appliedNote && (
-          <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300 font-medium animate-ui-list">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 font-medium animate-ui-list">
             <span>{appliedNote}</span>
             {onOpenHookBar && (
               <button
                 type="button"
                 onClick={onOpenHookBar}
-                className="underline font-semibold text-violet-300 hover:text-violet-200 shrink-0 cursor-pointer"
+                className="underline font-semibold text-[#1599D6] hover:text-[#1184BA] shrink-0 cursor-pointer"
               >
                 Open Hook Bar
               </button>
@@ -414,27 +414,27 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
               <div
                 key={idx}
                 style={{ animationDelay: `${idx * 45}ms` }}
-                className="rounded-lg border border-[#262344] bg-[#1B1833]/85 p-2.5 space-y-2 ui-card-hover animate-ui-list"
+                className="rounded-lg border border-[#E3EAF1] bg-[#F0F5FA]/85 p-2.5 space-y-2 ui-card-hover animate-ui-list"
               >
-                <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
-                  <span className="font-semibold text-violet-300 truncate">{opt.angle}</span>
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#718096]">
+                  <span className="font-semibold text-[#1599D6] truncate">{opt.angle}</span>
                   <span>Option {idx + 1}</span>
                 </div>
 
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#718096]">
                       Title
                     </span>
                     <button
                       type="button"
                       onClick={() => markCopied(`opt-title-${idx}`, opt.title)}
-                      className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[10px] font-medium text-[#718096] hover:text-[#172033] cursor-pointer"
                     >
                       {copiedKey === `opt-title-${idx}` ? (
                         <>
-                          <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                          <span className="text-emerald-300">Copied</span>
+                          <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                          <span className="text-emerald-700">Copied</span>
                         </>
                       ) : (
                         <>
@@ -450,18 +450,18 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                 {fullCaption && (
                   <div className="space-y-0.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#718096]">
                         Post Caption
                       </span>
                       <button
                         type="button"
                         onClick={() => markCopied(`opt-cap-${idx}`, fullCaption)}
-                        className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-[#718096] hover:text-[#172033] cursor-pointer"
                       >
                         {copiedKey === `opt-cap-${idx}` ? (
                           <>
-                            <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                            <span className="text-emerald-300">Copied</span>
+                            <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                            <span className="text-emerald-700">Copied</span>
                           </>
                         ) : (
                           <>
@@ -471,7 +471,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                         )}
                       </button>
                     </div>
-                    <p className="text-[11px] text-slate-300 leading-relaxed whitespace-pre-line bg-[#0F0E1E] border border-[#262344] rounded px-2 py-1.5">
+                    <p className="text-[11px] text-[#334155] leading-relaxed whitespace-pre-line bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1.5">
                       {fullCaption}
                     </p>
                   </div>
@@ -479,18 +479,18 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
 
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#718096]">
                       On-Screen Text
                     </span>
                     <button
                       type="button"
                       onClick={() => markCopied(`opt-os-${idx}`, effectiveOnScreen)}
-                      className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[10px] font-medium text-[#718096] hover:text-[#172033] cursor-pointer"
                     >
                       {copiedKey === `opt-os-${idx}` ? (
                         <>
-                          <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                          <span className="text-emerald-300">Copied</span>
+                          <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                          <span className="text-emerald-700">Copied</span>
                         </>
                       ) : (
                         <>
@@ -500,7 +500,7 @@ export const ScoreTitleCaptionGenerator: React.FC<ScoreTitleCaptionGeneratorProp
                       )}
                     </button>
                   </div>
-                  <p className="text-xs font-semibold text-slate-100 leading-snug bg-[#0F0E1E] border border-[#262344] rounded px-2 py-1.5">
+                  <p className="text-xs font-semibold text-[#172033] leading-snug bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1.5">
                     {effectiveOnScreen}
                   </p>
                 </div>

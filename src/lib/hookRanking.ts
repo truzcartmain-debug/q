@@ -225,22 +225,22 @@ export function getHookScoreTone(hookScore: number): {
     return {
       isPriority: true,
       label: 'Priority Hook',
-      textClass: 'text-emerald-300',
-      barClass: 'bg-emerald-400',
+      textClass: 'text-emerald-700',
+      barClass: 'bg-emerald-500',
     };
   }
   if (hookScore >= 65) {
     return {
       isPriority: false,
       label: 'Strong Hook',
-      textClass: 'text-violet-300',
-      barClass: 'bg-violet-500',
+      textClass: 'text-[#1599D6]',
+      barClass: 'bg-[#1599D6]',
     };
   }
   return {
     isPriority: false,
     label: 'Standard Hook',
-    textClass: 'text-amber-300',
-    barClass: 'bg-amber-400',
+    textClass: 'text-amber-700',
+    barClass: 'bg-amber-500',
   };
 }

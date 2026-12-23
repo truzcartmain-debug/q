@@ -382,13 +382,13 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
 
   const ringClass = (anchorId: string) =>
     highlightedToolAnchor === anchorId
-      ? 'border-violet-400 ring-2 ring-violet-500/45 bg-[#191536]'
-      : 'border-[#252142] bg-[#131126]';
+      ? 'border-[#1599D6] ring-2 ring-[#1599D6]/35 bg-[#FFFFFF]'
+      : 'border-[#E3EAF1] bg-[#FFFFFF]';
 
   return (
-    <div className="rounded-2xl border border-[#252142] bg-[#100E20] p-4 space-y-4">
+    <div className="rounded-2xl border border-[#E3EAF1] bg-[#F5F8FC] p-4 space-y-4">
       {/* Top Row: Tool Search + Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#211D3B] pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E3EAF1] pb-3">
         <div className="flex flex-wrap gap-1">
           {TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
@@ -399,8 +399,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 onClick={() => onTabChange(id)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                   active
-                    ? 'bg-violet-600 text-white shadow-sm'
-                    : 'bg-[#17142C] text-slate-300 hover:text-white border border-[#282348]'
+                    ? 'bg-[#1599D6] text-white shadow-sm'
+                    : 'bg-[#FFFFFF] text-[#334155] hover:text-[#172033] border border-[#E3EAF1]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -424,8 +424,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
         <div id="tool-podcast-speakers" className={`rounded-xl border p-4 space-y-4 ${ringClass('tool-podcast-speakers')}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-bold text-white">Speakers &amp; Stage Framing</h3>
-              <p className="text-[11px] text-slate-400">
+              <h3 className="text-xs font-bold text-[#172033]">Speakers &amp; Stage Framing</h3>
+              <p className="text-[11px] text-[#718096]">
                 Tune anchor X/Y/Zoom close-ups for each host or guest.
               </p>
             </div>
@@ -454,8 +454,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 onClick={() => onSelectSpeaker(spk.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer flex items-center gap-1.5 ${
                   selectedSpeaker?.id === spk.id
-                    ? 'bg-violet-600 border-violet-400 text-white'
-                    : 'bg-[#181530] border-[#2C2750] text-slate-300'
+                    ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                    : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                 }`}
               >
                 <span
@@ -468,34 +468,34 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
           </div>
 
           {selectedSpeaker && (
-            <div className="space-y-3 pt-2 border-t border-[#221E3D]">
+            <div className="space-y-3 pt-2 border-t border-[#E3EAF1]">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <label className="space-y-1">
-                  <span className="text-slate-300">Speaker Label</span>
+                  <span className="text-[#334155]">Speaker Label</span>
                   <input
                     type="text"
                     value={selectedSpeaker.label}
                     onChange={(e) => updateSpeaker(selectedSpeaker.id, { label: e.target.value })}
-                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-slate-100"
+                    className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-[#172033]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-slate-300">Role</span>
+                  <span className="text-[#334155]">Role</span>
                   <input
                     type="text"
                     value={selectedSpeaker.role || ''}
                     placeholder="Host / Guest"
                     onChange={(e) => updateSpeaker(selectedSpeaker.id, { role: e.target.value })}
-                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-slate-100"
+                    className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-[#172033]"
                   />
                 </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <label className="space-y-1">
-                  <span className="flex justify-between text-slate-300">
+                  <span className="flex justify-between text-[#334155]">
                     <span>Anchor X</span>
-                    <span className="font-mono text-violet-300">
+                    <span className="font-mono text-[#1599D6]">
                       {Math.round(selectedSpeaker.regionX * 100)}%
                     </span>
                   </span>
@@ -508,13 +508,13 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     onChange={(e) =>
                       updateSpeaker(selectedSpeaker.id, { regionX: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500"
+                    className="w-full accent-[#1599D6]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="flex justify-between text-slate-300">
+                  <span className="flex justify-between text-[#334155]">
                     <span>Anchor Y</span>
-                    <span className="font-mono text-violet-300">
+                    <span className="font-mono text-[#1599D6]">
                       {Math.round(selectedSpeaker.regionY * 100)}%
                     </span>
                   </span>
@@ -527,13 +527,13 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     onChange={(e) =>
                       updateSpeaker(selectedSpeaker.id, { regionY: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500"
+                    className="w-full accent-[#1599D6]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="flex justify-between text-slate-300">
+                  <span className="flex justify-between text-[#334155]">
                     <span>Close-up Zoom</span>
-                    <span className="font-mono text-violet-300">
+                    <span className="font-mono text-[#1599D6]">
                       {selectedSpeaker.regionZoom.toFixed(2)}×
                     </span>
                   </span>
@@ -546,7 +546,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     onChange={(e) =>
                       updateSpeaker(selectedSpeaker.id, { regionZoom: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500"
+                    className="w-full accent-[#1599D6]"
                   />
                 </label>
               </div>
@@ -561,19 +561,19 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
           <div id="tool-podcast-camera" className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-camera')}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-bold text-white">Auto Camera Cuts &amp; Face Tracking</h3>
-                <p className="text-[11px] text-slate-400">
+                <h3 className="text-xs font-bold text-[#172033]">Auto Camera Cuts &amp; Face Tracking</h3>
+                <p className="text-[11px] text-[#718096]">
                   Control dynamic push-in zoom and camera shot transitions.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs text-[#172033] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={Boolean(short.fx.faceTrackingZoom)}
                   onChange={(e) =>
                     onUpdateShort({ fx: { ...short.fx, faceTrackingZoom: e.target.checked } })
                   }
-                  className="accent-violet-500 w-4 h-4"
+                  className="accent-[#1599D6] w-4 h-4"
                 />
                 Face-Track Push Zoom
               </label>
@@ -581,9 +581,9 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
 
             {short.fx.faceTrackingZoom && (
               <label className="block space-y-1 text-xs">
-                <span className="flex justify-between text-slate-300">
+                <span className="flex justify-between text-[#334155]">
                   <span>Auto Zoom Intensity</span>
-                  <span className="font-mono text-violet-300">
+                  <span className="font-mono text-[#1599D6]">
                     {Math.round((short.fx.autoZoomIntensity ?? 0.12) * 100)}%
                   </span>
                 </span>
@@ -598,7 +598,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       fx: { ...short.fx, autoZoomIntensity: Number(e.target.value) },
                     })
                   }
-                  className="w-full accent-violet-500"
+                  className="w-full accent-[#1599D6]"
                 />
               </label>
             )}
@@ -609,10 +609,10 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
               id="tool-podcast-shot-edit"
               className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-shot-edit')}`}
             >
-              <h4 className="text-xs font-bold text-white">Selected Camera Shot</h4>
+              <h4 className="text-xs font-bold text-[#172033]">Selected Camera Shot</h4>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <label className="space-y-1">
-                  <span className="text-slate-300">Shot Mode</span>
+                  <span className="text-[#334155]">Shot Mode</span>
                   <select
                     value={selectedShot.shotType}
                     onChange={(e) =>
@@ -620,7 +620,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                         shotType: e.target.value as PodcastCameraShotType,
                       })
                     }
-                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                    className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 text-[#172033]"
                   >
                     <option value="single-closeup">Single Close-Up</option>
                     <option value="two-speaker">Two-Speaker Split</option>
@@ -630,13 +630,13 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-slate-300">Primary Speaker</span>
+                  <span className="text-[#334155]">Primary Speaker</span>
                   <select
                     value={selectedShot.primarySpeakerId}
                     onChange={(e) =>
                       updateShot(selectedShot.id, { primarySpeakerId: e.target.value })
                     }
-                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                    className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 text-[#172033]"
                   >
                     {speakers.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -647,7 +647,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-slate-300">Transition</span>
+                  <span className="text-[#334155]">Transition</span>
                   <select
                     value={selectedShot.transition}
                     onChange={(e) =>
@@ -655,7 +655,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                         transition: e.target.value as PodcastTransitionType,
                       })
                     }
-                    className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                    className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 text-[#172033]"
                   >
                     <option value="cut">Hard Cut</option>
                     <option value="crossfade">Crossfade</option>
@@ -675,15 +675,15 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             id="tool-podcast-voice-polish"
             className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-voice-polish')}`}
           >
-            <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
-              <Mic className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+            <h3 className="text-xs font-bold text-[#172033] flex items-center gap-1.5">
+              <Mic className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
               Voice Polish, Silence Removal &amp; Leveling
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="flex justify-between text-slate-300">
+                <span className="flex justify-between text-[#334155]">
                   <span>Voice Gain</span>
-                  <span className="font-mono text-violet-300">
+                  <span className="font-mono text-[#1599D6]">
                     {Math.round((short.fx.audioGain ?? 1) * 100)}%
                   </span>
                 </span>
@@ -696,13 +696,13 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   onChange={(e) =>
                     onUpdateShort({ fx: { ...short.fx, audioGain: Number(e.target.value) } })
                   }
-                  className="w-full accent-violet-500"
+                  className="w-full accent-[#1599D6]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="flex justify-between text-slate-300">
+                <span className="flex justify-between text-[#334155]">
                   <span>Noise Reduction</span>
-                  <span className="font-mono text-violet-300">
+                  <span className="font-mono text-[#1599D6]">
                     {Math.round((short.fx.noiseReduction ?? 0) * 100)}%
                   </span>
                 </span>
@@ -717,7 +717,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       fx: { ...short.fx, noiseReduction: Number(e.target.value) },
                     })
                   }
-                  className="w-full accent-violet-500"
+                  className="w-full accent-[#1599D6]"
                 />
               </label>
             </div>
@@ -730,7 +730,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
               ].map((opt) => (
                 <label
                   key={opt.key}
-                  className="inline-flex items-center gap-1.5 text-slate-200 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-[#172033] cursor-pointer"
                 >
                   <input
                     type="checkbox"
@@ -738,7 +738,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     onChange={(e) =>
                       onUpdateShort({ fx: { ...short.fx, [opt.key]: e.target.checked } })
                     }
-                    className="accent-violet-500"
+                    className="accent-[#1599D6]"
                   />
                   {opt.label}
                 </label>
@@ -751,7 +751,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-bgm')}`}
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-white">Background Music &amp; Ducking</span>
+              <span className="text-xs font-bold text-[#172033]">Background Music &amp; Ducking</span>
               <input
                 type="checkbox"
                 checked={Boolean(short.fx.backgroundMusicEnabled)}
@@ -764,15 +764,15 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     },
                   })
                 }
-                className="accent-violet-500 w-4 h-4"
+                className="accent-[#1599D6] w-4 h-4"
               />
             </div>
             {short.fx.backgroundMusicEnabled && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <label className="space-y-1">
-                  <span className="flex justify-between text-slate-300">
+                  <span className="flex justify-between text-[#334155]">
                     <span>Music Volume</span>
-                    <span className="font-mono text-violet-300">
+                    <span className="font-mono text-[#1599D6]">
                       {Math.round((short.fx.backgroundMusicVolume ?? 0.18) * 100)}%
                     </span>
                   </span>
@@ -787,13 +787,13 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                         fx: { ...short.fx, backgroundMusicVolume: Number(e.target.value) },
                       })
                     }
-                    className="w-full accent-violet-500"
+                    className="w-full accent-[#1599D6]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="flex justify-between text-slate-300">
+                  <span className="flex justify-between text-[#334155]">
                     <span>Voice Sidechain Ducking</span>
-                    <span className="font-mono text-violet-300">
+                    <span className="font-mono text-[#1599D6]">
                       {Math.round((short.fx.bgmDucking ?? 0.65) * 100)}%
                     </span>
                   </span>
@@ -808,7 +808,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                         fx: { ...short.fx, bgmDucking: Number(e.target.value) },
                       })
                     }
-                    className="w-full accent-violet-500"
+                    className="w-full accent-[#1599D6]"
                   />
                 </label>
               </div>
@@ -820,7 +820,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             className={`rounded-xl border p-4 space-y-2.5 ${ringClass('tool-podcast-sfx')}`}
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-white">Sound Effects Timeline</span>
+              <span className="text-xs font-bold text-[#172033]">Sound Effects Timeline</span>
               <button
                 type="button"
                 onClick={() => {
@@ -851,9 +851,9 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 {(short.fx.sfxCues || []).map((cue) => (
                   <div
                     key={cue.id}
-                    className="flex items-center justify-between rounded-lg bg-[#0E0C1D] border border-[#242042] px-2.5 py-1 text-[11px]"
+                    className="flex items-center justify-between rounded-lg bg-[#F5F8FC] border border-[#E3EAF1] px-2.5 py-1 text-[11px]"
                   >
-                    <span className="text-slate-200 truncate">
+                    <span className="text-[#172033] truncate">
                       {cue.name} @ {cue.start.toFixed(1)}s
                     </span>
                     <button
@@ -866,7 +866,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                           },
                         })
                       }
-                      className="text-slate-400 hover:text-red-300 cursor-pointer"
+                      className="text-[#718096] hover:text-red-800 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -880,8 +880,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             id="tool-podcast-color"
             className={`rounded-xl border p-4 space-y-2.5 ${ringClass('tool-podcast-color')}`}
           >
-            <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+            <h4 className="text-xs font-bold text-[#172033] flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
               Color Grading &amp; Clarity
             </h4>
             <div className="flex flex-wrap gap-1.5">
@@ -892,8 +892,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   onClick={() => onUpdateShort({ fx: { ...short.fx, colorGrade: g.id } })}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
                     (short.fx.colorGrade || 'none') === g.id
-                      ? 'bg-violet-600 border-violet-400 text-white'
-                      : 'bg-[#181530] border-[#2C2750] text-slate-300'
+                      ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                      : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155]'
                   }`}
                 >
                   {g.label}
@@ -912,8 +912,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-bold text-white">B-Roll Cutaways &amp; Stock Search</h3>
-              <p className="text-[11px] text-slate-400">
+              <h3 className="text-xs font-bold text-[#172033]">B-Roll Cutaways &amp; Stock Search</h3>
+              <p className="text-[11px] text-[#718096]">
                 Search stock media, generate AI 9:16 images, or upload custom cutaways.
               </p>
             </div>
@@ -941,15 +941,15 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
 
           {/* Stock Search */}
           <div className="flex gap-2">
-            <div className="flex-1 flex items-center gap-2 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5">
-              <Search className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <div className="flex-1 flex items-center gap-2 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5">
+              <Search className="w-3.5 h-3.5 text-[#718096]" aria-hidden="true" />
               <input
                 type="text"
                 value={stockQuery}
                 onChange={(e) => setStockQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void handleStockSearch()}
                 placeholder="Search Pexels, Pixabay, Wikimedia B-roll..."
-                className="w-full h-8 bg-transparent text-xs text-slate-100 focus:outline-none"
+                className="w-full h-8 bg-transparent text-xs text-[#172033] focus:outline-none"
               />
             </div>
             <button
@@ -970,14 +970,14 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   type="button"
                   onClick={() => void handleAttachStockItem(item)}
                   disabled={Boolean(fetchingStockId)}
-                  className="group relative rounded-lg overflow-hidden border border-[#2B264E] bg-[#0D0B1B] text-left cursor-pointer hover:border-violet-400"
+                  className="group relative rounded-lg overflow-hidden border border-[#E3EAF1] bg-[#F5F8FC] text-left cursor-pointer hover:border-[#1599D6]"
                 >
                   <img
                     src={item.previewThumbUrl}
                     alt={item.title}
                     className="w-full h-20 object-cover opacity-80 group-hover:opacity-100"
                   />
-                  <div className="p-1.5 text-[10px] text-slate-200 truncate">
+                  <div className="p-1.5 text-[10px] text-[#172033] truncate">
                     {fetchingStockId === item.id ? 'Downloading...' : item.title || item.provider}
                   </div>
                 </button>
@@ -992,7 +992,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
               value={aiImagePrompt}
               onChange={(e) => setAiImagePrompt(e.target.value)}
               placeholder="Generate AI 9:16 visual prompt (e.g. neon recording studio)..."
-              className="flex-1 h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+              className="flex-1 h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
             />
             <button
               type="button"
@@ -1003,19 +1003,19 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
               {generatingImage ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
               ) : (
-                <ImageIcon className="w-3.5 h-3.5 text-violet-300" aria-hidden="true" />
+                <ImageIcon className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
               )}
               AI Image
             </button>
           </div>
 
           {selectedBroll && (
-            <div className="rounded-lg border border-[#2B264E] bg-[#0F0D1E] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="min-w-0">
-                <div className="font-semibold text-white truncate">
+                <div className="font-semibold text-[#172033] truncate">
                   Active B-Roll: {selectedBroll.topic}
                 </div>
-                <div className="text-[11px] font-mono text-slate-400">
+                <div className="text-[11px] font-mono text-[#718096]">
                   {selectedBroll.start.toFixed(1)}s → {selectedBroll.end.toFixed(1)}s
                 </div>
               </div>
@@ -1026,7 +1026,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   onChange={(e) =>
                     updateBrollItem(selectedBroll.id, { enabled: e.target.checked })
                   }
-                  className="accent-violet-500"
+                  className="accent-[#1599D6]"
                 />
                 Enabled
               </label>
@@ -1042,8 +1042,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
           className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-subtitles')}`}
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-white">Karaoke Subtitles &amp; Glow</h3>
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer">
+            <h3 className="text-xs font-bold text-[#172033]">Karaoke Subtitles &amp; Glow</h3>
+            <label className="inline-flex items-center gap-1.5 text-xs text-[#172033] cursor-pointer">
               <input
                 type="checkbox"
                 checked={short.subtitles.enabled}
@@ -1052,7 +1052,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     subtitles: { ...short.subtitles, enabled: e.target.checked },
                   })
                 }
-                className="accent-violet-500"
+                className="accent-[#1599D6]"
               />
               Show Subtitles
             </label>
@@ -1060,7 +1060,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
             <label className="space-y-1">
-              <span className="text-slate-300">Font Family</span>
+              <span className="text-[#334155]">Font Family</span>
               <select
                 value={short.subtitles.fontFamily}
                 onChange={(e) =>
@@ -1071,7 +1071,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     },
                   })
                 }
-                className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 text-[#172033]"
               >
                 <option value="Noto Sans">Noto Sans</option>
                 <option value="Poppins">Poppins</option>
@@ -1083,7 +1083,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             </label>
 
             <label className="space-y-1">
-              <span className="text-slate-300">Highlight Motion</span>
+              <span className="text-[#334155]">Highlight Motion</span>
               <select
                 value={short.subtitles.highlightAnimation}
                 onChange={(e) =>
@@ -1094,7 +1094,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     },
                   })
                 }
-                className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 text-[#172033]"
               >
                 <option value="karaoke-color">Karaoke Color</option>
                 <option value="karaoke-pop">Karaoke Pop</option>
@@ -1104,9 +1104,9 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             </label>
 
             <label className="space-y-1">
-              <span className="flex justify-between text-slate-300">
+              <span className="flex justify-between text-[#334155]">
                 <span>Vertical Y</span>
-                <span className="font-mono text-violet-300">
+                <span className="font-mono text-[#1599D6]">
                   {Math.round(short.subtitles.verticalPosPct)}%
                 </span>
               </span>
@@ -1124,7 +1124,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     },
                   })
                 }
-                className="w-full accent-violet-500"
+                className="w-full accent-[#1599D6]"
               />
             </label>
           </div>
@@ -1146,7 +1146,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
               }
               className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer"
             >
-              <Wand2 className="w-3 h-3 text-violet-300" aria-hidden="true" />
+              <Wand2 className="w-3 h-3 text-[#1599D6]" aria-hidden="true" />
               Cinematic AE Glow
             </button>
             <button
@@ -1165,14 +1165,14 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
               }
               className="ui-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer"
             >
-              <Sparkles className="w-3 h-3 text-amber-300" aria-hidden="true" />
+              <Sparkles className="w-3 h-3 text-amber-700" aria-hidden="true" />
               Dual-Color Glow Mix
             </button>
           </div>
 
           {selectedTurn && (
-            <label className="block space-y-1 text-xs pt-2 border-t border-[#221E3D]">
-              <span className="text-slate-300">
+            <label className="block space-y-1 text-xs pt-2 border-t border-[#E3EAF1]">
+              <span className="text-[#334155]">
                 Edit Selected Dialogue Turn ({selectedTurn.start.toFixed(1)}s –{' '}
                 {selectedTurn.end.toFixed(1)}s)
               </span>
@@ -1188,7 +1188,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   });
                 }}
                 onSelect={() => onSelectTurn(selectedTurn.id)}
-                className="w-full rounded-lg border border-[#2D2852] bg-[#0E0C1D] p-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-2 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
               />
             </label>
           )}
@@ -1203,7 +1203,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-ai-copy')}`}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-white">AI Title, Hook &amp; Social Copy</h3>
+              <h3 className="text-xs font-bold text-[#172033]">AI Title, Hook &amp; Social Copy</h3>
               <button
                 type="button"
                 onClick={() => void handleGenerateCopy()}
@@ -1223,14 +1223,14 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
               value={short.title}
               onChange={(e) => onUpdateShort({ title: e.target.value })}
               placeholder="Short title"
-              className="w-full h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-xs text-slate-100"
+              className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-xs text-[#172033]"
             />
             {short.socialCaption && (
               <textarea
                 rows={2}
                 value={short.socialCaption}
                 onChange={(e) => onUpdateShort({ socialCaption: e.target.value })}
-                className="w-full rounded-lg border border-[#2D2852] bg-[#0E0C1D] p-2 text-xs text-slate-200"
+                className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-2 text-xs text-[#172033]"
               />
             )}
           </div>
@@ -1240,8 +1240,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             className={`rounded-xl border p-4 space-y-3 ${ringClass('tool-podcast-watermark')}`}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-white">Watermark &amp; Brand Kit</h3>
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer">
+              <h3 className="text-xs font-bold text-[#172033]">Watermark &amp; Brand Kit</h3>
+              <label className="inline-flex items-center gap-1.5 text-xs text-[#172033] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={short.watermark.enabled}
@@ -1250,7 +1250,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                       watermark: { ...short.watermark, enabled: e.target.checked },
                     })
                   }
-                  className="accent-violet-500"
+                  className="accent-[#1599D6]"
                 />
                 Enable Watermark
               </label>
@@ -1266,7 +1266,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   })
                 }
                 placeholder="Show Name"
-                className="h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-slate-100"
+                className="h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-[#172033]"
               />
               <input
                 type="text"
@@ -1277,7 +1277,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   })
                 }
                 placeholder="@handle"
-                className="h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-slate-100"
+                className="h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-[#172033]"
               />
               <select
                 value={short.watermark.position}
@@ -1289,7 +1289,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                     },
                   })
                 }
-                className="h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2 text-slate-100"
+                className="h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 text-[#172033]"
               >
                 <option value="above-subtitles">Above Subtitles</option>
                 <option value="below-subtitles">Below Subtitles</option>
@@ -1333,8 +1333,8 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-300">Position X</span>
-                      <span className="font-mono tabular-nums text-slate-400">{Math.round(wmX)}%</span>
+                      <span className="text-[#334155]">Position X</span>
+                      <span className="font-mono tabular-nums text-[#718096]">{Math.round(wmX)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1353,13 +1353,13 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                           },
                         })
                       }
-                      className="w-full accent-violet-500 cursor-pointer"
+                      className="w-full accent-[#1599D6] cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-300">Position Y</span>
-                      <span className="font-mono tabular-nums text-slate-400">{Math.round(wmY)}%</span>
+                      <span className="text-[#334155]">Position Y</span>
+                      <span className="font-mono tabular-nums text-[#718096]">{Math.round(wmY)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1378,7 +1378,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                           },
                         })
                       }
-                      className="w-full accent-violet-500 cursor-pointer"
+                      className="w-full accent-[#1599D6] cursor-pointer"
                     />
                   </div>
                 </div>
@@ -1407,7 +1407,7 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   onClick={() =>
                     onUpdateShort({ watermark: { ...short.watermark, logoDataUrl: undefined } })
                   }
-                  className="text-xs text-red-300 hover:text-red-200 cursor-pointer"
+                  className="text-xs text-red-700 hover:text-red-800 cursor-pointer"
                 >
                   Remove Logo
                 </button>
@@ -1415,14 +1415,14 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
             </div>
 
             {/* Saved Branding Presets */}
-            <div className="pt-2 border-t border-[#221E3D] space-y-2">
+            <div className="pt-2 border-t border-[#E3EAF1] space-y-2">
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={newPresetName}
                   onChange={(e) => setNewPresetName(e.target.value)}
                   placeholder="Save current branding as preset..."
-                  className="flex-1 h-8 rounded-lg border border-[#2D2852] bg-[#0E0C1D] px-2.5 text-xs text-slate-100"
+                  className="flex-1 h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-xs text-[#172033]"
                 />
                 <button
                   type="button"
@@ -1438,20 +1438,20 @@ export const PodcastInspectorPanels: React.FC<PodcastInspectorPanelsProps> = ({
                   {brandingPresets.map((bp) => (
                     <div
                       key={bp.id}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#2D2852] bg-[#181530] px-2 py-1 text-[11px]"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-2 py-1 text-[11px]"
                     >
                       <button
                         type="button"
                         onClick={() => onUpdateShort({ watermark: { ...bp.watermark } })}
-                        className="text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        className="text-[#172033] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Check className="w-3 h-3 text-violet-400" aria-hidden="true" />
+                        <Check className="w-3 h-3 text-[#1599D6]" aria-hidden="true" />
                         {bp.name}
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDeleteBrandingPreset(bp.id)}
-                        className="text-slate-500 hover:text-red-300 cursor-pointer"
+                        className="text-[#718096] hover:text-red-800 cursor-pointer"
                         aria-label={`Delete ${bp.name}`}
                       >
                         <Trash2 className="w-3 h-3" aria-hidden="true" />

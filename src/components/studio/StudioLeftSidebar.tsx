@@ -384,7 +384,7 @@ export function StudioLeftSidebar({
             <div
               role="tablist"
               aria-label="Media source sections"
-              className="grid grid-cols-3 gap-1 rounded-lg border border-[#242042] bg-[#131124] p-0.5"
+              className="grid grid-cols-3 gap-1 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-0.5"
             >
               {(
                 [
@@ -401,8 +401,8 @@ export function StudioLeftSidebar({
                   onClick={() => setMediaSubTab(sub.id)}
                   className={`py-1.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
                     mediaSubTab === sub.id
-                      ? 'bg-violet-600 text-white font-semibold'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-[#1599D6] text-white font-semibold'
+                      : 'text-[#718096] hover:text-[#172033]'
                   }`}
                 >
                   {sub.label}
@@ -412,15 +412,15 @@ export function StudioLeftSidebar({
 
             {mediaSubTab === 'assets' && (
               <div className="space-y-3">
-                <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
+                <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">Uploaded Video</span>
-                    <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                    <span className="text-xs font-semibold text-[#172033]">Uploaded Video</span>
+                    <span className="text-[10px] font-mono text-[#718096] tabular-nums">
                       {formatDurationLabel(project.duration)}
                     </span>
                   </div>
-                  <div className="rounded-lg border border-[#2D2850] bg-[#0B0A17] overflow-hidden">
-                    <div className="aspect-video bg-[#080712] relative flex items-center justify-center">
+                  <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] overflow-hidden">
+                    <div className="aspect-video bg-[#F5F8FC] relative flex items-center justify-center">
                       <img
                         src={apiUrl(
                           activeClip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`
@@ -437,10 +437,10 @@ export function StudioLeftSidebar({
                       </span>
                     </div>
                     <div className="p-2.5 space-y-1">
-                      <p className="text-xs font-semibold text-white truncate">
+                      <p className="text-xs font-semibold text-[#172033] truncate">
                         {project.originalName}
                       </p>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-[#718096]">
                         {project.transcript.length} transcript lines · {activeClip.aspectRatio}
                       </p>
                     </div>
@@ -450,7 +450,7 @@ export function StudioLeftSidebar({
                     <div className="space-y-1">
                       <label
                         htmlFor="left-media-project-switch"
-                        className="block text-[11px] font-medium text-slate-300"
+                        className="block text-[11px] font-medium text-[#334155]"
                       >
                         Switch Project Asset
                       </label>
@@ -458,7 +458,7 @@ export function StudioLeftSidebar({
                         id="left-media-project-switch"
                         value={project.id}
                         onChange={(e) => onSwitchProject(e.target.value)}
-                        className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
+                        className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer"
                       >
                         {allProjects.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -485,7 +485,7 @@ export function StudioLeftSidebar({
                       onClick={() => localImageInputRef.current?.click()}
                       className="ui-btn-secondary border py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <ImageIcon className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                      <ImageIcon className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                       <span>Add Image</span>
                     </button>
                     <input
@@ -502,9 +502,9 @@ export function StudioLeftSidebar({
                 </div>
 
                 {/* Project Assets Summary */}
-                <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+                <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-white">Project Assets</span>
+                    <span className="font-semibold text-[#172033]">Project Assets</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -518,22 +518,22 @@ export function StudioLeftSidebar({
                         );
                         onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
                       }}
-                      className="text-[11px] font-semibold text-violet-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" aria-hidden="true" />
                       <span>New Clip</span>
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-300">
-                    <div className="rounded-lg border border-[#262344] bg-[#0E0C1D] px-2.5 py-2">
-                      <span className="block text-[10px] text-slate-400">Source Frames</span>
-                      <span className="font-mono font-semibold text-white">
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-[#334155]">
+                    <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-2">
+                      <span className="block text-[10px] text-[#718096]">Source Frames</span>
+                      <span className="font-mono font-semibold text-[#172033]">
                         {project.width}×{project.height}
                       </span>
                     </div>
-                    <div className="rounded-lg border border-[#262344] bg-[#0E0C1D] px-2.5 py-2">
-                      <span className="block text-[10px] text-slate-400">Exports Ready</span>
-                      <span className="font-mono font-semibold text-white">
+                    <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-2">
+                      <span className="block text-[10px] text-[#718096]">Exports Ready</span>
+                      <span className="font-mono font-semibold text-[#172033]">
                         {exportsForProject.length}
                       </span>
                     </div>
@@ -553,7 +553,7 @@ export function StudioLeftSidebar({
                 >
                   <div className="relative flex-1 min-w-0">
                     <Search
-                      className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"
+                      className="w-3.5 h-3.5 text-[#718096] absolute left-2.5 top-1/2 -translate-y-1/2"
                       aria-hidden="true"
                     />
                     <input
@@ -562,7 +562,7 @@ export function StudioLeftSidebar({
                       value={stockQuery}
                       onChange={(e) => setStockQuery(e.target.value)}
                       placeholder="Search stock videos & photos..."
-                      className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#0B0A17] pl-8 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                      className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] pl-8 pr-2 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                     />
                   </div>
                   <button
@@ -580,7 +580,7 @@ export function StudioLeftSidebar({
                       key={tag}
                       type="button"
                       onClick={() => void runStockSearch(tag)}
-                      className="px-2 py-1 rounded-md border border-[#28244A] bg-[#141226] hover:border-violet-400/60 hover:text-white text-[11px] font-medium text-slate-300 cursor-pointer transition-colors"
+                      className="px-2 py-1 rounded-md border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] hover:text-[#172033] text-[11px] font-medium text-[#334155] cursor-pointer transition-colors"
                     >
                       {tag}
                     </button>
@@ -588,28 +588,28 @@ export function StudioLeftSidebar({
                 </div>
 
                 {stockNotice && (
-                  <p className="text-[11px] text-slate-400 leading-snug">{stockNotice}</p>
+                  <p className="text-[11px] text-[#718096] leading-snug">{stockNotice}</p>
                 )}
                 {stockError && (
                   <p
                     role="alert"
-                    className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-2.5 py-2"
+                    className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2"
                   >
                     {stockError}
                   </p>
                 )}
 
                 {previewStockItem && (
-                  <div className="rounded-xl border border-violet-500/50 bg-[#141226] p-2.5 space-y-2">
+                  <div className="rounded-xl border border-[#B9E0F4] bg-[#FFFFFF] p-2.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-white truncate">
+                      <span className="text-[11px] font-semibold text-[#172033] truncate">
                         {previewStockItem.title || previewStockItem.provider}
                       </span>
                       <button
                         type="button"
                         aria-label="Close stock preview"
                         onClick={() => setPreviewStockItem(null)}
-                        className="text-slate-400 hover:text-white cursor-pointer"
+                        className="text-[#718096] hover:text-[#172033] cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -669,14 +669,14 @@ export function StudioLeftSidebar({
                     {Array.from({ length: 6 }).map((_, idx) => (
                       <div
                         key={idx}
-                        className="aspect-video rounded-lg bg-[#141226] border border-[#232040] animate-pulse"
+                        className="aspect-video rounded-lg bg-[#FFFFFF] border border-[#E3EAF1] animate-pulse"
                       />
                     ))}
                   </div>
                 ) : stockResults.length === 0 ? (
-                  <div className="rounded-xl border border-[#262344] bg-[#141226] p-4 text-center space-y-2">
-                    <Video className="w-6 h-6 text-violet-400 mx-auto" aria-hidden="true" />
-                    <p className="text-xs text-slate-300">
+                  <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-4 text-center space-y-2">
+                    <Video className="w-6 h-6 text-[#1599D6] mx-auto" aria-hidden="true" />
+                    <p className="text-xs text-[#334155]">
                       Search royalty-free stock clips &amp; photos above.
                     </p>
                   </div>
@@ -685,12 +685,12 @@ export function StudioLeftSidebar({
                     {stockResults.map((item) => (
                       <div
                         key={item.id}
-                        className="group relative rounded-lg border border-[#232040] bg-[#141226] overflow-hidden hover:border-violet-500/70 transition-all"
+                        className="group relative rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden hover:border-[#1599D6] transition-all"
                       >
                         <button
                           type="button"
                           onClick={() => setPreviewStockItem(item)}
-                          className="block w-full aspect-video relative bg-[#080712] cursor-pointer"
+                          className="block w-full aspect-video relative bg-[#F5F8FC] cursor-pointer"
                         >
                           <img
                             src={item.thumbUrl}
@@ -703,13 +703,13 @@ export function StudioLeftSidebar({
                           </span>
                         </button>
                         <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[10px]">
-                          <span className="text-slate-300 truncate">{item.provider}</span>
+                          <span className="text-[#334155] truncate">{item.provider}</span>
                           {onNavigateTab && (
                             <button
                               type="button"
                               onClick={() => onNavigateTab('podcast')}
                               title="Use B-Roll inside Podcast Studio"
-                              className="text-violet-300 hover:text-white font-semibold shrink-0 cursor-pointer"
+                              className="text-[#1599D6] hover:text-[#172033] font-semibold shrink-0 cursor-pointer"
                             >
                               B-Roll
                             </button>
@@ -725,9 +725,9 @@ export function StudioLeftSidebar({
             {mediaSubTab === 'broll' && (
               <div className="space-y-3">
                 {/* Dual-Video Split-Screen Stack */}
-                <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
+                <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">Dual-Video Split Stack</span>
+                    <span className="text-xs font-semibold text-[#172033]">Dual-Video Split Stack</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -746,14 +746,14 @@ export function StudioLeftSidebar({
                       }}
                       className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
                         activeClip.cropMode === 'split'
-                          ? 'bg-violet-600 text-white border-violet-500'
-                          : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                          ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                          : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                       }`}
                     >
                       {activeClip.cropMode === 'split' ? 'Split ON' : 'Enable Split'}
                     </button>
                   </div>
-                  <p className="text-[11px] text-slate-400 leading-snug">
+                  <p className="text-[11px] text-[#718096] leading-snug">
                     Pair gameplay, podcast cameras, or a secondary video in top/bottom split mode.
                   </p>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -774,8 +774,8 @@ export function StudioLeftSidebar({
                         className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer ${
                           (activeClip.splitSource || 'self') === src &&
                           activeClip.cropMode === 'split'
-                            ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                            : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                            ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                            : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                         }`}
                       >
                         {src === 'self' ? 'Same Video' : '2nd Video'}
@@ -792,7 +792,7 @@ export function StudioLeftSidebar({
                         onChange={(e) =>
                           onUpdateClip(activeClip.id, { splitSecondaryProjectId: e.target.value })
                         }
-                        className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                        className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
                       >
                         {otherLibraryProjects.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -801,7 +801,7 @@ export function StudioLeftSidebar({
                         ))}
                       </select>
                     ) : (
-                      <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-2">
+                      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
                         Upload another video in Library to stack a secondary stream.
                       </p>
                     )
@@ -809,18 +809,18 @@ export function StudioLeftSidebar({
                   <button
                     type="button"
                     onClick={() => onOpenRightTab('video')}
-                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
+                    className="w-full py-1.5 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] hover:border-[#1599D6] text-[11px] font-medium text-[#1599D6] cursor-pointer"
                   >
                     Open Full Transform &amp; Split Inspector →
                   </button>
                 </div>
 
                 {onNavigateTab && (
-                  <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-                    <span className="block text-xs font-semibold text-white">
+                  <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
+                    <span className="block text-xs font-semibold text-[#172033]">
                       Podcast Cutaway B-Roll
                     </span>
-                    <p className="text-[11px] text-slate-400 leading-snug">
+                    <p className="text-[11px] text-[#718096] leading-snug">
                       Open the multi-camera Podcast Studio to auto-insert synced B-roll cutaways across dialogue.
                     </p>
                     <button
@@ -842,9 +842,9 @@ export function StudioLeftSidebar({
         return (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold text-white">
+              <h2 className="text-xs font-semibold text-[#172033]">
                 AI Clips{' '}
-                <span className="font-mono text-slate-400 ml-1 tabular-nums">
+                <span className="font-mono text-[#718096] ml-1 tabular-nums">
                   {project.clips.length}
                 </span>
               </h2>
@@ -854,7 +854,7 @@ export function StudioLeftSidebar({
                   disabled={reanalyzing}
                   onClick={onReanalyzeProject}
                   title="AI Auto Clipping — Re-detect clips across full video"
-                  className="h-7 px-2 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                  className="h-7 px-2 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[#172033] inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`w-3 h-3 ${reanalyzing ? 'animate-spin' : ''}`}
@@ -876,7 +876,7 @@ export function StudioLeftSidebar({
                     onCreateCustomClip(Number(start.toFixed(2)), Number(end.toFixed(2)));
                   }}
                   title="Create custom clip starting at playhead"
-                  className="h-7 px-2 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 text-white inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                  className="h-7 px-2 rounded-lg bg-gradient-to-r from-[#1599D6] to-[#1184BA] text-white inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
                 >
                   <Plus className="w-3 h-3" aria-hidden="true" />
                   <span>New</span>
@@ -887,7 +887,7 @@ export function StudioLeftSidebar({
             <div className="flex items-center gap-1.5">
               <div className="relative flex-1 min-w-0">
                 <Search
-                  className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2"
+                  className="w-3.5 h-3.5 text-[#718096] absolute left-2 top-1/2 -translate-y-1/2"
                   aria-hidden="true"
                 />
                 <input
@@ -895,63 +895,20 @@ export function StudioLeftSidebar({
                   value={searchQuery}
                   onChange={(e) => onSearchQueryChange(e.target.value)}
                   placeholder="Search clips or hooks..."
-                  className="w-full h-8 rounded-lg border border-[#2B274B] bg-[#0B0A17] pl-7 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                  className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] pl-7 pr-2 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                 />
-              </div>
-              <div className="flex items-center rounded-lg bg-[#17142D] p-0.5 border border-[#28244A] shrink-0">
-                {(['hook', 'score', 'time'] as const).map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => onSortByChange(opt)}
-                    className={`px-1.5 py-1 text-[10px] font-medium rounded-md cursor-pointer capitalize ${
-                      sortBy === opt
-                        ? 'bg-violet-600 text-white font-semibold'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {opt}
-                  </button>
-                ))}
               </div>
             </div>
 
-            {onDetectProjectHooks && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={Boolean(isDetectingProjectHooks)}
-                  onClick={() => void onDetectProjectHooks('clips')}
-                  className="flex-1 h-7 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Zap className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                  <span>
-                    {isDetectingProjectHooks === 'clips' ? 'Scanning...' : 'Scan 2s Hooks'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={Boolean(isDetectingProjectHooks)}
-                  onClick={() => void onDetectProjectHooks('discover')}
-                  className="h-7 rounded-lg border border-[#2B274B] bg-[#17142D] hover:border-violet-400/50 text-slate-200 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
-                  <span>
-                    {isDetectingProjectHooks === 'discover' ? 'Finding...' : 'Find >80'}
-                  </span>
-                </button>
-              </div>
-            )}
-
             {sortedClips.length === 0 ? (
-              <div className="rounded-xl border border-[#262344] bg-[#141226] p-4 text-center space-y-2">
-                <Film className="w-5 h-5 text-slate-500 mx-auto" aria-hidden="true" />
-                <p className="text-xs text-slate-300">No clips match your filter.</p>
+              <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-4 text-center space-y-2">
+                <Film className="w-5 h-5 text-[#718096] mx-auto" aria-hidden="true" />
+                <p className="text-xs text-[#334155]">No clips match your filter.</p>
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => onSearchQueryChange('')}
-                    className="text-[11px] text-violet-300 hover:text-white underline cursor-pointer"
+                    className="text-[11px] text-[#1599D6] hover:text-[#172033] underline cursor-pointer"
                   >
                     Clear search filter
                   </button>
@@ -960,12 +917,12 @@ export function StudioLeftSidebar({
             ) : (
               <div className="space-y-2">
                 {onOpenBatchExport && sortedClips.length > 0 && (
-                  <div className="flex items-center justify-between gap-1.5 rounded-lg border border-[#232040] bg-[#0B0A17] px-2 py-1.5">
+                  <div className="flex items-center justify-between gap-1.5 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 py-1.5">
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setBatchSelectedIds(project.clips.map((c) => c.id))}
-                        className="text-[10px] font-medium text-slate-300 hover:text-white cursor-pointer"
+                        className="text-[10px] font-medium text-[#334155] hover:text-[#172033] cursor-pointer"
                       >
                         Select All
                       </button>
@@ -975,7 +932,7 @@ export function StudioLeftSidebar({
                           <button
                             type="button"
                             onClick={() => setBatchSelectedIds([])}
-                            className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                            className="text-[10px] text-[#718096] hover:text-[#172033] cursor-pointer"
                           >
                             Clear
                           </button>
@@ -986,7 +943,7 @@ export function StudioLeftSidebar({
                       type="button"
                       disabled={batchSelectedIds.length === 0}
                       onClick={() => onOpenBatchExport(batchSelectedIds)}
-                      className="px-2 py-1 rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-[10px] font-semibold text-white cursor-pointer"
+                      className="px-2 py-1 rounded bg-[#1599D6] hover:bg-[#1184BA] disabled:opacity-40 text-[10px] font-semibold text-white cursor-pointer"
                     >
                       Export ({batchSelectedIds.length})
                     </button>
@@ -1013,8 +970,8 @@ export function StudioLeftSidebar({
                       }}
                       className={`group p-2 rounded-xl border transition-all cursor-pointer flex items-center gap-2 ${
                         isActive
-                          ? 'bg-[#191533] border-violet-500/85 ring-1 ring-violet-500/35'
-                          : 'bg-[#131124] border-[#232040] hover:border-violet-400/50 hover:bg-[#17142E]'
+                          ? 'bg-[#FFFFFF] border-[#B9E0F4] ring-1 ring-[#1599D6]/35'
+                          : 'bg-[#FFFFFF] border-[#E3EAF1] hover:border-[#1599D6] hover:bg-[#FFFFFF]'
                       }`}
                     >
                       <button
@@ -1032,8 +989,8 @@ export function StudioLeftSidebar({
                           batchSelectedIds.includes(clip.id) || isActive
                             ? batchSelectedIds.includes(clip.id)
                               ? 'bg-emerald-600 border-emerald-400 text-white'
-                              : 'bg-violet-600/40 border-violet-400 text-white'
-                            : 'border-[#393363] bg-[#0B0A17]'
+                              : 'bg-[#E5F4FC] border-[#1599D6] text-[#172033]'
+                            : 'border-[#E3EAF1] bg-[#F5F8FC]'
                         }`}
                       >
                         {(batchSelectedIds.includes(clip.id) || isActive) && (
@@ -1041,7 +998,7 @@ export function StudioLeftSidebar({
                         )}
                       </button>
 
-                      <div className="w-14 h-11 rounded-lg overflow-hidden bg-[#080712] border border-[#2D2850] shrink-0 relative flex items-center justify-center">
+                      <div className="w-14 h-11 rounded-lg overflow-hidden bg-[#F5F8FC] border border-[#E3EAF1] shrink-0 relative flex items-center justify-center">
                         <Film className="w-4 h-4 text-slate-600" aria-hidden="true" />
                         <img
                           src={apiUrl(clip.thumbnailUrl || `/api/videos/${project.id}/thumbnail/0`)}
@@ -1063,7 +1020,7 @@ export function StudioLeftSidebar({
                           }}
                           className="absolute inset-0 z-20 flex items-center justify-center bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                         >
-                          <Play className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                          <Play className="w-3.5 h-3.5 text-[#172033]" aria-hidden="true" />
                         </button>
                         <span className="absolute bottom-0.5 right-0.5 z-20 px-1 py-0.5 rounded bg-black/85 font-mono text-[9px] text-white tabular-nums leading-none pointer-events-none">
                           {formatDurationLabel(clip.endTime - clip.startTime)}
@@ -1071,8 +1028,8 @@ export function StudioLeftSidebar({
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="text-xs font-semibold text-white truncate">{clip.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono tabular-nums">
+                        <p className="text-xs font-semibold text-[#172033] truncate">{clip.title}</p>
+                        <p className="text-[10px] text-[#718096] font-mono tabular-nums">
                           {formatTimecode(clip.startTime)} – {formatTimecode(clip.endTime)}
                         </p>
                         <div className="flex items-center justify-between gap-1">
@@ -1085,14 +1042,14 @@ export function StudioLeftSidebar({
                                 onSeekTo(hookWin.hookTimestampStart);
                               }}
                               className={`inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold tabular-nums cursor-pointer ${
-                                hookTone.isPriority ? 'text-emerald-300' : 'text-violet-300'
+                                hookTone.isPriority ? 'text-emerald-700' : 'text-[#1599D6]'
                               }`}
                             >
                               {hookTone.isPriority && <Zap className="w-2.5 h-2.5" aria-hidden="true" />}
                               <span>Hook {hookScore}</span>
                             </button>
                             {isClipExported && (
-                              <span className="text-[9px] font-mono text-emerald-400">
+                              <span className="text-[9px] font-mono text-emerald-700">
                                 · Exported
                               </span>
                             )}
@@ -1100,8 +1057,8 @@ export function StudioLeftSidebar({
                           <span
                             className={`px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0 ${
                               qualityBadge === 'Best'
-                                ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white'
-                                : 'bg-[#1D1936] text-slate-300 border border-[#312C56]'
+                                ? 'bg-gradient-to-r from-[#1599D6] to-[#1184BA] text-white'
+                                : 'bg-[#F0F5FA] text-[#334155] border border-[#E3EAF1]'
                             }`}
                           >
                             {qualityBadge}
@@ -1141,16 +1098,16 @@ export function StudioLeftSidebar({
         return (
           <div className="space-y-4">
             {/* Uploaded Audio Track */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
-                  <Volume2 className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <span className="text-xs font-semibold text-[#172033] inline-flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                   <span>Uploaded Audio</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => localAudioInputRef.current?.click()}
-                  className="h-6 px-2 rounded border border-[#312C56] bg-[#1B1833] hover:border-violet-400/50 text-[10px] font-semibold text-slate-200 cursor-pointer"
+                  className="h-6 px-2 rounded border border-[#E3EAF1] bg-[#F0F5FA] hover:border-[#1599D6] text-[10px] font-semibold text-[#172033] cursor-pointer"
                 >
                   Upload Audio
                 </button>
@@ -1167,12 +1124,12 @@ export function StudioLeftSidebar({
               </div>
 
               {activeClip.uploadedAudioUrl ? (
-                <div className="rounded-lg border border-[#2B274B] bg-[#0B0A17] p-2 flex items-center justify-between gap-2">
+                <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-[11px] font-medium text-white truncate">
+                    <p className="text-[11px] font-medium text-[#172033] truncate">
                       {activeClip.uploadedAudioName || 'Custom Audio Track'}
                     </p>
-                    <p className="text-[10px] text-slate-400">Custom audio attached</p>
+                    <p className="text-[10px] text-[#718096]">Custom audio attached</p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <button
@@ -1188,7 +1145,7 @@ export function StudioLeftSidebar({
                           setUploadedAudioPlaying(true);
                         }
                       }}
-                      className="px-2 py-1 rounded bg-violet-600 text-white text-[10px] font-semibold cursor-pointer"
+                      className="px-2 py-1 rounded bg-[#1599D6] text-white text-[10px] font-semibold cursor-pointer"
                     >
                       {uploadedAudioPlaying ? 'Pause' : 'Play'}
                     </button>
@@ -1203,7 +1160,7 @@ export function StudioLeftSidebar({
                         });
                       }}
                       aria-label="Remove uploaded audio"
-                      className="p-1 text-slate-400 hover:text-red-400 cursor-pointer"
+                      className="p-1 text-[#718096] hover:text-red-400 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -1216,18 +1173,18 @@ export function StudioLeftSidebar({
                   />
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[#718096]">
                   Import MP3, WAV, or voiceover stems for preview alongside project audio.
                 </p>
               )}
             </div>
 
             {/* Background Music Library */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <Music className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-                  <span className="text-xs font-semibold text-white truncate">
+                  <Music className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-[#172033] truncate">
                     Background Music Library
                   </span>
                 </div>
@@ -1244,19 +1201,19 @@ export function StudioLeftSidebar({
                   }
                   className={`px-2.5 py-0.5 rounded text-[11px] font-semibold border cursor-pointer ${
                     musicOn
-                      ? 'bg-violet-600 text-white border-violet-500'
-                      : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                      : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                   }`}
                 >
                   {musicOn ? 'ON' : 'OFF'}
                 </button>
               </div>
-              <p className="text-[11px] text-slate-400 leading-snug">
+              <p className="text-[11px] text-[#718096] leading-snug">
                 joyful — chess (super slowed) · ends synced at 1:53 drop
               </p>
               {musicOn && plan && (
-                <div className="space-y-1.5 pt-1 border-t border-[#262344]">
-                  <div className="text-[10px] font-mono text-slate-300 tabular-nums">
+                <div className="space-y-1.5 pt-1 border-t border-[#E3EAF1]">
+                  <div className="text-[10px] font-mono text-[#334155] tabular-nums">
                     Slice: {formatMusicClock(plan.effectiveStartSec)} →{' '}
                     {formatMusicClock(plan.effectiveEndSec)}
                   </div>
@@ -1270,17 +1227,17 @@ export function StudioLeftSidebar({
                     onChange={(e) =>
                       onUpdateClip(activeClip.id, { backgroundMusicVolume: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
               )}
             </div>
 
             {/* Searchable Sound Effects Library */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-white">Sound Effects Library</span>
-                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                <span className="font-semibold text-[#172033]">Sound Effects Library</span>
+                <span className="text-[11px] font-mono text-[#718096] tabular-nums">
                   {SFX_CATALOG.length} sounds
                 </span>
               </div>
@@ -1290,14 +1247,14 @@ export function StudioLeftSidebar({
                   <button
                     type="button"
                     onClick={() => addSfxAtPlayhead('ding', 'green')}
-                    className="px-2 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold cursor-pointer text-left truncate"
+                    className="px-2 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-500/20 text-emerald-700 text-[11px] font-semibold cursor-pointer text-left truncate"
                   >
                     + Green + Ding
                   </button>
                   <button
                     type="button"
                     onClick={() => addSfxAtPlayhead('boom', 'red')}
-                    className="px-2 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-[11px] font-semibold cursor-pointer text-left truncate"
+                    className="px-2 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-500/20 text-red-700 text-[11px] font-semibold cursor-pointer text-left truncate"
                   >
                     + Red + Boom
                   </button>
@@ -1306,7 +1263,7 @@ export function StudioLeftSidebar({
 
               <div className="relative">
                 <Search
-                  className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"
+                  className="w-3.5 h-3.5 text-[#718096] absolute left-2.5 top-1/2 -translate-y-1/2"
                   aria-hidden="true"
                 />
                 <input
@@ -1314,7 +1271,7 @@ export function StudioLeftSidebar({
                   value={sfxSearch}
                   onChange={(e) => onSfxSearchChange(e.target.value)}
                   placeholder="Filter SFX (undertaker, boom, swoosh)..."
-                  className="w-full h-8 rounded-lg border border-[#312C56] bg-[#0B0A17] pl-8 pr-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                  className="w-full h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] pl-8 pr-2 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                 />
               </div>
               <div className="space-y-1 max-h-64 overflow-y-auto pr-0.5">
@@ -1329,24 +1286,24 @@ export function StudioLeftSidebar({
                 }).map((sfx) => (
                   <div
                     key={sfx.id}
-                    className="flex items-center rounded-lg border border-[#262344] bg-[#1B1833] overflow-hidden hover:border-violet-400/50"
+                    className="flex items-center rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] overflow-hidden hover:border-[#1599D6]"
                   >
                     <button
                       type="button"
                       title={`Preview ${sfx.label}`}
                       aria-label={`Preview ${sfx.label}`}
                       onClick={() => previewSfx(sfx.id)}
-                      className="p-2 text-violet-300 hover:bg-violet-600 hover:text-white border-r border-[#262344] cursor-pointer shrink-0"
+                      className="p-2 text-[#1599D6] hover:bg-[#1184BA] hover:text-white border-r border-[#E3EAF1] cursor-pointer shrink-0"
                     >
                       <Play className="w-3 h-3" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       onClick={() => addSfxAtPlayhead(sfx.id)}
-                      className="flex-1 text-left px-2.5 py-1.5 min-w-0 cursor-pointer hover:bg-[#231F42]"
+                      className="flex-1 text-left px-2.5 py-1.5 min-w-0 cursor-pointer hover:bg-[#F0F5FA]"
                     >
-                      <p className="text-xs font-medium text-white truncate">+ {sfx.label}</p>
-                      <p className="text-[10px] text-slate-400 truncate">{sfx.vibe}</p>
+                      <p className="text-xs font-medium text-[#172033] truncate">+ {sfx.label}</p>
+                      <p className="text-[10px] text-[#718096] truncate">{sfx.vibe}</p>
                     </button>
                   </div>
                 ))}
@@ -1354,7 +1311,7 @@ export function StudioLeftSidebar({
               <button
                 type="button"
                 onClick={() => onOpenRightTab('audio')}
-                className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
+                className="w-full py-1.5 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] hover:border-[#1599D6] text-[11px] font-medium text-[#1599D6] cursor-pointer"
               >
                 Open Audio Polish &amp; Cues ({activeClip.sfxCues?.length || 0}) →
               </button>
@@ -1431,8 +1388,8 @@ export function StudioLeftSidebar({
             </div>
 
             {/* Glow Mix Presets */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <span className="block text-xs font-semibold text-white">Cinematic Glow Combos</span>
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
+              <span className="block text-xs font-semibold text-[#172033]">Cinematic Glow Combos</span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -1442,8 +1399,8 @@ export function StudioLeftSidebar({
                   }}
                   className={`flex-1 py-2 px-2 rounded-lg text-xs border cursor-pointer font-semibold flex items-center justify-center gap-1.5 ${
                     isNewColorCombosActive
-                      ? 'bg-violet-600 text-white border-violet-500'
-                      : 'bg-[#1B1833] text-slate-200 border-[#312C56] hover:border-violet-400/60'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                      : 'bg-[#F0F5FA] text-[#172033] border-[#E3EAF1] hover:border-[#1599D6]'
                   }`}
                 >
                   <span>5-Color Glow</span>
@@ -1466,8 +1423,8 @@ export function StudioLeftSidebar({
                 }}
                 className={`w-full py-2 px-2.5 rounded-lg text-xs border cursor-pointer font-semibold ${
                   isCinematicGlowMixActive
-                    ? 'bg-violet-600 text-white border-violet-500'
-                    : 'bg-[#1B1833] text-slate-200 border-[#312C56] hover:border-violet-400/60'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                    : 'bg-[#F0F5FA] text-[#172033] border-[#E3EAF1] hover:border-[#1599D6]'
                 }`}
               >
                 Mix 3 Cinematic Glow Subtitles
@@ -1475,8 +1432,8 @@ export function StudioLeftSidebar({
             </div>
 
             {/* Kinetic Caption Presets */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <span className="block text-xs font-semibold text-white">Caption Style Presets</span>
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
+              <span className="block text-xs font-semibold text-[#172033]">Caption Style Presets</span>
               <div className="grid grid-cols-2 gap-1.5">
                 {captionStyleChoices.map((st) => (
                   <button
@@ -1488,8 +1445,8 @@ export function StudioLeftSidebar({
                     }}
                     className={`py-1.5 px-2.5 rounded-lg text-xs font-medium text-left border cursor-pointer truncate ${
                       activeClip.captionStyle === st.id
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#262344] hover:border-violet-400/50 hover:text-white'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
                     }`}
                   >
                     {st.label}
@@ -1499,8 +1456,8 @@ export function StudioLeftSidebar({
             </div>
 
             {/* On-Screen Overlay Styles */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-              <span className="block text-xs font-semibold text-white">
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
+              <span className="block text-xs font-semibold text-[#172033]">
                 On-Screen Text Styles
               </span>
               <div className="grid grid-cols-2 gap-1.5">
@@ -1529,8 +1486,8 @@ export function StudioLeftSidebar({
                     className={`py-1.5 px-2.5 rounded-lg text-xs font-medium text-left border cursor-pointer truncate ${
                       (activeClip.onScreenTextStyle || 'white-box') === st.id &&
                       activeClip.onScreenTextEnabled
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#262344] hover:border-violet-400/50 hover:text-white'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
                     }`}
                   >
                     {st.label}
@@ -1541,9 +1498,9 @@ export function StudioLeftSidebar({
 
             {/* Hook Banners */}
             {(isGamingContext || activeClip.gamingHookBanner?.enabled) && (
-              <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+              <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-white">Hook Banner</span>
+                  <span className="text-xs font-semibold text-[#172033]">Hook Banner</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -1564,8 +1521,8 @@ export function StudioLeftSidebar({
                     }}
                     className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer ${
                       activeClip.gamingHookBanner?.enabled
-                        ? 'bg-violet-600 text-white border-violet-500'
-                        : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                     }`}
                   >
                     {activeClip.gamingHookBanner?.enabled ? 'ON' : 'OFF'}
@@ -1574,7 +1531,7 @@ export function StudioLeftSidebar({
                 <button
                   type="button"
                   onClick={() => onOpenRightTab('effects', 'hook')}
-                  className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
+                  className="w-full py-1.5 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] hover:border-[#1599D6] text-[11px] font-medium text-[#1599D6] cursor-pointer"
                 >
                   Customize Hook Banner →
                 </button>
@@ -1588,13 +1545,13 @@ export function StudioLeftSidebar({
         return (
           <div className="space-y-4">
             {/* Stickers Quick Insert */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
-                  <Sticker className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <span className="text-xs font-semibold text-[#172033] inline-flex items-center gap-1.5">
+                  <Sticker className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                   <span>Stickers &amp; Reactions</span>
                 </span>
-                <span className="text-[10px] text-slate-400">Insert at playhead</span>
+                <span className="text-[10px] text-[#718096]">Insert at playhead</span>
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {STICKER_QUICK_ITEMS.map((em) => (
@@ -1602,7 +1559,7 @@ export function StudioLeftSidebar({
                     key={em}
                     type="button"
                     onClick={() => addStickerAsOverlay(em)}
-                    className="h-9 rounded-lg border border-[#28244A] bg-[#1B1833] hover:border-violet-400/60 text-lg flex items-center justify-center cursor-pointer transition-colors"
+                    className="h-9 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] hover:border-[#1599D6] text-lg flex items-center justify-center cursor-pointer transition-colors"
                     title={`Insert ${em} sticker at playhead`}
                   >
                     {em}
@@ -1612,16 +1569,16 @@ export function StudioLeftSidebar({
             </div>
 
             {/* Overlays & Pinned Badge */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
               <div className="flex items-center justify-between">
-                <label htmlFor="elements-pinned-tag" className="text-xs font-semibold text-white">
+                <label htmlFor="elements-pinned-tag" className="text-xs font-semibold text-[#172033]">
                   Pinned Overlay Tag
                 </label>
                 {activeClip.pinnedTag && (
                   <button
                     type="button"
                     onClick={() => onUpdateClip(activeClip.id, { pinnedTag: '' })}
-                    className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                    className="text-[11px] text-[#718096] hover:text-[#172033] cursor-pointer"
                   >
                     Clear
                   </button>
@@ -1634,7 +1591,7 @@ export function StudioLeftSidebar({
                 value={activeClip.pinnedTag || ''}
                 onChange={(e) => onUpdateClip(activeClip.id, { pinnedTag: e.target.value })}
                 placeholder="e.g. GTA 6, PODCAST, LIVE CLIP"
-                className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
               />
               <div className="flex flex-wrap gap-1.5">
                 {['GTA 6', 'VALORANT', 'CLUTCH', 'PODCAST'].map((tag) => (
@@ -1642,7 +1599,7 @@ export function StudioLeftSidebar({
                     key={tag}
                     type="button"
                     onClick={() => onUpdateClip(activeClip.id, { pinnedTag: tag })}
-                    className="px-2 py-0.5 rounded bg-[#1B1833] border border-[#312C56] hover:bg-violet-600 hover:text-white text-[10px] font-medium text-slate-300 cursor-pointer"
+                    className="px-2 py-0.5 rounded bg-[#F0F5FA] border border-[#E3EAF1] hover:bg-[#1184BA] hover:text-white text-[10px] font-medium text-[#334155] cursor-pointer"
                   >
                     {tag}
                   </button>
@@ -1650,146 +1607,27 @@ export function StudioLeftSidebar({
               </div>
             </div>
 
-            {/* Visual Elements & Skull Ending Assets */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2.5">
-              <span className="block text-xs font-semibold text-white">
-                Ending Graphics &amp; Skull Assets
+            {/* Ending Graphics & Skull Packs live in the Effects tab to avoid duplication */}
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
+              <span className="block text-xs font-semibold text-[#172033]">
+                Ending Graphics &amp; Emoji / Skull Endings
               </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(
-                  [
-                    { id: 'none', label: 'None' },
-                    { id: 'busted', label: 'Busted' },
-                    { id: 'wasted', label: 'Wasted' },
-                    { id: 'tbc', label: 'To Be Cont.' },
-                    { id: 'skull', label: 'Skull Pack' },
-                  ] as Array<{ id: EndingEffect; label: string }>
-                ).map((ef) => (
-                  <button
-                    key={ef.id}
-                    type="button"
-                    onClick={() => onUpdateClip(activeClip.id, { endingEffect: ef.id })}
-                    className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer truncate ${
-                      ef.id === 'none' ? 'col-span-2' : ''
-                    } ${
-                      (activeClip.endingEffect || 'none') === ef.id
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#262344] hover:border-violet-400/50 hover:text-white'
-                    }`}
-                  >
-                    {ef.label}
-                  </button>
-                ))}
-              </div>
-
-              {activeClip.endingEffect && activeClip.endingEffect !== 'none' && (
-                <div className="space-y-2 pt-2 border-t border-[#262344]">
-                  {activeClip.endingEffect !== 'skull' ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-400">Stamp Emoji</span>
-                      <div className="flex items-center gap-1 flex-wrap justify-end">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const picked = pickAutoEndingEmoji({
-                              id: activeClip.id,
-                              title: activeClip.title,
-                              hook: activeClip.hook,
-                              reason: activeClip.reason,
-                              category: activeClip.category,
-                              endingEffect: activeClip.endingEffect,
-                              onScreenTexts: activeClip.onScreenTexts,
-                              captions: activeClip.captions,
-                              reactions: activeClip.aiVideoUnderstanding?.reactions,
-                              startTime: activeClip.startTime,
-                              endTime: activeClip.endTime,
-                            });
-                            onUpdateClip(activeClip.id, { endingEmoji: picked.emoji.unicode });
-                          }}
-                          title="Auto-pick emoji matching clip mood"
-                          className="px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border bg-violet-600/25 border-violet-500/60 text-violet-100 hover:bg-violet-600 hover:text-white"
-                        >
-                          Auto
-                        </button>
-                        {['', '😂', '💀', '🔥', '🤯'].map((em) => (
-                          <button
-                            key={em || 'none'}
-                            type="button"
-                            onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
-                            className={`px-2 py-1 rounded text-xs cursor-pointer border ${
-                              (activeClip.endingEmoji || '') === em
-                                ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                                : 'bg-[#1B1833] border-[#262344] text-slate-300'
-                            }`}
-                          >
-                            {em || 'None'}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="space-y-1">
-                        <span className="block text-[10px] font-medium text-slate-400">
-                          Skull Framing
-                        </span>
-                        <div className="grid grid-cols-3 gap-1">
-                          {(
-                            [
-                              { id: 'auto', label: 'Auto' },
-                              { id: 'split', label: 'Split' },
-                              { id: 'fill', label: 'Full' },
-                            ] as Array<{ id: SkullFramingMode; label: string }>
-                          ).map((fr) => (
-                            <button
-                              key={fr.id}
-                              type="button"
-                              onClick={() => {
-                                const patch: Partial<ClipCandidate> = { skullFraming: fr.id };
-                                if (fr.id === 'split') {
-                                  patch.cropMode = 'split';
-                                  patch.splitSource = activeClip.splitSource || 'self';
-                                  patch.splitRatio = activeClip.splitRatio ?? 0.42;
-                                  patch.splitDivider = activeClip.splitDivider ?? true;
-                                  patch.splitTopCrop = topCrop;
-                                  patch.splitBottomCrop = bottomCrop;
-                                } else if (fr.id === 'fill') {
-                                  patch.cropMode = 'fill';
-                                  const cleaned = buildDisableSplitDecisions(activeClip);
-                                  if (cleaned) patch.aiEditDecisions = cleaned;
-                                }
-                                onUpdateClip(activeClip.id, patch);
-                              }}
-                              className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                                (activeClip.skullFraming || 'auto') === fr.id
-                                  ? 'bg-violet-600 text-white border-violet-500'
-                                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
-                              }`}
-                            >
-                              {fr.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      {renderSkullPackControls(false)}
-                    </>
-                  )}
-                </div>
-              )}
-
+              <p className="text-[11px] leading-relaxed text-[#718096]">
+                Busted, Wasted, To Be Continued, Ending Emoji stamps, and Skull Pack controls are centralized in the Effects tab.
+              </p>
               <button
                 type="button"
                 onClick={() => onOpenRightTab('effects')}
-                className="w-full py-1.5 px-2.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/60 text-[11px] font-medium text-violet-200 cursor-pointer"
+                className="w-full py-1.5 px-2.5 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-sky-500/25 text-[11px] font-semibold text-[#1599D6] cursor-pointer"
               >
-                Open Full Effects, Transitions &amp; Color →
+                Open Effects, Transitions &amp; Endings →
               </button>
             </div>
 
             {/* Streamer / Edit Presets */}
             {isGamingContext && (
-              <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-2">
-                <span className="block text-xs font-semibold text-white">
+              <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
+                <span className="block text-xs font-semibold text-[#172033]">
                   Quick Visual Element Kits
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -1852,10 +1690,10 @@ export function StudioLeftSidebar({
                           void onSyncCaptions({ ...activeClip, ...tpl.patch }, activeSubtitleLang);
                         }
                       }}
-                      className="text-left rounded-lg border border-[#262344] bg-[#1B1833] hover:bg-violet-600 hover:border-violet-500 group/tpl p-2 transition-all cursor-pointer"
+                      className="text-left rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] hover:bg-[#1184BA] hover:border-[#1599D6] group/tpl p-2 transition-all cursor-pointer"
                     >
-                      <p className="text-[11px] font-semibold text-white">{tpl.title}</p>
-                      <p className="text-[10px] text-slate-400 group-hover/tpl:text-violet-100">
+                      <p className="text-[11px] font-semibold text-[#172033]">{tpl.title}</p>
+                      <p className="text-[10px] text-[#718096] group-hover/tpl:text-[#1599D6]">
                         {tpl.desc}
                       </p>
                     </button>
@@ -1863,16 +1701,16 @@ export function StudioLeftSidebar({
                 </div>
 
                 {onRunAutoEdit && (
-                  <div className="pt-2 border-t border-[#262344] space-y-1.5">
+                  <div className="pt-2 border-t border-[#E3EAF1] space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-slate-200">
+                      <span className="text-[11px] font-semibold text-[#172033]">
                         Auto Scene Cuts
                       </span>
                       <select
                         aria-label="Scene cut preset"
                         value={selectedAutoEditStyle}
                         onChange={(e) => onSelectAutoEditStyle(e.target.value as AiEditStyle)}
-                        className="rounded border border-[#312C56] bg-[#0B0A17] px-1.5 py-0.5 text-[10px] text-slate-200"
+                        className="rounded border border-[#E3EAF1] bg-[#F5F8FC] px-1.5 py-0.5 text-[10px] text-[#172033]"
                       >
                         {AI_EDIT_STYLES.map((st) => (
                           <option key={st.id} value={st.id}>
@@ -1947,10 +1785,10 @@ export function StudioLeftSidebar({
         return (
           <div className="space-y-4">
             {/* Logo & Watermark */}
-            <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 space-y-3">
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                  <ImageIcon className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#172033]">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                   <span>Logo &amp; Watermark</span>
                 </div>
                 <button
@@ -1958,8 +1796,8 @@ export function StudioLeftSidebar({
                   onClick={() => updateWm({ enabled: !wm.enabled })}
                   className={`px-2.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
                     wm.enabled
-                      ? 'bg-violet-600 text-white border-violet-500'
-                      : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                      : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#718096]'
                   }`}
                 >
                   {wm.enabled ? 'ON' : 'OFF'}
@@ -1974,8 +1812,8 @@ export function StudioLeftSidebar({
                     onClick={() => updateWm({ type: tOpt, enabled: true })}
                     className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer ${
                       wm.type === tOpt
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                     }`}
                   >
                     {tOpt === 'image' ? 'Logo Image' : 'Text Watermark'}
@@ -2017,8 +1855,8 @@ export function StudioLeftSidebar({
                     }}
                     className={`rounded-lg border border-dashed p-3 text-center cursor-pointer ${
                       watermarkDragOver
-                        ? 'border-violet-500 bg-violet-500/15'
-                        : 'border-[#312C56] bg-[#0B0A17]'
+                        ? 'border-[#1599D6] bg-[#E5F4FC]'
+                        : 'border-[#E3EAF1] bg-[#F5F8FC]'
                     }`}
                   >
                     {wm.imageDataUrl ? (
@@ -2027,9 +1865,9 @@ export function StudioLeftSidebar({
                           <img
                             src={wm.imageDataUrl}
                             alt="Watermark preview"
-                            className="w-9 h-9 object-contain rounded bg-[#1B1833] p-1 border border-[#312C56]"
+                            className="w-9 h-9 object-contain rounded bg-[#F0F5FA] p-1 border border-[#E3EAF1]"
                           />
-                          <span className="text-[11px] font-semibold text-white truncate">
+                          <span className="text-[11px] font-semibold text-[#172033] truncate">
                             Logo ready
                           </span>
                         </div>
@@ -2039,21 +1877,21 @@ export function StudioLeftSidebar({
                             e.stopPropagation();
                             updateWm({ imageDataUrl: undefined, enabled: false });
                           }}
-                          className="px-2 py-1 rounded text-[10px] border border-[#312C56] text-slate-300 hover:text-red-400 cursor-pointer"
+                          className="px-2 py-1 rounded text-[10px] border border-[#E3EAF1] text-[#334155] hover:text-red-400 cursor-pointer"
                         >
                           Remove
                         </button>
                       </div>
                     ) : (
                       <div className="py-1 space-y-1">
-                        <Upload className="w-4 h-4 text-slate-400 mx-auto" aria-hidden="true" />
-                        <p className="text-[11px] text-slate-200">
+                        <Upload className="w-4 h-4 text-[#718096] mx-auto" aria-hidden="true" />
+                        <p className="text-[11px] text-[#172033]">
                           Drop logo or click to upload
                         </p>
                       </div>
                     )}
                   </div>
-                  {watermarkError && <p className="text-[11px] text-red-400">{watermarkError}</p>}
+                  {watermarkError && <p className="text-[11px] text-red-700">{watermarkError}</p>}
                 </div>
               ) : (
                 <input
@@ -2068,7 +1906,7 @@ export function StudioLeftSidebar({
                     })
                   }
                   placeholder="@yourchannel or Brand"
-                  className="w-full rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                  className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                 />
               )}
 
@@ -2093,8 +1931,8 @@ export function StudioLeftSidebar({
                     onClick={() => updateWm({ position: snap.pos, x: snap.x, y: snap.y })}
                     className={`py-1 rounded text-[10px] font-medium border cursor-pointer ${
                       Math.abs(resolvedWmX - snap.x) < 1.5 && Math.abs(resolvedWmY - snap.y) < 1.5
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                     }`}
                   >
                     {snap.label}
@@ -2105,8 +1943,8 @@ export function StudioLeftSidebar({
               <div className="grid grid-cols-2 gap-2 pt-0.5">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-1 text-[10px]">
-                    <span className="text-slate-400">Position X</span>
-                    <span className="font-mono tabular-nums text-slate-300">
+                    <span className="text-[#718096]">Position X</span>
+                    <span className="font-mono tabular-nums text-[#334155]">
                       {Math.round(resolvedWmX)}%
                     </span>
                   </div>
@@ -2124,7 +1962,7 @@ export function StudioLeftSidebar({
                         y: resolvedWmY,
                       })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                   <CompactNumberInput
                     ariaLabel="Logo X coordinate percent"
@@ -2145,8 +1983,8 @@ export function StudioLeftSidebar({
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-1 text-[10px]">
-                    <span className="text-slate-400">Position Y</span>
-                    <span className="font-mono tabular-nums text-slate-300">
+                    <span className="text-[#718096]">Position Y</span>
+                    <span className="font-mono tabular-nums text-[#334155]">
                       {Math.round(resolvedWmY)}%
                     </span>
                   </div>
@@ -2164,7 +2002,7 @@ export function StudioLeftSidebar({
                         y: Number(e.target.value),
                       })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                   <CompactNumberInput
                     ariaLabel="Logo Y coordinate percent"
@@ -2187,7 +2025,7 @@ export function StudioLeftSidebar({
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <span className="text-[10px] text-slate-400">Size</span>
+                  <span className="text-[10px] text-[#718096]">Size</span>
                   <CompactNumberInput
                     ariaLabel="Watermark size"
                     value={wm.scale ?? 1}
@@ -2201,7 +2039,7 @@ export function StudioLeftSidebar({
                   />
                 </div>
                 <div className="space-y-1">
-                  <span className="text-[10px] text-slate-400">Opacity</span>
+                  <span className="text-[10px] text-[#718096]">Opacity</span>
                   <CompactNumberInput
                     ariaLabel="Watermark opacity"
                     value={wm.opacity ?? 0.75}
@@ -2234,7 +2072,7 @@ export function StudioLeftSidebar({
             </div>
 
             {/* Independent Creator Signature / Sign Overlay */}
-            <div className="rounded-xl border border-[#242042] bg-[#0F0D1F] p-3">
+            <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3">
               <SignaturePanel
                 signature={activeClip.signature}
                 clipDuration={Math.max(1, activeClip.endTime - activeClip.startTime)}
@@ -2278,19 +2116,19 @@ export function StudioLeftSidebar({
               }}
               className={`rounded-xl border p-3 space-y-2.5 ${
                 highlightedToolAnchor === 'tool-normal-presets'
-                  ? 'border-violet-500 ring-2 ring-violet-500/30 bg-[#141226]'
+                  ? 'border-[#1599D6] ring-2 ring-[#1599D6]/35 bg-[#FFFFFF]'
                   : presetDragOver
-                  ? 'border-violet-500 bg-violet-500/15'
-                  : 'border-[#262344] bg-[#141226]'
+                  ? 'border-[#1599D6] bg-[#E5F4FC]'
+                  : 'border-[#E3EAF1] bg-[#FFFFFF]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-                  <Bookmark className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <span className="text-xs font-semibold text-[#172033] flex items-center gap-1.5">
+                  <Bookmark className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                   <span>Branding Presets ({savedPresets.length})</span>
                 </span>
                 {presetFeedback && (
-                  <span className="text-[10px] font-semibold text-emerald-400">
+                  <span className="text-[10px] font-semibold text-emerald-700">
                     {presetFeedback}
                   </span>
                 )}
@@ -2329,7 +2167,7 @@ export function StudioLeftSidebar({
                   value={presetNameInput}
                   onChange={(e) => setPresetNameInput(e.target.value)}
                   placeholder="Preset name..."
-                  className="flex-1 min-w-0 rounded-lg border border-[#312C56] bg-[#0B0A17] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                  className="flex-1 min-w-0 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
                 />
                 <button
                   type="button"
@@ -2389,11 +2227,11 @@ export function StudioLeftSidebar({
                 </button>
               </div>
 
-              {presetImportError && <p className="text-[10px] text-red-300">{presetImportError}</p>}
+              {presetImportError && <p className="text-[10px] text-red-700">{presetImportError}</p>}
 
               {lastImportedPreset && (
-                <div className="rounded border border-emerald-500/35 bg-emerald-500/10 p-2 flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-emerald-300 truncate">
+                <div className="rounded border border-emerald-200 bg-emerald-50 p-2 flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-emerald-700 truncate">
                     {lastImportedPreset.name}
                   </span>
                   <button
@@ -2410,25 +2248,25 @@ export function StudioLeftSidebar({
               )}
 
               {savedPresets.length > 0 && (
-                <div className="max-h-40 overflow-y-auto divide-y divide-[#262344] border border-[#262344] rounded-lg bg-[#0B0A17]">
+                <div className="max-h-40 overflow-y-auto divide-y divide-[#E3EAF1] border border-[#E3EAF1] rounded-lg bg-[#F5F8FC]">
                   {savedPresets.map((preset) => (
                     <div key={preset.id} className="p-2 space-y-1">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-semibold text-white truncate">
+                        <span className="text-[11px] font-semibold text-[#172033] truncate">
                           {preset.name}
                         </span>
                         {onDeletePreset && (
                           <button
                             type="button"
                             onClick={() => onDeletePreset(preset.id)}
-                            className="text-slate-400 hover:text-red-400 cursor-pointer"
+                            className="text-[#718096] hover:text-red-400 cursor-pointer"
                             aria-label={`Delete preset ${preset.name}`}
                           >
                             <Trash2 className="w-3 h-3" aria-hidden="true" />
                           </button>
                         )}
                       </div>
-                      <p className="text-[10px] text-slate-400 truncate">
+                      <p className="text-[10px] text-[#718096] truncate">
                         {describePresetSettings(preset.settings)}
                       </p>
                       <div className="grid grid-cols-2 gap-1">
@@ -2456,7 +2294,7 @@ export function StudioLeftSidebar({
                 <button
                   type="button"
                   onClick={onOpenAuth}
-                  className="text-[10px] font-semibold text-violet-300 underline cursor-pointer"
+                  className="text-[10px] font-semibold text-[#1599D6] underline cursor-pointer"
                 >
                   Sign in to sync brand &amp; presets across devices
                 </button>
@@ -2469,11 +2307,11 @@ export function StudioLeftSidebar({
   };
 
   return (
-    <div className="flex flex-col lg:flex-row lg:h-full lg:w-full min-w-0 min-h-0 overflow-hidden shrink-0 bg-[#0B0A16] border-b lg:border-b-0 lg:border-r border-[#1E1A36]">
+    <div className="flex flex-col lg:flex-row lg:h-full lg:w-full min-w-0 min-h-0 overflow-hidden shrink-0 bg-[#F5F8FC] border-b lg:border-b-0 lg:border-r border-[#E3EAF1]">
       {/* Exact 6-Category Left Rail */}
       <nav
         aria-label="Editor asset categories"
-        className="flex lg:flex-col items-center justify-start gap-1 p-1.5 border-b lg:border-b-0 lg:border-r border-[#1E1A36] bg-[#090813] overflow-x-auto lg:overflow-y-auto no-scrollbar lg:w-[68px] shrink-0"
+        className="flex lg:flex-col items-center justify-start gap-1 p-1.5 border-b lg:border-b-0 lg:border-r border-[#E3EAF1] bg-[#F5F8FC] overflow-x-auto lg:overflow-y-auto no-scrollbar lg:w-[68px] shrink-0"
       >
         {LEFT_CATEGORIES.map((cat) => {
           const Icon = cat.icon;
@@ -2494,8 +2332,8 @@ export function StudioLeftSidebar({
               title={cat.label}
               className={`px-2.5 lg:px-1 py-2 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-all shrink-0 lg:w-full ${
                 active
-                  ? 'bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-md shadow-violet-950/60'
-                  : 'text-slate-400 hover:text-white hover:bg-[#17142D]'
+                  ? 'bg-gradient-to-br from-[#1599D6] to-[#1184BA] text-white shadow-md shadow-slate-200/60'
+                  : 'text-[#718096] hover:text-[#172033] hover:bg-[#FFFFFF]'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -2511,15 +2349,15 @@ export function StudioLeftSidebar({
       {!collapsed && (
         <aside
           aria-label={`${activeCategoryMeta.label} workspace`}
-          className="w-full lg:flex-1 lg:min-w-0 flex flex-col min-h-0 max-h-[320px] lg:max-h-none bg-[#0D0B1B] overflow-hidden"
+          className="w-full lg:flex-1 lg:min-w-0 flex flex-col min-h-0 max-h-[320px] lg:max-h-none bg-[#F5F8FC] overflow-hidden"
         >
-          <div className="px-3 py-2.5 border-b border-[#1E1A36] bg-[#110F22] flex items-center justify-between gap-2 shrink-0">
+          <div className="px-3 py-2.5 border-b border-[#E3EAF1] bg-[#F5F8FC] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <activeCategoryMeta.icon
-                className="w-4 h-4 text-violet-400 shrink-0"
+                className="w-4 h-4 text-[#1599D6] shrink-0"
                 aria-hidden="true"
               />
-              <h2 className="text-xs font-semibold text-white truncate">
+              <h2 className="text-xs font-semibold text-[#172033] truncate">
                 {activeCategoryMeta.label}
               </h2>
             </div>
@@ -2528,7 +2366,7 @@ export function StudioLeftSidebar({
               onClick={onToggleCollapsed}
               title="Collapse asset browser"
               aria-label="Collapse asset browser"
-              className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#1D1936] cursor-pointer"
+              className="p-1 rounded-md text-[#718096] hover:text-[#172033] hover:bg-[#F0F5FA] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -2546,7 +2384,7 @@ export function StudioLeftSidebar({
           onClick={onToggleCollapsed}
           title={`Expand ${activeCategoryMeta.label}`}
           aria-label={`Expand ${activeCategoryMeta.label}`}
-          className="hidden lg:flex w-6 items-center justify-center bg-[#0D0B1B] hover:bg-[#16132C] text-slate-400 hover:text-white border-r border-[#1E1A36] cursor-pointer shrink-0"
+          className="hidden lg:flex w-6 items-center justify-center bg-[#F5F8FC] hover:bg-[#FFFFFF] text-[#718096] hover:text-[#172033] border-r border-[#E3EAF1] cursor-pointer shrink-0"
         >
           <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>

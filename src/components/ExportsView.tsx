@@ -345,14 +345,14 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5 animate-ui-enter">
       {/* Header & Top-3 Batch Render Control */}
-      <div className="rounded-2xl border border-[#252142] bg-[#121024] p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-300">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1599D6]">
             <Film className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Rendered MP4 &amp; Publish Pack Library</span>
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">Exports &amp; Downloads</h1>
-          <p className="text-xs text-slate-400">
+          <h1 className="text-xl font-bold text-[#172033] tracking-tight">Exports &amp; Downloads</h1>
+          <p className="text-xs text-[#718096]">
             Download individual MP4s, grab SRT/VTT subtitles and post copy, or bundle selected clips into one ready-to-upload ZIP pack.
           </p>
         </div>
@@ -360,10 +360,10 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
         {activeProject && topProjectClips.length > 0 && (
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <div className="text-xs text-right hidden sm:block">
-              <div className="font-semibold text-white whitespace-nowrap">
+              <div className="font-semibold text-[#172033] whitespace-nowrap">
                 Render Top {topProjectClips.length} Clips
               </div>
-              <div className="text-[11px] text-slate-400 truncate max-w-[200px]">
+              <div className="text-[11px] text-[#718096] truncate max-w-[200px]">
                 {activeProject.originalName}
               </div>
             </div>
@@ -371,7 +371,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
               aria-label="Batch export quality"
               value={batchQuality}
               onChange={(e) => setBatchQuality(e.target.value as ExportQuality)}
-              className="h-9 rounded-lg border border-[#312C56] bg-[#0F0D1D] px-2.5 text-xs font-mono text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              className="h-9 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-xs font-mono text-[#172033] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6]"
             >
               <option value="1080p">1080p</option>
               <option value="720p">720p</option>
@@ -397,13 +397,13 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-2.5 text-xs text-red-200 flex items-center justify-between gap-3"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 flex items-center justify-between gap-3"
         >
           <span>{errorMsg}</span>
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
-            className="text-red-200 hover:text-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            className="text-red-700 hover:text-[#172033] font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
             Dismiss
           </button>
@@ -413,13 +413,13 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
       {noticeMsg && !errorMsg && (
         <div
           role="status"
-          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-3"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-700 flex items-center justify-between gap-3"
         >
           <span>{noticeMsg}</span>
           <button
             type="button"
             onClick={() => setNoticeMsg(null)}
-            className="text-emerald-200 hover:text-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            className="text-emerald-700 hover:text-[#172033] font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
             Dismiss
           </button>
@@ -429,12 +429,12 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
       {/* Search, Filter & Selection Toolbar */}
       {exportsList.length > 0 && (
         <div className="space-y-3">
-          <div className="rounded-2xl border border-[#252142] bg-[#121024] p-4 space-y-3">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-4 space-y-3">
             <div className="flex flex-col lg:flex-row lg:items-center gap-3">
               {/* Search */}
               <div className="relative flex-1 min-w-[200px]">
                 <Search
-                  className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-3.5 h-3.5 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
@@ -443,7 +443,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search clip title, project, or filename..."
                   aria-label="Search exports"
-                  className="w-full h-9 pl-9 pr-3 rounded-lg border border-[#312C56] bg-[#0F0D1D] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                  className="w-full h-9 pl-9 pr-3 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6]"
                 />
               </div>
 
@@ -451,7 +451,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
               <div
                 role="group"
                 aria-label="Filter by quality"
-                className="inline-flex items-center p-1 rounded-lg bg-[#0F0D1D] border border-[#2B264E] shrink-0"
+                className="inline-flex items-center p-1 rounded-lg bg-[#F5F8FC] border border-[#E3EAF1] shrink-0"
               >
                 {(['all', '1080p', '720p'] as QualityFilter[]).map((q) => (
                   <button
@@ -460,8 +460,8 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                     onClick={() => setQualityFilter(q)}
                     className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                       qualityFilter === q
-                        ? 'bg-violet-600 text-white'
-                        : 'text-slate-400 hover:text-slate-100'
+                        ? 'bg-[#1599D6] text-white'
+                        : 'text-[#718096] hover:text-[#172033]'
                     }`}
                   >
                     {q === 'all' ? 'All Quality' : q}
@@ -474,7 +474,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                 aria-label="Filter by aspect ratio"
                 value={aspectFilter}
                 onChange={(e) => setAspectFilter(e.target.value as AspectFilter)}
-                className="h-9 rounded-lg border border-[#312C56] bg-[#0F0D1D] px-2.5 text-xs text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 shrink-0"
+                className="h-9 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-xs text-[#172033] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6] shrink-0"
               >
                 <option value="all">All Ratios</option>
                 <option value="9:16">9:16 Vertical</option>
@@ -487,7 +487,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                 aria-label="Sort exports"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="h-9 rounded-lg border border-[#312C56] bg-[#0F0D1D] px-2.5 text-xs text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 shrink-0"
+                className="h-9 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-xs text-[#172033] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6] shrink-0"
               >
                 <option value="newest">Newest First</option>
                 <option value="largest">Largest File</option>
@@ -495,8 +495,8 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
               </select>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#221E3D]">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular-nums font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#E3EAF1]">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#718096] tabular-nums font-mono">
                 <span>
                   Showing {filteredExports.length} of {exportsList.length}
                 </span>
@@ -508,7 +508,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                     <button
                       type="button"
                       onClick={resetFilters}
-                      className="inline-flex items-center gap-1 font-sans text-violet-300 hover:text-violet-200 font-medium cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1 font-sans text-[#1599D6] hover:text-[#1184BA] font-medium cursor-pointer whitespace-nowrap"
                     >
                       <RotateCcw className="w-3 h-3" aria-hidden="true" />
                       <span>Reset Filters</span>
@@ -539,7 +539,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                   <button
                     type="button"
                     onClick={clearSelection}
-                    className="h-8 px-2.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                    className="h-8 px-2.5 rounded-lg text-xs font-medium text-[#334155] hover:text-[#172033] cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Clear Selection
                   </button>
@@ -552,29 +552,29 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
           <div
             className={`rounded-2xl border p-4 transition-colors flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 ${
               packStats.count > 0
-                ? 'border-violet-500/50 bg-[#171330]'
-                : 'border-[#252142] bg-[#121024]'
+                ? 'border-[#B9E0F4] bg-[#FFFFFF]'
+                : 'border-[#E3EAF1] bg-[#FFFFFF]'
             }`}
           >
             <div className="space-y-2 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Archive className="w-4 h-4 text-violet-300 shrink-0" aria-hidden="true" />
-                <span className="font-semibold text-white">Batch Export Pack (.zip)</span>
-                <span aria-hidden="true" className="text-slate-500">·</span>
+                <Archive className="w-4 h-4 text-[#1599D6] shrink-0" aria-hidden="true" />
+                <span className="font-semibold text-[#172033]">Batch Export Pack (.zip)</span>
+                <span aria-hidden="true" className="text-[#718096]">·</span>
                 {packStats.count > 0 ? (
-                  <span className="font-mono tabular-nums text-violet-200">
+                  <span className="font-mono tabular-nums text-[#1599D6]">
                     {packStats.count} selected ·{' '}
                     {packOptions.includeMp4 ? formatBytes(packStats.totalBytes) : 'Text & subtitles only'}
                     {activeAssetLabels.length > 0 ? ` · ${activeAssetLabels.join(' + ')}` : ''}
                   </span>
                 ) : (
-                  <span className="text-slate-400">
+                  <span className="text-[#718096]">
                     Select clips below to bundle videos, subtitles, and post copy into one archive.
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#334155]">
                 {(
                   [
                     ['includeMp4', 'MP4 Videos'],
@@ -592,7 +592,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                       type="checkbox"
                       checked={packOptions[key]}
                       onChange={() => togglePackOption(key)}
-                      className="w-3.5 h-3.5 rounded accent-violet-500 cursor-pointer"
+                      className="w-3.5 h-3.5 rounded accent-[#1599D6] cursor-pointer"
                     />
                     <span>{label}</span>
                   </label>
@@ -602,7 +602,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
               {packStats.count > 0 &&
                 packStats.missingSubtitles > 0 &&
                 (packOptions.includeSrt || packOptions.includeVtt) && (
-                  <p className="text-[11px] text-amber-300">
+                  <p className="text-[11px] text-amber-700">
                     {packStats.missingSubtitles} selected{' '}
                     {packStats.missingSubtitles === 1 ? 'clip has' : 'clips have'} no loaded subtitle cues and will be bundled without SRT/VTT files.
                   </p>
@@ -643,14 +643,14 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="animate-ui-modal w-full max-w-xl rounded-2xl border border-[#312C56] bg-[#110F22] overflow-hidden shadow-2xl"
+            className="animate-ui-modal w-full max-w-xl rounded-2xl border border-[#E3EAF1] bg-[#F5F8FC] overflow-hidden shadow-2xl"
           >
-            <div className="px-4 py-3 border-b border-[#252142] flex items-center justify-between gap-3">
+            <div className="px-4 py-3 border-b border-[#E3EAF1] flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">
+                <div className="text-xs font-bold text-[#172033] truncate">
                   {previewRecord.clipTitle}
                 </div>
-                <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                <div className="text-[11px] font-mono tabular-nums text-[#718096]">
                   {previewRecord.quality} · {previewRecord.aspectRatio} ·{' '}
                   {formatBytes(previewRecord.sizeBytes)}
                 </div>
@@ -678,19 +678,19 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
 
       {/* Exports Grid / Empty States */}
       {exportsList.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#2F2A54] bg-[#121024]/70 py-16 px-6 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-violet-600/15 border border-violet-500/30 text-violet-300 flex items-center justify-center mx-auto">
+        <div className="rounded-2xl border border-dashed border-[#E3EAF1] bg-[#FFFFFF]/70 py-16 px-6 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#E5F4FC] border border-[#B9E0F4] text-[#1599D6] flex items-center justify-center mx-auto">
             <Video className="w-6 h-6" aria-hidden="true" />
           </div>
-          <h2 className="text-sm font-semibold text-white">No exported MP4 clips yet</h2>
-          <p className="text-xs text-slate-400 max-w-md mx-auto">
+          <h2 className="text-sm font-semibold text-[#172033]">No exported MP4 clips yet</h2>
+          <p className="text-xs text-[#718096] max-w-md mx-auto">
             Customize any clip in Studio or Podcast Studio and click Export to render a ready-to-post MP4 file here.
           </p>
         </div>
       ) : filteredExports.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#2F2A54] bg-[#121024]/70 py-12 px-6 text-center space-y-3">
-          <h2 className="text-sm font-semibold text-white">No exports match your filters</h2>
-          <p className="text-xs text-slate-400">
+        <div className="rounded-2xl border border-dashed border-[#E3EAF1] bg-[#FFFFFF]/70 py-12 px-6 text-center space-y-3">
+          <h2 className="text-sm font-semibold text-[#172033]">No exports match your filters</h2>
+          <p className="text-xs text-[#718096]">
             Try clearing your search text or adjusting quality and aspect ratio filters.
           </p>
           <button
@@ -717,8 +717,8 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                 key={rec.id}
                 className={`rounded-2xl border p-4 flex flex-col justify-between gap-4 transition-colors ${
                   isSelected
-                    ? 'border-violet-500/70 bg-[#181433]'
-                    : 'border-[#252142] bg-[#131126] hover:border-violet-500/40'
+                    ? 'border-[#B9E0F4] bg-[#FFFFFF]'
+                    : 'border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6]'
                 }`}
               >
                 <div className="space-y-2.5">
@@ -728,21 +728,21 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                       checked={isSelected}
                       onChange={() => toggleSelect(rec.id)}
                       aria-label={`Select ${rec.clipTitle || rec.filename} for export pack`}
-                      className="mt-1 w-4 h-4 rounded accent-violet-500 cursor-pointer shrink-0"
+                      className="mt-1 w-4 h-4 rounded accent-[#1599D6] cursor-pointer shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <h3 className="text-sm font-semibold text-white truncate">
+                      <h3 className="text-sm font-semibold text-[#172033] truncate">
                         {rec.clipTitle || rec.filename}
                       </h3>
-                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                      <p className="text-[11px] text-[#718096] truncate mt-0.5">
                         {rec.projectTitle}
                       </p>
                     </div>
                   </div>
 
                   {/* Unboxed tabular metadata with typographic separators */}
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-slate-300">
-                    <span className="text-emerald-300 font-semibold">{rec.quality}</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-[#334155]">
+                    <span className="text-emerald-700 font-semibold">{rec.quality}</span>
                     <span aria-hidden="true" className="text-slate-600">·</span>
                     <span>{rec.aspectRatio}</span>
                     <span aria-hidden="true" className="text-slate-600">·</span>
@@ -751,16 +751,16 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                     <span>{formatBytes(rec.sizeBytes)}</span>
                   </div>
 
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-[#718096]">
                     {hasSubtitles ? (
                       <span>Subtitles ready ({resolved?.cueCount} cues)</span>
                     ) : (
-                      <span className="text-amber-300/90">Subtitles unavailable · MP4 only</span>
+                      <span className="text-amber-700">Subtitles unavailable · MP4 only</span>
                     )}
                   </div>
                 </div>
 
-                <div className="space-y-2 pt-3 border-t border-[#221E3D]">
+                <div className="space-y-2 pt-3 border-t border-[#E3EAF1]">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -799,7 +799,7 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                       disabled={isDeleting}
                       title="Delete export"
                       aria-label="Delete export"
-                      className="ui-btn-secondary w-9 h-9 rounded-xl border hover:border-red-500/50 hover:text-red-300 inline-flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                      className="ui-btn-secondary w-9 h-9 rounded-xl border hover:border-red-500/50 hover:text-red-800 inline-flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
                     >
                       {isDeleting ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -839,8 +839,8 @@ export const ExportsView: React.FC<ExportsViewProps> = ({
                     >
                       {isCopied ? (
                         <>
-                          <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" />
-                          <span className="text-emerald-300">Copied</span>
+                          <Check className="w-3 h-3 text-emerald-700" aria-hidden="true" />
+                          <span className="text-emerald-700">Copied</span>
                         </>
                       ) : (
                         <>

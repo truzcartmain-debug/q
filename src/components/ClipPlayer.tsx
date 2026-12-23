@@ -3315,11 +3315,11 @@ export function ClipPlayer({
         <div
           role="status"
           aria-live="polite"
-          className="absolute inset-0 z-50 rounded-2xl bg-black/85 backdrop-blur-md border border-violet-400/30 flex flex-col items-center justify-center gap-4 px-6 text-center shadow-2xl"
+          className="absolute inset-0 z-50 rounded-2xl bg-black/85 backdrop-blur-md border border-[#1599D6]/50 flex flex-col items-center justify-center gap-4 px-6 text-center shadow-2xl"
         >
           <div className="relative flex items-center justify-center w-16 h-16">
-            <span className="absolute inset-0 rounded-full border-4 border-white/20 border-t-violet-400 animate-spin" />
-            <Sparkles className="w-6 h-6 text-violet-300" aria-hidden="true" />
+            <span className="absolute inset-0 rounded-full border-4 border-white/20 border-t-[#1599D6] animate-spin" />
+            <Sparkles className="w-6 h-6 text-sky-300" aria-hidden="true" />
           </div>
           <div className="space-y-1.5 max-w-sm">
             <p className="text-base sm:text-lg font-display font-bold text-white">
@@ -3333,12 +3333,12 @@ export function ClipPlayer({
       )}
 
       {/* PREVIEW STAGE CARD (Video Canvas + Top Aspect Ratio Bar + Transport Bar) */}
-      <div className="w-full flex-1 min-h-0 flex flex-col rounded-2xl border border-[#24203F] bg-[#0D0B1B] overflow-hidden shadow-xl shadow-black/45">
-        <div className="relative w-full flex-1 min-h-[200px] flex flex-col sm:flex-row items-center justify-center bg-[radial-gradient(circle_at_50%_40%,rgba(124,58,237,0.12),rgba(7,6,16,0.98)_70%)] p-2 sm:p-3 overflow-hidden">
+      <div className="w-full flex-1 min-h-0 flex flex-col rounded-2xl border border-[#1D283A] bg-[#111827] overflow-hidden shadow-xl shadow-black/45">
+        <div className="relative w-full flex-1 min-h-[200px] flex flex-col sm:flex-row items-center justify-center bg-[radial-gradient(circle_at_50%_40%,rgba(21,153,214,0.35),rgba(7,6,16,0.98)_70%)] p-2 sm:p-3 overflow-hidden">
           {/* Top-right Quick Aspect Ratio & Canvas Zoom Selector */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="mb-2 self-end sm:mb-0 sm:absolute sm:top-2.5 sm:right-2.5 z-20 flex items-center gap-1 rounded-xl border border-[#2C274E] bg-[#121024]/90 backdrop-blur-md p-1 shadow-lg shadow-black/40 shrink-0"
+            className="mb-2 self-end sm:mb-0 sm:absolute sm:top-2.5 sm:right-2.5 z-20 flex items-center gap-1 rounded-xl border border-[#2A364B] bg-[#161F2E]/90 backdrop-blur-md p-1 shadow-lg shadow-black/40 shrink-0"
           >
             {(['9:16', '1:1', '16:9'] as AspectRatio[]).map((ar) => (
               <button
@@ -3347,21 +3347,21 @@ export function ClipPlayer({
                 onClick={() => onUpdateClip({ aspectRatio: ar })}
                 className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold transition-all cursor-pointer ${
                   clip.aspectRatio === ar
-                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-sm shadow-violet-950/60'
+                    ? 'bg-[#1599D6] text-white shadow-sm'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-[#1B1836]'
                 }`}
               >
                 {ar}
               </button>
             ))}
-            <span className="h-4 w-px bg-[#2C274E] mx-0.5" aria-hidden="true" />
+            <span className="h-4 w-px bg-[#2A364B] mx-0.5" aria-hidden="true" />
             <select
               aria-label="Preview canvas zoom"
               value={previewZoom}
               onChange={(e) =>
                 setPreviewZoom(e.target.value as 'fit' | '0.75' | '1' | '1.25')
               }
-              className="px-1.5 py-1 rounded-lg bg-[#181530] border border-[#2E2950] text-[11px] font-mono text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+              className="px-1.5 py-1 rounded-lg bg-[#161F2E] border border-[#2A364B] text-[11px] font-mono text-slate-200 focus:outline-none focus:border-[#1599D6] cursor-pointer"
             >
               <option value="fit">Fit</option>
               <option value="0.75">75%</option>
@@ -3379,7 +3379,7 @@ export function ClipPlayer({
                 ? { transform: `scale(${previewZoom})`, transformOrigin: 'center center' }
                 : undefined
             }
-            className={`relative ${stageBoxClass} rounded-xl overflow-hidden bg-black border border-violet-400/50 ring-1 ring-violet-500/20 shadow-[0_18px_50px_rgba(0,0,0,0.65)] cursor-pointer select-none group transition-transform duration-150`}
+            className={`relative ${stageBoxClass} rounded-xl overflow-hidden bg-black border border-[#1599D6]/50 ring-1 ring-[#1599D6]/40 shadow-[0_18px_50px_rgba(0,0,0,0.65)] cursor-pointer select-none group transition-transform duration-150`}
           >
             {/* Subtle Corner Framing Dots matching Studio Reference */}
             <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 z-[38] w-1.5 h-1.5 rounded-full bg-white/90 shadow-xs" />
@@ -3969,7 +3969,7 @@ export function ClipPlayer({
             <div className="absolute inset-x-0 bottom-[5.5%] z-20 flex justify-center pointer-events-none px-3">
               <span
                 style={{ fontSize: `${Math.max(8, overlayMetrics.pinnedTagFontPx / 1.362).toFixed(2)}px` }}
-                className="font-['Noto_Sans',sans-serif] font-bold tracking-wide text-fuchsia-400 uppercase [text-shadow:0_2px_0_#090D11,0_-1px_0_#090D11,2px_0_0_#090D11,-2px_0_0_#090D11,0_4px_10px_rgba(0,0,0,0.9)]"
+                className="font-['Noto_Sans',sans-serif] font-bold tracking-wide text-sky-300 uppercase [text-shadow:0_2px_0_#090D11,0_-1px_0_#090D11,2px_0_0_#090D11,-2px_0_0_#090D11,0_4px_10px_rgba(0,0,0,0.9)]"
               >
                 {clip.pinnedTag.trim()}
               </span>
@@ -4163,7 +4163,7 @@ export function ClipPlayer({
                       : {}),
                   }}
                   className={`absolute z-26 select-none touch-none cursor-grab active:cursor-grabbing ${
-                    sigDragPos ? 'ring-1 ring-fuchsia-400/80 rounded' : ''
+                    sigDragPos ? 'ring-1 ring-[#1599D6]/80 rounded' : ''
                   }`}
                 >
                   {sig.type === 'image' && sig.imageDataUrl ? (
@@ -4793,8 +4793,8 @@ export function ClipPlayer({
               <div className="absolute inset-y-0 left-2/3 w-px bg-white/30" />
               <div className="absolute inset-x-0 top-1/3 h-px bg-white/30" />
               <div className="absolute inset-x-0 top-2/3 h-px bg-white/30" />
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-px bg-violet-400/80" />
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-5 w-px bg-violet-400/80" />
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-px bg-[#1599D6]/85" />
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-5 w-px bg-[#1599D6]/85" />
             </div>
           )}
 
@@ -4809,7 +4809,7 @@ export function ClipPlayer({
 
           {!isPlaying && videoReady && !videoError && (
             <div className="absolute inset-0 z-[34] flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity">
-              <span className="w-12 h-12 rounded-full bg-violet-600/85 border border-violet-300/40 flex items-center justify-center text-white shadow-lg shadow-violet-950/60">
+              <span className="w-12 h-12 rounded-full bg-[#1599D6] border border-sky-300/60 flex items-center justify-center text-white shadow-lg">
                 <Play className="w-5 h-5 ml-0.5" aria-hidden="true" />
               </span>
             </div>
@@ -4818,7 +4818,7 @@ export function ClipPlayer({
         </div>
 
         {/* CENTERED TRANSPORT BAR */}
-        <div className="px-2.5 sm:px-3.5 py-2 border-t border-[#211E3D] bg-[#121024]/95 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="px-2.5 sm:px-3.5 py-2 border-t border-[#1D283A] bg-[#161F2E]/95 flex flex-wrap items-center justify-between gap-2 shrink-0">
           {/* Timecode Readout */}
           <div className="text-xs font-mono tabular-nums text-slate-400 flex items-center gap-1 min-w-[96px]">
             <span className="text-slate-100 font-semibold text-xs sm:text-[13px]">{formatTimecode(relCurrent, true)}</span>
@@ -4836,7 +4836,7 @@ export function ClipPlayer({
               onClick={() => seekTo(Math.max(clip.startTime, liveTime - 5))}
               title="Back 5 seconds"
               aria-label="Back 5 seconds"
-              className="w-9 h-9 rounded-lg border border-transparent hover:border-[#2E2A52] hover:bg-[#1B1836] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg border border-transparent hover:border-[#2A364B] hover:bg-[#1D283A] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <SkipBack className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -4845,7 +4845,7 @@ export function ClipPlayer({
               onClick={togglePlay}
               title={isPlaying ? 'Pause clip (Space)' : 'Play clip (Space)'}
               aria-label={isPlaying ? 'Pause clip' : 'Play clip'}
-              className="w-10 h-10 rounded-full bg-gradient-to-br from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white flex items-center justify-center cursor-pointer shrink-0 shadow-[0_0_20px_rgba(139,92,246,0.45)] transition-all active:scale-95"
+              className="w-10 h-10 rounded-full bg-[#1599D6] hover:bg-[#1184BA] text-white flex items-center justify-center cursor-pointer shrink-0 shadow-sm transition-all active:scale-95"
             >
               {isPlaying ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />}
             </button>
@@ -4854,7 +4854,7 @@ export function ClipPlayer({
               onClick={() => seekTo(Math.min(clip.endTime, liveTime + 5))}
               title="Forward 5 seconds"
               aria-label="Forward 5 seconds"
-              className="w-9 h-9 rounded-lg border border-transparent hover:border-[#2E2A52] hover:bg-[#1B1836] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg border border-transparent hover:border-[#2A364B] hover:bg-[#1D283A] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <SkipForward className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -4870,7 +4870,7 @@ export function ClipPlayer({
                 unlockAudioContext();
                 setIsMuted(!isMuted);
               }}
-              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white cursor-pointer flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-lg border border-[#2A364B] bg-[#161F2E] hover:border-[#1599D6] text-slate-300 hover:text-white cursor-pointer flex items-center justify-center transition-colors"
             >
               {isMuted ? <VolumeX className="w-4 h-4 text-red-400" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
             </button>
@@ -4881,7 +4881,7 @@ export function ClipPlayer({
               title="Toggle clip loop"
               className={`px-2.5 h-8 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
                 loopClip
-                  ? 'bg-violet-600/90 text-white border-violet-400/60 font-semibold shadow-xs shadow-violet-950/60'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs'
                   : 'border-[#2B274B] bg-[#181530] text-slate-300 hover:text-white'
               }`}
             >
@@ -4897,7 +4897,7 @@ export function ClipPlayer({
                 setPlaybackRate(next);
               }}
               title="Cycle playback speed (0.5x – 2x)"
-              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-200 text-xs font-mono tabular-nums cursor-pointer whitespace-nowrap"
+              className="h-8 px-2.5 rounded-lg border border-[#2A364B] bg-[#161F2E] hover:border-[#1599D6] text-slate-200 text-xs font-mono tabular-nums cursor-pointer whitespace-nowrap"
             >
               {playbackRate}x
             </button>
@@ -4908,7 +4908,7 @@ export function ClipPlayer({
               title="Toggle Shorts/Reels safe zone guide"
               className={`h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
                 showSafeZone
-                  ? 'bg-violet-600/90 text-white border-violet-400/60 font-semibold'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
                   : 'border-[#2B274B] bg-[#181530] text-slate-300 hover:text-white'
               }`}
             >
@@ -4924,14 +4924,14 @@ export function ClipPlayer({
                   type="button"
                   onClick={() => seekTo(hw.hookTimestampStart)}
                   title={`Jump to 2-second hook (${formatTimecode(hw.hookTimestampStart, true)} – ${formatTimecode(hw.hookTimestampEnd, true)}) · Score ${hScore}/100`}
-                  className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap text-slate-200"
+                  className="h-8 px-2.5 rounded-lg border border-[#2A364B] bg-[#161F2E] hover:border-[#1599D6] text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap text-slate-200"
                 >
                   <Zap
-                    className={`w-3.5 h-3.5 ${priority ? 'text-emerald-400' : 'text-violet-400'}`}
+                    className={`w-3.5 h-3.5 ${priority ? 'text-emerald-400' : 'text-sky-300'}`}
                     aria-hidden="true"
                   />
                   <span>2s Hook</span>
-                  <span className={`font-mono tabular-nums ${priority ? 'text-emerald-400 font-semibold' : 'text-violet-300'}`}>
+                  <span className={`font-mono tabular-nums ${priority ? 'text-emerald-400 font-semibold' : 'text-sky-300'}`}>
                     {hScore}
                   </span>
                 </button>
@@ -4945,8 +4945,8 @@ export function ClipPlayer({
               aria-label="Toggle framing grid"
               className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
                 showRuleGrid
-                  ? 'bg-violet-600/90 text-white border-violet-400/60'
-                  : 'border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'border-[#2A364B] bg-[#1D283A] hover:border-[#1599D6] text-slate-300 hover:text-white'
               }`}
             >
               <Grid3X3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4959,8 +4959,8 @@ export function ClipPlayer({
               aria-label="Keyboard shortcuts"
               className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
                 showShortcuts
-                  ? 'bg-violet-600/90 text-white border-violet-400/60'
-                  : 'border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'border-[#2A364B] bg-[#1D283A] hover:border-[#1599D6] text-slate-300 hover:text-white'
               }`}
             >
               <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4970,7 +4970,7 @@ export function ClipPlayer({
               onClick={() => setStageFullscreen((v) => !v)}
               title={stageFullscreen ? 'Exit expanded preview (F / Esc)' : 'Expand video preview (F)'}
               aria-label={stageFullscreen ? 'Exit expanded preview' : 'Expand video preview'}
-              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#181530] hover:border-violet-400/50 text-slate-300 hover:text-white cursor-pointer flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-lg border border-[#2A364B] bg-[#161F2E] hover:border-[#1599D6] text-slate-300 hover:text-white cursor-pointer flex items-center justify-center transition-colors"
             >
               {stageFullscreen ? (
                 <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4985,9 +4985,9 @@ export function ClipPlayer({
   );
 
   const timelineDock = (
-    <div className="w-full rounded-2xl border border-[#24203F] bg-[#121024] overflow-hidden shadow-lg shadow-black/40">
+    <div className="w-full rounded-2xl border border-[#1D283A] bg-[#161F2E] overflow-hidden shadow-lg shadow-black/40">
       {/* Timeline Action Toolbar */}
-      <div className="px-3 py-1.5 border-b border-[#211E3D] bg-[#16132B] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3 py-1.5 border-b border-[#1D283A] bg-[#161F2E] flex flex-wrap items-center justify-between gap-2">
         {/* Left Editing Group: Undo, Redo, Split, Delete, Duplicate, Zoom Select */}
         <div className="flex flex-wrap items-center gap-1.5">
           {timelineActions?.onUndo && (
@@ -4997,7 +4997,7 @@ export function ClipPlayer({
               onClick={timelineActions.onUndo}
               title="Undo (Ctrl+Z)"
               aria-label="Undo"
-              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              className="w-8 h-8 rounded-lg border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
             >
               <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -5009,13 +5009,13 @@ export function ClipPlayer({
               onClick={timelineActions.onRedo}
               title="Redo (Ctrl+Y)"
               aria-label="Redo"
-              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              className="w-8 h-8 rounded-lg border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
             >
               <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
 
-          <div className="h-5 w-px bg-[#28244A] mx-0.5 hidden sm:block" aria-hidden="true" />
+          <div className="h-5 w-px bg-[#2A364B] mx-0.5 hidden sm:block" aria-hidden="true" />
 
           {timelineActions?.onSplitAtPlayhead && (
             <button
@@ -5027,9 +5027,9 @@ export function ClipPlayer({
                   ? 'Split clip into 2 parts at playhead'
                   : 'Move playhead at least 1s inside clip to split'
               }
-              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 hover:text-white text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
+              className="h-8 px-2.5 rounded-lg border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] hover:text-white text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
             >
-              <Scissors className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              <Scissors className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
               <span>Split</span>
             </button>
           )}
@@ -5039,7 +5039,7 @@ export function ClipPlayer({
               type="button"
               onClick={timelineActions.onDelete}
               title="Delete clip"
-              className="h-8 px-2.5 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-red-500/50 text-slate-300 hover:text-red-400 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              className="h-8 px-2.5 rounded-lg border border-[#2A364B] bg-[#111827] hover:border-red-500/50 text-slate-300 hover:text-red-400 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Delete</span>
@@ -5052,7 +5052,7 @@ export function ClipPlayer({
               onClick={timelineActions.onDuplicate}
               title="Duplicate clip"
               aria-label="Duplicate clip"
-              className="w-8 h-8 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              className="w-8 h-8 rounded-lg border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
             >
               <Copy className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -5062,7 +5062,7 @@ export function ClipPlayer({
             aria-label="Timeline zoom preset"
             value={String(timelineZoom)}
             onChange={(e) => setTimelineZoom(Number(e.target.value) || 1)}
-            className="h-8 rounded-lg border border-[#2B274B] bg-[#100E20] px-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+            className="h-8 rounded-lg border border-[#2A364B] bg-[#111827] px-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-[#1599D6] cursor-pointer"
           >
             <option value="1">Zoom Fit</option>
             <option value="1.5">Zoom 1.5x</option>
@@ -5079,7 +5079,7 @@ export function ClipPlayer({
             onClick={() => seekTo(Math.max(clip.startTime, liveTime - 5))}
             title="Skip back 5s"
             aria-label="Timeline skip back 5s"
-            className="w-8 h-8 rounded-lg border border-transparent hover:border-[#2E2A52] hover:bg-[#1B1836] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="w-8 h-8 rounded-lg border border-transparent hover:border-[#2A364B] hover:bg-[#1D283A] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <SkipBack className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -5088,7 +5088,7 @@ export function ClipPlayer({
             onClick={togglePlay}
             title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
             aria-label={isPlaying ? 'Pause' : 'Play'}
-            className="w-9 h-9 rounded-full bg-gradient-to-br from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white flex items-center justify-center cursor-pointer shadow-md shadow-violet-950/60"
+            className="w-9 h-9 rounded-full bg-[#1599D6] hover:bg-[#1184BA] text-white flex items-center justify-center cursor-pointer shadow-sm"
           >
             {isPlaying ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />}
           </button>
@@ -5097,7 +5097,7 @@ export function ClipPlayer({
             onClick={() => seekTo(Math.min(clip.endTime, liveTime + 5))}
             title="Skip forward 5s"
             aria-label="Timeline skip forward 5s"
-            className="w-8 h-8 rounded-lg border border-transparent hover:border-[#2E2A52] hover:bg-[#1B1836] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="w-8 h-8 rounded-lg border border-transparent hover:border-[#2A364B] hover:bg-[#1D283A] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -5110,12 +5110,12 @@ export function ClipPlayer({
             <span className="text-slate-400">{formatTimecode(clipDuration)}</span>
           </span>
 
-          <div className="hidden md:flex items-center gap-1 rounded-lg border border-[#2B274B] bg-[#100E20] px-2 h-8">
+          <div className="hidden md:flex items-center gap-1 rounded-lg border border-[#2A364B] bg-[#111827] px-2 h-8">
             <button
               type="button"
               onClick={() => setTimelineZoom(1)}
               className={`text-[11px] font-medium px-1.5 py-0.5 rounded cursor-pointer ${
-                timelineZoom === 1 ? 'bg-violet-600/80 text-white' : 'text-slate-300 hover:text-white'
+                timelineZoom === 1 ? 'bg-[#1599D6] text-white' : 'text-slate-300 hover:text-white'
               }`}
             >
               Fit
@@ -5136,7 +5136,7 @@ export function ClipPlayer({
               step={0.25}
               value={timelineZoom}
               onChange={(e) => setTimelineZoom(Number(e.target.value))}
-              className="w-16 accent-violet-500 cursor-pointer"
+              className="w-16 accent-[#1599D6] cursor-pointer"
             />
             <button
               type="button"
@@ -5156,7 +5156,7 @@ export function ClipPlayer({
               }
             }}
             title="Set clip In point at playhead"
-            className="h-8 px-2 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="h-8 px-2 rounded-lg border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <span>Set In</span>
           </button>
@@ -5168,7 +5168,7 @@ export function ClipPlayer({
               }
             }}
             title="Set clip Out point at playhead"
-            className="h-8 px-2 rounded-lg border border-[#2B274B] bg-[#100E20] hover:border-violet-400/50 text-slate-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="h-8 px-2 rounded-lg border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <span>Set Out</span>
           </button>
@@ -5180,7 +5180,7 @@ export function ClipPlayer({
             title="Toggle 0.25s grid snapping when dragging trim handles"
             className={`h-8 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
               snapEnabled
-                ? 'border-violet-500/60 bg-violet-600/20 text-violet-200'
+                ? 'border-[#1599D6]/60 bg-[#1599D6]/20 text-sky-200'
                 : 'border-[#2B274B] bg-[#100E20] text-slate-400 hover:text-white'
             }`}
           >
@@ -5192,7 +5192,7 @@ export function ClipPlayer({
             aria-label="Quick framing crop mode"
             value={clip.cropMode}
             onChange={(e) => onUpdateClip({ cropMode: e.target.value as CropMode })}
-            className="h-8 rounded-lg border border-[#2B274B] bg-[#100E20] px-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+            className="h-8 rounded-lg border border-[#2A364B] bg-[#111827] px-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-[#1599D6] cursor-pointer"
           >
             <option value="fill">Fill</option>
             <option value="fit">Fit</option>
@@ -5204,7 +5204,7 @@ export function ClipPlayer({
               type="button"
               disabled={timelineActions.isExporting}
               onClick={timelineActions.onExport}
-              className="h-8 px-3 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-md shadow-violet-950/60 disabled:opacity-60 whitespace-nowrap"
+              className="h-8 px-3 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-md shadow-black/40 disabled:opacity-60 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{timelineActions.isExporting ? timelineActions.exportLabel || 'Exporting...' : 'Export'}</span>
@@ -5214,8 +5214,8 @@ export function ClipPlayer({
       </div>
 
       {/* Ruler Row */}
-      <div className="flex items-stretch border-b border-[#201C3B] bg-[#0E0C1C]">
-        <div className="w-[110px] sm:w-[132px] shrink-0 border-r border-[#201C3B] px-2.5 py-1 flex items-center text-[10px] font-mono uppercase tracking-wider text-slate-500">
+      <div className="flex items-stretch border-b border-[#1D283A] bg-[#111827]">
+        <div className="w-[110px] sm:w-[132px] shrink-0 border-r border-[#1D283A] px-2.5 py-1 flex items-center text-[10px] font-mono uppercase tracking-wider text-slate-500">
           Ruler
         </div>
         <div
@@ -5239,24 +5239,24 @@ export function ClipPlayer({
                 <span className="text-[10px] font-mono tabular-nums text-slate-400 leading-none">
                   {tk.label}
                 </span>
-                <span className="mt-1 w-px flex-1 bg-[#2D2950]" />
+                <span className="mt-1 w-px flex-1 bg-[#2A364B]" />
               </div>
             ))}
             <div
               style={{ left: `${playheadPct}%` }}
               className="absolute bottom-0 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center"
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-white ring-2 ring-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.95)]" />
+              <span className="w-2.5 h-2.5 rounded-full bg-white ring-2 ring-[#1599D6]/40 shadow-[0_0_8px_rgba(167,139,250,0.95)]" />
             </div>
           </div>
         </div>
       </div>
 
       {/* TRACK 1: VIDEO FILMSTRIP */}
-      <div className="flex items-stretch border-b border-[#201C3B]">
+      <div className="flex items-stretch border-b border-[#1D283A]">
         <div
           onClick={() => onSelectElement?.('clip')}
-          className={`w-[110px] sm:w-[132px] shrink-0 border-r border-[#201C3B] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
+          className={`w-[110px] sm:w-[132px] shrink-0 border-r border-[#1D283A] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
             selectedElement === 'clip'
               ? 'bg-[#191533] text-white'
               : 'bg-[#100E20] text-slate-200 hover:bg-[#141128]'
@@ -5265,7 +5265,7 @@ export function ClipPlayer({
           <div className="flex items-center gap-1.5 min-w-0">
             <Film
               className={`w-3.5 h-3.5 shrink-0 ${
-                effectiveTrackVis.video ? 'text-violet-400' : 'text-slate-600'
+                effectiveTrackVis.video ? 'text-sky-300' : 'text-slate-600'
               }`}
               aria-hidden="true"
             />
@@ -5284,7 +5284,7 @@ export function ClipPlayer({
                 onClick={() => onToggleTrackVisibility('video')}
                 aria-label={effectiveTrackVis.video ? 'Hide Video track' : 'Show Video track'}
                 title={effectiveTrackVis.video ? 'Hide Video track' : 'Show Video track'}
-                className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                className={`p-1 rounded hover:bg-[#1D283A] cursor-pointer transition-colors ${
                   effectiveTrackVis.video
                     ? 'text-slate-300 hover:text-white'
                     : 'text-slate-600 hover:text-slate-300'
@@ -5303,7 +5303,7 @@ export function ClipPlayer({
                 onClick={() => onToggleTrackLock('video')}
                 aria-label={effectiveTrackLocks.video ? 'Unlock Video track' : 'Lock Video track'}
                 title={effectiveTrackLocks.video ? 'Unlock Video track' : 'Lock Video track'}
-                className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                className={`p-1 rounded hover:bg-[#1D283A] cursor-pointer transition-colors ${
                   effectiveTrackLocks.video
                     ? 'text-amber-400'
                     : 'text-slate-500 hover:text-slate-200'
@@ -5321,7 +5321,7 @@ export function ClipPlayer({
         <div
           ref={videoScrollRef}
           onScroll={(e) => syncHorizontalTimelineScroll(e.currentTarget)}
-          className="flex-1 min-w-0 p-1 bg-[#0A0816] overflow-x-auto no-scrollbar"
+          className="flex-1 min-w-0 p-1 bg-[#111827] overflow-x-auto no-scrollbar"
         >
           <div
             ref={timelineRef}
@@ -5335,7 +5335,7 @@ export function ClipPlayer({
               setDraggingHandle('playhead');
             }}
             className={`relative h-10 rounded-lg overflow-hidden border bg-black select-none touch-none cursor-pointer transition-opacity ${
-              selectedElement === 'clip' ? 'border-violet-400/70' : 'border-[#2C2850]'
+              selectedElement === 'clip' ? 'border-[#1599D6]' : 'border-[#2A364B]'
             } ${effectiveTrackVis.video ? 'opacity-100' : 'opacity-40'}`}
           >
             {/* 8 Filmstrip frames */}
@@ -5366,7 +5366,7 @@ export function ClipPlayer({
 
             {/* Active Clip Window */}
             <div
-              className="absolute inset-y-0 border-y-2 border-violet-400 bg-violet-500/10 pointer-events-none"
+              className="absolute inset-y-0 border-y-2 border-[#1599D6] bg-[#1599D6]/20 pointer-events-none"
               style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
             />
 
@@ -5381,7 +5381,7 @@ export function ClipPlayer({
                       key={`tr_${d.id}`}
                       style={{ left: `${pct}%` }}
                       title={`${AI_EDIT_EVENT_LABELS[d.type]}: ${d.label}`}
-                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-25 w-4 h-4 rounded bg-[#141126] border border-violet-300/60 text-white text-[9px] flex items-center justify-center shadow pointer-events-none"
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-25 w-4 h-4 rounded bg-[#161F2E] border border-[#1599D6]/50 text-white text-[9px] flex items-center justify-center shadow pointer-events-none"
                     >
                       ⋈
                     </span>
@@ -5403,7 +5403,7 @@ export function ClipPlayer({
                   className={`absolute top-0 h-2 z-20 pointer-events-none ${
                     priority
                       ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-                      : 'bg-violet-400 shadow-[0_0_6px_rgba(167,139,250,0.8)]'
+                      : 'bg-[#1599D6]'
                   }`}
                 />
               );
@@ -5423,13 +5423,13 @@ export function ClipPlayer({
                 setDraggingHandle('start');
               }}
               style={{ left: `calc(${startPct}% - 6px)` }}
-              className={`absolute inset-y-0 w-3.5 sm:w-2.5 bg-violet-300 z-20 flex items-center justify-center rounded-l-sm touch-none shadow-sm ${
+              className={`absolute inset-y-0 w-3.5 sm:w-2.5 bg-sky-300 z-20 flex items-center justify-center rounded-l-sm touch-none shadow-sm ${
                 effectiveTrackLocks.video
                   ? 'opacity-50 cursor-not-allowed'
                   : 'hover:bg-white cursor-ew-resize'
               }`}
             >
-              <span className="w-0.5 h-5 sm:h-4 bg-[#121024] rounded-full" />
+              <span className="w-0.5 h-5 sm:h-4 bg-[#161F2E] rounded-full" />
             </div>
 
             {/* Right Trim Handle */}
@@ -5446,13 +5446,13 @@ export function ClipPlayer({
                 setDraggingHandle('end');
               }}
               style={{ left: `calc(${endPct}% - 6px)` }}
-              className={`absolute inset-y-0 w-3.5 sm:w-2.5 bg-violet-300 z-20 flex items-center justify-center rounded-r-sm touch-none shadow-sm ${
+              className={`absolute inset-y-0 w-3.5 sm:w-2.5 bg-sky-300 z-20 flex items-center justify-center rounded-r-sm touch-none shadow-sm ${
                 effectiveTrackLocks.video
                   ? 'opacity-50 cursor-not-allowed'
                   : 'hover:bg-white cursor-ew-resize'
               }`}
             >
-              <span className="w-0.5 h-5 sm:h-4 bg-[#121024] rounded-full" />
+              <span className="w-0.5 h-5 sm:h-4 bg-[#161F2E] rounded-full" />
             </div>
 
             {/* SFX Cue Pins */}
@@ -5480,10 +5480,10 @@ export function ClipPlayer({
       </div>
 
       {/* TRACK 2: OVERLAY & FX TRACK */}
-      <div className="flex items-stretch border-b border-[#201C3B]">
+      <div className="flex items-stretch border-b border-[#1D283A]">
         <div
           onClick={() => onSelectElement?.('overlay')}
-          className={`w-[110px] sm:w-[132px] shrink-0 border-r border-[#201C3B] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
+          className={`w-[110px] sm:w-[132px] shrink-0 border-r border-[#1D283A] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
             selectedElement === 'overlay'
               ? 'bg-[#191533] text-white'
               : 'bg-[#100E20] text-slate-200 hover:bg-[#141128]'
@@ -5511,7 +5511,7 @@ export function ClipPlayer({
                 onClick={() => onToggleTrackVisibility('overlay')}
                 aria-label={effectiveTrackVis.overlay ? 'Hide Overlay track' : 'Show Overlay track'}
                 title={effectiveTrackVis.overlay ? 'Hide Overlay track' : 'Show Overlay track'}
-                className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                className={`p-1 rounded hover:bg-[#1D283A] cursor-pointer transition-colors ${
                   effectiveTrackVis.overlay
                     ? 'text-slate-300 hover:text-white'
                     : 'text-slate-600 hover:text-slate-300'
@@ -5530,7 +5530,7 @@ export function ClipPlayer({
                 onClick={() => onToggleTrackLock('overlay')}
                 aria-label={effectiveTrackLocks.overlay ? 'Unlock Overlay track' : 'Lock Overlay track'}
                 title={effectiveTrackLocks.overlay ? 'Unlock Overlay track' : 'Lock Overlay track'}
-                className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                className={`p-1 rounded hover:bg-[#1D283A] cursor-pointer transition-colors ${
                   effectiveTrackLocks.overlay
                     ? 'text-amber-400'
                     : 'text-slate-500 hover:text-slate-200'
@@ -5548,7 +5548,7 @@ export function ClipPlayer({
         <div
           ref={overlayScrollRef}
           onScroll={(e) => syncHorizontalTimelineScroll(e.currentTarget)}
-          className="flex-1 min-w-0 p-1 bg-[#0A0816] overflow-x-auto no-scrollbar"
+          className="flex-1 min-w-0 p-1 bg-[#111827] overflow-x-auto no-scrollbar"
         >
           <div
             style={{ width: `${timelineZoom * 100}%` }}
@@ -5559,7 +5559,7 @@ export function ClipPlayer({
               const rawSec = ratio * project.duration;
               seekTo(snapEnabled ? snapTimeToStep(rawSec, 0.25, 0, project.duration) : rawSec);
             }}
-            className={`relative h-8 rounded-lg border bg-[#0D0B1A] overflow-hidden cursor-pointer transition-opacity ${
+            className={`relative h-8 rounded-lg border bg-[#111827] overflow-hidden cursor-pointer transition-opacity ${
               selectedElement === 'overlay' ? 'border-sky-400/70' : 'border-[#242042]'
             } ${effectiveTrackVis.overlay ? 'opacity-100' : 'opacity-40'}`}
           >
@@ -5572,7 +5572,7 @@ export function ClipPlayer({
                   e.stopPropagation();
                   onSelectElement?.('overlay');
                 }}
-                className="absolute top-1 h-3 rounded bg-gradient-to-r from-violet-600/80 to-indigo-500/80 border border-violet-300/40 px-1.5 flex items-center text-[9px] font-medium text-white truncate"
+                className="absolute top-1 h-3 rounded bg-gradient-to-r from-[#1599D6] to-[#1184BA] border border-[#1599D6]/50 px-1.5 flex items-center text-[9px] font-medium text-white truncate"
               >
                 <span className="truncate">Hook: {clip.gamingHookBanner.text}</span>
               </div>
@@ -5596,7 +5596,7 @@ export function ClipPlayer({
                       onSelectElement?.('overlay');
                       seekTo(item.start);
                     }}
-                    className="absolute bottom-1 h-3 rounded bg-gradient-to-r from-sky-500/80 to-indigo-600/80 border border-sky-300/40 px-1.5 flex items-center text-[9px] font-medium text-white truncate"
+                    className="absolute bottom-1 h-3 rounded bg-gradient-to-r from-sky-500/80 to-[#1184BA] border border-sky-300/40 px-1.5 flex items-center text-[9px] font-medium text-white truncate"
                   >
                     <span className="truncate">{item.text}</span>
                   </div>
@@ -5616,7 +5616,7 @@ export function ClipPlayer({
                       key={`ov_${d.id}`}
                       title={`${AI_EDIT_EVENT_LABELS[d.type]}: ${d.label}`}
                       style={{ left: `${lPct}%`, width: `${wPct}%` }}
-                      className="absolute top-1 h-2.5 rounded-sm bg-fuchsia-500/50 border border-fuchsia-300/40 pointer-events-none"
+                      className="absolute top-1 h-2.5 rounded-sm bg-[#1599D6]/20 border border-[#1599D6]/50 pointer-events-none"
                     />
                   );
                 })}
@@ -5638,10 +5638,10 @@ export function ClipPlayer({
       </div>
 
       {/* TRACK 3: AUDIO WAVEFORM */}
-      <div className="flex items-stretch border-b border-[#201C3B]">
+      <div className="flex items-stretch border-b border-[#1D283A]">
         <div
           onClick={() => onSelectElement?.('audio')}
-          className={`w-[110px] sm:w-[132px] shrink-0 border-r border-[#201C3B] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
+          className={`w-[110px] sm:w-[132px] shrink-0 border-r border-[#1D283A] px-2 py-1 flex items-center justify-between gap-1 text-xs font-medium cursor-pointer transition-colors ${
             selectedElement === 'audio'
               ? 'bg-[#191533] text-white'
               : 'bg-[#100E20] text-slate-200 hover:bg-[#141128]'
@@ -5665,7 +5665,7 @@ export function ClipPlayer({
               }}
               aria-label={isMuted ? 'Unmute Audio track' : 'Mute Audio track'}
               title={isMuted ? 'Unmute Audio track' : 'Mute Audio track'}
-              className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+              className={`p-1 rounded hover:bg-[#1D283A] cursor-pointer transition-colors ${
                 isMuted ? 'text-red-400' : 'text-slate-300 hover:text-white'
               }`}
             >
@@ -5681,7 +5681,7 @@ export function ClipPlayer({
                 onClick={() => onToggleTrackLock('audio')}
                 aria-label={effectiveTrackLocks.audio ? 'Unlock Audio track' : 'Lock Audio track'}
                 title={effectiveTrackLocks.audio ? 'Unlock Audio track' : 'Lock Audio track'}
-                className={`p-1 rounded hover:bg-[#231E42] cursor-pointer transition-colors ${
+                className={`p-1 rounded hover:bg-[#1D283A] cursor-pointer transition-colors ${
                   effectiveTrackLocks.audio
                     ? 'text-amber-400'
                     : 'text-slate-500 hover:text-slate-200'
@@ -5699,7 +5699,7 @@ export function ClipPlayer({
         <div
           ref={audioScrollRef}
           onScroll={(e) => syncHorizontalTimelineScroll(e.currentTarget)}
-          className="flex-1 min-w-0 p-1 bg-[#0A0816] overflow-x-auto no-scrollbar"
+          className="flex-1 min-w-0 p-1 bg-[#111827] overflow-x-auto no-scrollbar"
         >
           <div
             style={{ width: `${timelineZoom * 100}%` }}
@@ -5711,7 +5711,7 @@ export function ClipPlayer({
               seekTo(snapEnabled ? snapTimeToStep(rawSec, 0.25, 0, project.duration) : rawSec);
             }}
             title="Click audio waveform to seek"
-            className={`relative h-8 rounded-lg border bg-[#0D0B1A] px-1.5 flex items-center gap-[2px] overflow-hidden cursor-pointer transition-opacity ${
+            className={`relative h-8 rounded-lg border bg-[#111827] px-1.5 flex items-center gap-[2px] overflow-hidden cursor-pointer transition-opacity ${
               selectedElement === 'audio' ? 'border-emerald-400/70' : 'border-[#242042]'
             } ${isMuted ? 'opacity-40' : 'opacity-100'}`}
           >
@@ -5794,18 +5794,18 @@ export function ClipPlayer({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-[#2C274E] bg-[#121024] shadow-2xl overflow-hidden"
+        className="w-full max-w-md rounded-2xl border border-[#2A364B] bg-[#161F2E] shadow-2xl overflow-hidden"
       >
-        <div className="px-4 py-3 border-b border-[#221E3D] flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-[#1D283A] flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Keyboard className="w-4 h-4 text-violet-400" aria-hidden="true" />
+            <Keyboard className="w-4 h-4 text-sky-300" aria-hidden="true" />
             <span>Keyboard Shortcuts</span>
           </div>
           <button
             type="button"
             onClick={() => setShowShortcuts(false)}
             aria-label="Close shortcuts"
-            className="w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E1A39] flex items-center justify-center cursor-pointer"
+            className="w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-[#1D283A] flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -5829,7 +5829,7 @@ export function ClipPlayer({
           ].map(([keyLabel, desc]) => (
             <div key={keyLabel} className="flex items-center justify-between gap-2">
               <span className="text-slate-300 truncate">{desc}</span>
-              <kbd className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#312C56] font-mono text-[10px] text-violet-200 whitespace-nowrap shrink-0">
+              <kbd className="px-1.5 py-0.5 rounded bg-[#161F2E] border border-[#2A364B] font-mono text-[10px] text-sky-300 whitespace-nowrap shrink-0">
                 {keyLabel}
               </kbd>
             </div>

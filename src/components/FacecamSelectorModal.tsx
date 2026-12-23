@@ -251,18 +251,18 @@ export function FacecamSelectorModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl rounded-2xl border border-[#2A2648] bg-[#100E1E] text-slate-100 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-4xl rounded-2xl border border-[#E3EAF1] bg-[#F5F8FC] text-[#172033] shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-[#221E3D] bg-[#141227] flex items-center justify-between gap-3">
+        <div className="px-4 py-3 border-b border-[#E3EAF1] bg-[#FFFFFF] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <Crosshair className="w-4 h-4 text-violet-400 shrink-0" aria-hidden="true" />
+            <Crosshair className="w-4 h-4 text-[#1599D6] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
-              <h2 id="facecam-selector-title" className="text-sm font-semibold text-white">
+              <h2 id="facecam-selector-title" className="text-sm font-semibold text-[#172033]">
                 Select Streamer Facecam Region
               </h2>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-[#718096] truncate">
                 Drag across the video frame to draw the webcam box, or click an AI candidate overlay.
               </p>
             </div>
@@ -274,7 +274,7 @@ export function FacecamSelectorModal({
                 type="button"
                 disabled={detectingFacecam}
                 onClick={() => void onRunAutoDetect()}
-                className="h-8 px-3 rounded-lg border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/35 text-violet-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="h-8 px-3 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-[#1599D6] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 {detectingFacecam ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -288,7 +288,7 @@ export function FacecamSelectorModal({
               type="button"
               onClick={onClose}
               aria-label="Close facecam selector"
-              className="p-1.5 rounded-lg border border-[#2B274B] bg-[#181531] text-slate-300 hover:text-white cursor-pointer"
+              className="p-1.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] text-[#334155] hover:text-[#172033] cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -303,11 +303,11 @@ export function FacecamSelectorModal({
             clip.facecamDetectionStatus === 'uncertain') && (
             <div
               role="status"
-              className="rounded-xl border border-amber-500/45 bg-amber-950/35 px-3 py-2 flex items-start gap-2 text-xs text-amber-200"
+              className="rounded-xl border border-amber-500/45 bg-amber-50 px-3 py-2 flex items-start gap-2 text-xs text-amber-700"
             >
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
-                <p className="font-semibold text-white">Manual Facecam Selection Recommended</p>
+                <p className="font-semibold text-[#172033]">Manual Facecam Selection Recommended</p>
                 <p className="text-[11px] text-amber-200/90">
                   {detectError ||
                     clip.facecamDetectionWarning ||
@@ -318,7 +318,7 @@ export function FacecamSelectorModal({
           )}
 
           {/* Frame Draw Canvas */}
-          <div className="rounded-xl border border-[#242042] bg-[#080710] p-3 flex flex-col items-center justify-center">
+          <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 flex flex-col items-center justify-center">
             <div
               ref={overlayRef}
               onPointerDown={handlePointerDown}
@@ -327,7 +327,7 @@ export function FacecamSelectorModal({
               style={{
                 aspectRatio: `${Math.max(16, project.width || 16)} / ${Math.max(9, project.height || 9)}`,
               }}
-              className="relative max-h-[52vh] w-auto max-w-full select-none touch-none cursor-crosshair overflow-hidden rounded-lg border border-[#2D284E] bg-black"
+              className="relative max-h-[52vh] w-auto max-w-full select-none touch-none cursor-crosshair overflow-hidden rounded-lg border border-[#E3EAF1] bg-black"
             >
               <img
                 src={frameUrl}
@@ -346,7 +346,7 @@ export function FacecamSelectorModal({
 
               {!frameLoaded && !frameError && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-xs text-slate-300 gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin text-violet-400" aria-hidden="true" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#1599D6]" aria-hidden="true" />
                   <span>Loading video frame...</span>
                 </div>
               )}
@@ -367,9 +367,9 @@ export function FacecamSelectorModal({
                   height: `${box.height * 100}%`,
                   boxShadow: '0 0 0 9999px rgba(5, 4, 12, 0.55)',
                 }}
-                className="absolute border-2 border-violet-400 rounded-[4px] pointer-events-none"
+                className="absolute border-2 border-[#1599D6] rounded-[4px] pointer-events-none"
               >
-                <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-violet-600 text-[10px] font-mono font-semibold text-white whitespace-nowrap">
+                <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-[#1599D6] text-[10px] font-mono font-semibold text-white whitespace-nowrap">
                   Facecam ({Math.round(box.width * 100)}% × {Math.round(box.height * 100)}%)
                 </span>
               </div>
@@ -390,7 +390,7 @@ export function FacecamSelectorModal({
                   title={`Click to select ${cand.label || `Candidate #${idx + 1}`}`}
                   className="absolute border border-dashed border-emerald-400/90 hover:bg-emerald-500/15 rounded-[3px] cursor-pointer text-left"
                 >
-                  <span className="inline-block bg-emerald-600/90 text-white text-[9px] font-semibold px-1 py-0.5 rounded-br capitalize">
+                  <span className="inline-block bg-emerald-600/90 text-[#172033] text-[9px] font-semibold px-1 py-0.5 rounded-br capitalize">
                     {cand.label || `AI #${idx + 1}`} ({cand.confidence})
                   </span>
                 </button>
@@ -399,8 +399,8 @@ export function FacecamSelectorModal({
 
             {/* Frame Timestamp Scrubber */}
             <div className="w-full max-w-2xl mt-3 flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-mono tabular-nums text-slate-300 shrink-0">
-                Frame: <strong className="text-white">{formatTimecode(selectedTime)}</strong>
+              <span className="font-mono tabular-nums text-[#334155] shrink-0">
+                Frame: <strong className="text-[#172033]">{formatTimecode(selectedTime)}</strong>
               </span>
               <input
                 type="range"
@@ -413,7 +413,7 @@ export function FacecamSelectorModal({
                   setFrameLoaded(false);
                   setSelectedTime(Number(e.target.value));
                 }}
-                className="flex-1 min-w-[160px] accent-violet-500 cursor-pointer"
+                className="flex-1 min-w-[160px] accent-[#1599D6] cursor-pointer"
               />
               <div className="flex items-center gap-1 shrink-0">
                 {[
@@ -428,7 +428,7 @@ export function FacecamSelectorModal({
                       setFrameLoaded(false);
                       setSelectedTime(Number(pt.t.toFixed(2)));
                     }}
-                    className="px-2 py-1 rounded border border-[#2B274B] bg-[#16132B] hover:border-violet-400/50 text-[11px] text-slate-200 cursor-pointer"
+                    className="px-2 py-1 rounded border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[11px] text-[#172033] cursor-pointer"
                   >
                     {pt.label}
                   </button>
@@ -438,13 +438,13 @@ export function FacecamSelectorModal({
           </div>
 
           {/* Temporal Tracking Keyframes Row (for moving facecams) */}
-          <div className="rounded-xl border border-[#242042] bg-[#141227] p-3 space-y-2">
+          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-white">
+                <p className="text-xs font-semibold text-[#172033]">
                   Facecam Position Keyframes ({keyframes.length})
                 </p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[#718096]">
                   Add keyframes at multiple timestamps if the streamer moves their webcam box mid-clip.
                 </p>
               </div>
@@ -455,7 +455,7 @@ export function FacecamSelectorModal({
                     setBox({ x: 0.02, y: 0.04, width: 0.28, height: 0.28 })
                   }
                   title="Reset box to starter size"
-                  className="h-7 px-2.5 rounded-lg border border-[#2E2A52] bg-[#0E0C1D] hover:text-white text-[11px] text-slate-300 inline-flex items-center gap-1 cursor-pointer"
+                  className="h-7 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] hover:text-[#172033] text-[11px] text-[#334155] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   <span>Reset Box</span>
@@ -463,7 +463,7 @@ export function FacecamSelectorModal({
                 <button
                   type="button"
                   onClick={handleAddKeyframeAtTime}
-                  className="h-7 px-2.5 rounded-lg border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/35 text-violet-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-7 px-2.5 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-[#1599D6] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" aria-hidden="true" />
                   <span>Add Keyframe @ {formatTimecode(selectedTime)}</span>
@@ -472,7 +472,7 @@ export function FacecamSelectorModal({
             </div>
 
             {savedNotice && (
-              <p className="text-[11px] text-emerald-300">{savedNotice}</p>
+              <p className="text-[11px] text-emerald-700">{savedNotice}</p>
             )}
 
             {keyframes.length > 0 && (
@@ -480,7 +480,7 @@ export function FacecamSelectorModal({
                 {keyframes.map((kf, i) => (
                   <div
                     key={`${kf.time}_${i}`}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#2C274E] bg-[#0E0C1D] px-2 py-1 text-[11px] font-mono tabular-nums"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#E3EAF1] bg-[#F5F8FC] px-2 py-1 text-[11px] font-mono tabular-nums"
                   >
                     <button
                       type="button"
@@ -498,7 +498,7 @@ export function FacecamSelectorModal({
                           )
                         );
                       }}
-                      className="text-slate-200 hover:text-white cursor-pointer"
+                      className="text-[#172033] hover:text-[#172033] cursor-pointer"
                     >
                       {formatTimecode(kf.time)} · {Math.round(kf.x * 100)}%,{Math.round(kf.y * 100)}%
                     </button>
@@ -508,7 +508,7 @@ export function FacecamSelectorModal({
                       onClick={() =>
                         setKeyframes((prev) => prev.filter((_, idx) => idx !== i))
                       }
-                      className="text-slate-400 hover:text-red-400 cursor-pointer"
+                      className="text-[#718096] hover:text-red-400 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -520,11 +520,11 @@ export function FacecamSelectorModal({
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-3 border-t border-[#221E3D] bg-[#141227] flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 py-3 border-t border-[#E3EAF1] bg-[#FFFFFF] flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-3.5 rounded-xl border border-[#2B274B] bg-[#17142D] text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+            className="h-9 px-3.5 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] text-xs font-medium text-[#334155] hover:text-[#172033] cursor-pointer"
           >
             Cancel
           </button>
@@ -534,7 +534,7 @@ export function FacecamSelectorModal({
               <button
                 type="button"
                 onClick={handleApplyWithKeyframes}
-                className="h-9 px-3.5 rounded-xl border border-violet-500/45 bg-violet-600/20 hover:bg-violet-600/35 text-xs font-semibold text-violet-100 inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-3.5 rounded-xl border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-xs font-semibold text-[#1599D6] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Apply with {keyframes.length} Keyframe{keyframes.length === 1 ? '' : 's'}</span>
@@ -543,7 +543,7 @@ export function FacecamSelectorModal({
             <button
               type="button"
               onClick={handleApplyEntireClip}
-              className="h-9 px-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-4 rounded-xl bg-[#1599D6] hover:bg-[#1184BA] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Apply Selection to Clip</span>

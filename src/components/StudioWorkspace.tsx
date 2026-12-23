@@ -1192,10 +1192,10 @@ export function StudioWorkspace({
   if (!activeClip) {
     return (
       <div className="max-w-[960px] mx-auto px-6 py-16 text-center space-y-5 animate-ui-enter">
-        <Film className="w-10 h-10 text-violet-400 mx-auto" aria-hidden="true" />
+        <Film className="w-10 h-10 text-[#1599D6] mx-auto" aria-hidden="true" />
         <div className="space-y-1.5">
           <h2 className="text-xl font-semibold text-slate-50">No clips generated for this video yet</h2>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-[#718096]">
             Run AI viral detection on {project.originalName} or create a custom clip from the timeline.
           </p>
         </div>
@@ -1456,9 +1456,9 @@ export function StudioWorkspace({
       : '#FFFFFF';
 
     return (
-      <div className="rounded-lg border border-[#262344] bg-[#1B1833]/75 p-2.5 space-y-3 animate-ui-list">
+      <div className="rounded-lg border border-[#E3EAF1] bg-[#F0F5FA]/75 p-2.5 space-y-3 animate-ui-list">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="text-[11px] font-semibold text-slate-100">Skull Ending Animation</span>
+          <span className="text-[11px] font-semibold text-[#172033]">Skull Ending Animation</span>
           <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
@@ -1473,8 +1473,8 @@ export function StudioWorkspace({
               onClick={() => updateSkullConfig({ dropBoost: !resolvedSkullCfg.dropBoost })}
               className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-all ${
                 resolvedSkullCfg.dropBoost
-                  ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
-                  : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
               }`}
             >
               {resolvedSkullCfg.dropBoost ? 'Drop Swell ON' : 'Drop Swell OFF'}
@@ -1486,8 +1486,8 @@ export function StudioWorkspace({
               }
               className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-all ${
                 activeClip.censorProfanity
-                  ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
-                  : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
               }`}
             >
               {activeClip.censorProfanity ? 'Bleep Censor ON' : 'Bleep Censor OFF'}
@@ -1496,13 +1496,13 @@ export function StudioWorkspace({
         </div>
 
         {/* Built-in Auto Emoji Picker (14 deduplicated reaction stickers) */}
-        <div className="rounded-lg border border-[#262344] bg-[#141226] p-2.5 space-y-2">
+        <div className="rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <span className="block text-[11px] font-semibold text-slate-100">
+              <span className="block text-[11px] font-semibold text-[#172033]">
                 Ending Reaction Emoji
               </span>
-              <span className="block text-[10px] text-slate-400 truncate">
+              <span className="block text-[10px] text-[#718096] truncate">
                 {activeSticker.mode === 'auto'
                   ? `Auto: ${activeSticker.name}${activeSticker.reason ? ` · ${activeSticker.reason}` : ''}`
                   : activeSticker.mode === 'manual'
@@ -1525,8 +1525,8 @@ export function StudioWorkspace({
               }}
               className={`px-2 py-1 rounded-md text-[10px] font-semibold border cursor-pointer shrink-0 transition-all ${
                 isAutoMode
-                  ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
-                  : 'bg-[#1B1833] text-slate-200 border-[#312C56] hover:border-violet-400/60'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+                  : 'bg-[#F0F5FA] text-[#172033] border-[#E3EAF1] hover:border-[#1599D6]'
               }`}
             >
               {isAutoMode ? 'Auto ON' : 'Use Auto'}
@@ -1551,12 +1551,12 @@ export function StudioWorkspace({
                     nextCfg.builtInAssetId = em.id;
                     onUpdateClip(activeClip.id, { skullConfig: nextCfg });
                   }}
-                  className={`aspect-square rounded-md border p-0.5 flex items-center justify-center cursor-pointer transition-all bg-[#1B1833] ${
+                  className={`aspect-square rounded-md border p-0.5 flex items-center justify-center cursor-pointer transition-all bg-[#F0F5FA] ${
                     isSelected
                       ? isAutoMode
                         ? 'border-emerald-400 ring-1 ring-emerald-400'
-                        : 'border-violet-500 ring-1 ring-violet-500'
-                      : 'border-[#2B264F] hover:border-violet-400/60'
+                        : 'border-[#1599D6] ring-1 ring-[#1599D6]/35'
+                      : 'border-[#E3EAF1] hover:border-[#1599D6]'
                   }`}
                 >
                   <img
@@ -1571,10 +1571,10 @@ export function StudioWorkspace({
         </div>
 
         {/* Dedicated Custom Skull Upload Section */}
-        <div className="rounded-lg border border-[#262344] bg-[#141226] p-2.5 space-y-2">
+        <div className="rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-100">Custom Upload (Optional)</span>
-            <span className="text-[10px] text-slate-400">Transparent PNG / WebP</span>
+            <span className="text-[11px] font-semibold text-[#172033]">Custom Upload (Optional)</span>
+            <span className="text-[10px] text-[#718096]">Transparent PNG / WebP</span>
           </div>
 
           <input
@@ -1587,11 +1587,11 @@ export function StudioWorkspace({
 
           <div className="flex items-center gap-2.5">
             <div
-              className="w-14 h-14 shrink-0 rounded-lg border border-[#312C56] flex items-center justify-center p-1 overflow-hidden"
+              className="w-14 h-14 shrink-0 rounded-lg border border-[#E3EAF1] flex items-center justify-center p-1 overflow-hidden"
               style={{
-                backgroundColor: '#1B1833',
+                backgroundColor: '#111827',
                 backgroundImage:
-                  'linear-gradient(45deg, #262344 25%, transparent 25%), linear-gradient(-45deg, #262344 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #262344 75%), linear-gradient(-45deg, transparent 75%, #262344 75%)',
+                  'linear-gradient(45deg, #1E293B 25%, transparent 25%), linear-gradient(-45deg, #1E293B 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1E293B 75%), linear-gradient(-45deg, transparent 75%, #1E293B 75%)',
                 backgroundSize: '12px 12px',
                 backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
               }}
@@ -1605,7 +1605,7 @@ export function StudioWorkspace({
 
             <div className="flex-1 min-w-0 space-y-1.5">
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-medium text-slate-200 truncate">
+                <span className="text-[11px] font-medium text-[#172033] truncate">
                   {activeSticker.name}
                 </span>
               </div>
@@ -1644,12 +1644,12 @@ export function StudioWorkspace({
           </div>
 
           {skullUploadError && (
-            <p className="text-[10px] text-red-400 font-medium">{skullUploadError}</p>
+            <p className="text-[10px] text-red-700 font-medium">{skullUploadError}</p>
           )}
 
           {customSkulls.length > 0 && (
-            <div className="pt-1.5 border-t border-[#262344] space-y-1">
-              <span className="block text-[10px] font-medium text-slate-400">
+            <div className="pt-1.5 border-t border-[#E3EAF1] space-y-1">
+              <span className="block text-[10px] font-medium text-[#718096]">
                 Saved Across Projects ({customSkulls.length})
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -1676,10 +1676,10 @@ export function StudioWorkspace({
                           }
                         }}
                         title={`Use "${asset.name}"`}
-                        className={`w-10 h-10 rounded-md border p-1 flex items-center justify-center cursor-pointer transition-all bg-[#1B1833] ${
+                        className={`w-10 h-10 rounded-md border p-1 flex items-center justify-center cursor-pointer transition-all bg-[#F0F5FA] ${
                           isActive
-                            ? 'border-violet-500 ring-1 ring-violet-500'
-                            : 'border-[#312C56] hover:border-violet-400/60'
+                            ? 'border-[#1599D6] ring-1 ring-[#1599D6]/35'
+                            : 'border-[#E3EAF1] hover:border-[#1599D6]'
                         }`}
                       >
                         <img
@@ -1711,7 +1711,7 @@ export function StudioWorkspace({
 
         {/* Skull Look */}
         <div className="space-y-1">
-          <span className="block text-[10px] font-medium text-slate-400">Skull Look</span>
+          <span className="block text-[10px] font-medium text-[#718096]">Skull Look</span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
             {(
               [
@@ -1737,8 +1737,8 @@ export function StudioWorkspace({
                 }}
                 className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                   resolvedSkullCfg.variant === sv.id
-                    ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
-                    : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+                    : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                 }`}
               >
                 {sv.label}
@@ -1750,7 +1750,7 @@ export function StudioWorkspace({
         {/* Placement Presets & Ending Length */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className="space-y-1">
-            <span className="block text-[10px] font-medium text-slate-400">
+            <span className="block text-[10px] font-medium text-[#718096]">
               Skull Placement {resolvedSkullCfg.position === 'custom' ? '(Custom XY)' : ''}
             </span>
             <div className="grid grid-cols-4 gap-1">
@@ -1768,8 +1768,8 @@ export function StudioWorkspace({
                   onClick={() => updateSkullConfig({ position: sp.id })}
                   className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                     resolvedSkullCfg.position === sp.id
-                      ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
-                      : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+                      : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                   }`}
                 >
                   {sp.label}
@@ -1779,7 +1779,7 @@ export function StudioWorkspace({
           </div>
 
           <div className="space-y-1">
-            <span className="block text-[10px] font-medium text-slate-400">Ending Length</span>
+            <span className="block text-[10px] font-medium text-[#718096]">Ending Length</span>
             <div className="grid grid-cols-3 gap-1">
               {[
                 { dur: 1.92, label: '1.9s Fast' },
@@ -1792,8 +1792,8 @@ export function StudioWorkspace({
                   onClick={() => updateSkullConfig({ freezeDurationSec: opt.dur })}
                   className={`py-1 px-1.5 rounded text-[10px] font-mono font-semibold border cursor-pointer whitespace-nowrap transition-all ${
                     Math.abs(resolvedSkullCfg.freezeDurationSec - opt.dur) < 0.2
-                      ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
-                      : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+                      : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                   }`}
                 >
                   {opt.label}
@@ -1806,7 +1806,7 @@ export function StudioWorkspace({
         {/* Transform Sliders: Size, X, Y, Opacity */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Size</span>
+            <span className="text-[10px] font-medium text-[#718096] w-12 shrink-0">Size</span>
             <input
               type="range"
               aria-label="Skull overlay size"
@@ -1815,15 +1815,15 @@ export function StudioWorkspace({
               step={0.05}
               value={resolvedSkullCfg.scale}
               onChange={(e) => updateSkullConfig({ scale: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
-            <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
+            <span className="text-[10px] font-mono text-[#172033] tabular-nums w-9 text-right shrink-0">
               {resolvedSkullCfg.scale.toFixed(2)}x
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Opacity</span>
+            <span className="text-[10px] font-medium text-[#718096] w-12 shrink-0">Opacity</span>
             <input
               type="range"
               aria-label="Skull overlay opacity"
@@ -1832,15 +1832,15 @@ export function StudioWorkspace({
               step={0.05}
               value={resolvedSkullCfg.opacity}
               onChange={(e) => updateSkullConfig({ opacity: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
-            <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
+            <span className="text-[10px] font-mono text-[#172033] tabular-nums w-9 text-right shrink-0">
               {Math.round(resolvedSkullCfg.opacity * 100)}%
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">X Pos</span>
+            <span className="text-[10px] font-medium text-[#718096] w-12 shrink-0">X Pos</span>
             <input
               type="range"
               aria-label="Skull X position"
@@ -1849,15 +1849,15 @@ export function StudioWorkspace({
               step={1}
               value={Math.round(resolvedSkullCfg.xPct)}
               onChange={(e) => updateSkullConfig({ xPct: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
-            <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
+            <span className="text-[10px] font-mono text-[#172033] tabular-nums w-9 text-right shrink-0">
               {Math.round(resolvedSkullCfg.xPct)}%
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Y Pos</span>
+            <span className="text-[10px] font-medium text-[#718096] w-12 shrink-0">Y Pos</span>
             <input
               type="range"
               aria-label="Skull Y position"
@@ -1866,19 +1866,19 @@ export function StudioWorkspace({
               step={1}
               value={Math.round(resolvedSkullCfg.yPct)}
               onChange={(e) => updateSkullConfig({ yPct: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
-            <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
+            <span className="text-[10px] font-mono text-[#172033] tabular-nums w-9 text-right shrink-0">
               {Math.round(resolvedSkullCfg.yPct)}%
             </span>
           </div>
         </div>
 
         {/* Glow & Shadow Controls */}
-        <div className="space-y-2 pt-1 border-t border-[#262344]">
+        <div className="space-y-2 pt-1 border-t border-[#E3EAF1]">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5">
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Glow</span>
+              <span className="text-[10px] font-medium text-[#718096] w-12 shrink-0">Glow</span>
               <input
                 type="range"
                 aria-label="Skull glow intensity"
@@ -1887,15 +1887,15 @@ export function StudioWorkspace({
                 step={5}
                 value={Math.round(resolvedSkullCfg.glow)}
                 onChange={(e) => updateSkullConfig({ glow: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
+              <span className="text-[10px] font-mono text-[#172033] tabular-nums w-9 text-right shrink-0">
                 {Math.round(resolvedSkullCfg.glow)}%
               </span>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-medium text-slate-400 w-12 shrink-0">Shadow</span>
+              <span className="text-[10px] font-medium text-[#718096] w-12 shrink-0">Shadow</span>
               <input
                 type="range"
                 aria-label="Skull shadow intensity"
@@ -1904,16 +1904,16 @@ export function StudioWorkspace({
                 step={5}
                 value={Math.round(resolvedSkullCfg.shadow)}
                 onChange={(e) => updateSkullConfig({ shadow: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-slate-200 tabular-nums w-9 text-right shrink-0">
+              <span className="text-[10px] font-mono text-[#172033] tabular-nums w-9 text-right shrink-0">
                 {Math.round(resolvedSkullCfg.shadow)}%
               </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] font-medium text-slate-400 shrink-0">Glow Color</span>
+            <span className="text-[10px] font-medium text-[#718096] shrink-0">Glow Color</span>
             <div className="flex flex-wrap items-center gap-1">
               {glowSwatches.map((sw) => {
                 const selected =
@@ -1926,8 +1926,8 @@ export function StudioWorkspace({
                     title={sw.label}
                     className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer flex items-center gap-1 transition-all ${
                       selected
-                        ? 'bg-violet-600 text-white border-violet-500 shadow-xs shadow-violet-950/60'
-                        : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] shadow-xs shadow-slate-200/60'
+                        : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                     }`}
                   >
                     {sw.color && (
@@ -1947,7 +1947,7 @@ export function StudioWorkspace({
                 onChange={(e) =>
                   updateSkullConfig({ glowColor: e.target.value.toUpperCase() })
                 }
-                className="w-6 h-5 p-0 border border-[#312C56] rounded cursor-pointer bg-[#0F0E1E]"
+                className="w-6 h-5 p-0 border border-[#E3EAF1] rounded cursor-pointer bg-[#F5F8FC]"
               />
             </div>
           </div>
@@ -2103,15 +2103,15 @@ export function StudioWorkspace({
       : DEFAULT_NEON_OUTLINE_CONFIG;
     const cfg = resolveNeonOutlineConfig(activeClip.neonOutlineConfig, presetKey);
     return (
-      <div className="rounded-lg border border-[#262344] bg-[#1B1833]/75 p-3 space-y-3 animate-ui-list">
+      <div className="rounded-lg border border-[#E3EAF1] bg-[#F0F5FA]/75 p-3 space-y-3 animate-ui-list">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-100">
+          <span className="text-xs font-semibold text-[#172033]">
             {isCinematic ? 'Cinematic Neon Dual-Line Settings' : 'Neon Outline Kinetic Settings'}
           </span>
           <button
             type="button"
             onClick={() => updateNeonOutline(presetDefaults)}
-            className="text-[11px] font-medium text-violet-300 hover:text-violet-200 cursor-pointer"
+            className="text-[11px] font-medium text-[#1599D6] hover:text-[#1184BA] cursor-pointer"
           >
             Reset Defaults
           </button>
@@ -2136,8 +2136,8 @@ export function StudioWorkspace({
                 onClick={() => updateNeonOutline({ [tg.key]: !on })}
                 className={`py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-all ${
                   on
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
-                    : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs shadow-slate-200/60'
+                    : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                 }`}
               >
                 <span className="truncate">{tg.label}</span>
@@ -2152,8 +2152,8 @@ export function StudioWorkspace({
               onClick={() => updateNeonOutline({ cinematicBackdrop: !cfg.cinematicBackdrop })}
               className={`col-span-2 py-1.5 px-2 rounded border text-[11px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-all ${
                 cfg.cinematicBackdrop
-                  ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
-                  : 'bg-[#141226] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs shadow-slate-200/60'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
               }`}
             >
               <span className="truncate">Smoky Ember Backdrop &amp; Particles</span>
@@ -2165,13 +2165,13 @@ export function StudioWorkspace({
         {/* Font Family & Weight */}
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
-            <span className="block text-[11px] font-medium text-slate-400">Font Family</span>
+            <span className="block text-[11px] font-medium text-[#718096]">Font Family</span>
             <select
               value={cfg.fontFamily}
               onChange={(e) =>
                 updateNeonOutline({ fontFamily: e.target.value as NeonOutlineFontFamily })
               }
-              className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
+              className="w-full rounded border border-[#E3EAF1] bg-[#F5F8FC] px-2 py-1 text-[11px] text-[#172033] focus:outline-none focus:border-[#1599D6]"
             >
               <option value="Liberation Sans">Geometric Sans (Helvetica/Arial)</option>
               <option value="Noto Sans">Noto Sans</option>
@@ -2180,13 +2180,13 @@ export function StudioWorkspace({
             </select>
           </label>
           <label className="space-y-1">
-            <span className="block text-[11px] font-medium text-slate-400">Font Weight</span>
+            <span className="block text-[11px] font-medium text-[#718096]">Font Weight</span>
             <select
               value={cfg.fontWeight}
               onChange={(e) =>
                 updateNeonOutline({ fontWeight: e.target.value as NeonOutlineFontWeight })
               }
-              className="w-full rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
+              className="w-full rounded border border-[#E3EAF1] bg-[#F5F8FC] px-2 py-1 text-[11px] text-[#172033] focus:outline-none focus:border-[#1599D6]"
             >
               <option value="medium">Medium (500)</option>
               <option value="bold">Bold (700)</option>
@@ -2205,31 +2205,31 @@ export function StudioWorkspace({
         {/* Line 1 Color & Line 2 Color */}
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
-            <span className="block text-[11px] font-medium text-slate-400">
+            <span className="block text-[11px] font-medium text-[#718096]">
               {isCinematic ? 'Line 1 Color' : 'Text Color'}
             </span>
-            <div className="flex items-center gap-1.5 rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1">
+            <div className="flex items-center gap-1.5 rounded border border-[#E3EAF1] bg-[#F5F8FC] px-2 py-1">
               <input
                 type="color"
                 value={cfg.textColor}
                 onChange={(e) => updateNeonOutline({ textColor: e.target.value })}
                 className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
               />
-              <span className="text-[11px] font-mono text-slate-200">{cfg.textColor}</span>
+              <span className="text-[11px] font-mono text-[#172033]">{cfg.textColor}</span>
             </div>
           </label>
           <label className="space-y-1">
-            <span className="block text-[11px] font-medium text-slate-400">
+            <span className="block text-[11px] font-medium text-[#718096]">
               {isCinematic ? 'Line 2 Color' : 'Outline Color'}
             </span>
-            <div className="flex items-center gap-1.5 rounded border border-[#312C56] bg-[#0F0E1E] px-2 py-1">
+            <div className="flex items-center gap-1.5 rounded border border-[#E3EAF1] bg-[#F5F8FC] px-2 py-1">
               <input
                 type="color"
                 value={cfg.outlineColor}
                 onChange={(e) => updateNeonOutline({ outlineColor: e.target.value })}
                 className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
               />
-              <span className="text-[11px] font-mono text-slate-200">{cfg.outlineColor}</span>
+              <span className="text-[11px] font-mono text-[#172033]">{cfg.outlineColor}</span>
             </div>
           </label>
         </div>
@@ -2237,7 +2237,7 @@ export function StudioWorkspace({
         {/* Typography & Timing Sliders */}
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-[#334155]">
               <span>Font Size</span>
               <CompactNumberInput
                 ariaLabel="Neon font size"
@@ -2257,12 +2257,12 @@ export function StudioWorkspace({
               step={0.05}
               value={cfg.fontSize}
               onChange={(e) => updateNeonOutline({ fontSize: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-[#334155]">
               <span>Letter Spacing</span>
               <CompactNumberInput
                 ariaLabel="Neon letter spacing"
@@ -2282,12 +2282,12 @@ export function StudioWorkspace({
               step={0.01}
               value={cfg.letterSpacing}
               onChange={(e) => updateNeonOutline({ letterSpacing: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-[#334155]">
               <span>Outline Thickness</span>
               <CompactNumberInput
                 ariaLabel="Neon outline thickness"
@@ -2307,12 +2307,12 @@ export function StudioWorkspace({
               step={0.1}
               value={cfg.outlineThickness}
               onChange={(e) => updateNeonOutline({ outlineThickness: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-[#334155]">
               <span>Line Spacing</span>
               <CompactNumberInput
                 ariaLabel="Neon line spacing"
@@ -2332,12 +2332,12 @@ export function StudioWorkspace({
               step={1}
               value={cfg.lineSpacing}
               onChange={(e) => updateNeonOutline({ lineSpacing: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-[#334155]">
               <span>Glow Intensity</span>
               <CompactNumberInput
                 ariaLabel="Neon glow intensity"
@@ -2358,12 +2358,12 @@ export function StudioWorkspace({
               step={0.05}
               value={cfg.glowIntensity}
               onChange={(e) => updateNeonOutline({ glowIntensity: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-[#334155]">
               <span>Glow Radius</span>
               <CompactNumberInput
                 ariaLabel="Neon glow radius"
@@ -2383,12 +2383,12 @@ export function StudioWorkspace({
               step={1}
               value={cfg.glowRadius}
               onChange={(e) => updateNeonOutline({ glowRadius: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-[#334155]">
               <span>{isCinematic ? 'Reveal Speed' : 'Anim Speed'}</span>
               <CompactNumberInput
                 ariaLabel="Neon animation speed"
@@ -2408,13 +2408,13 @@ export function StudioWorkspace({
               step={0.05}
               value={cfg.animationSpeed}
               onChange={(e) => updateNeonOutline({ animationSpeed: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
           {isCinematic && cfg.cinematicBackdrop ? (
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-slate-300">
+              <div className="flex items-center justify-between text-[#334155]">
                 <span>Smoky Backdrop</span>
                 <CompactNumberInput
                   ariaLabel="Smoky backdrop intensity"
@@ -2435,12 +2435,12 @@ export function StudioWorkspace({
                 step={0.05}
                 value={cfg.backdropIntensity}
                 onChange={(e) => updateNeonOutline({ backdropIntensity: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
           ) : (
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-slate-300">
+              <div className="flex items-center justify-between text-[#334155]">
                 <span>Anim Duration</span>
                 <CompactNumberInput
                   ariaLabel="Neon animation duration"
@@ -2460,7 +2460,7 @@ export function StudioWorkspace({
                 step={0.1}
                 value={cfg.animationDuration}
                 onChange={(e) => updateNeonOutline({ animationDuration: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
           )}
@@ -2576,7 +2576,7 @@ export function StudioWorkspace({
           />
         )}
         renderFrame={({ previewStage, timelineDock }) => (
-          <div className="min-h-screen lg:h-screen flex flex-col lg:overflow-hidden bg-[#080712] text-slate-100">
+          <div className="min-h-screen lg:h-screen flex flex-col lg:overflow-hidden bg-[#F5F8FC] text-[#172033]">
             {/* TOP STUDIO TOOLBAR */}
             {layoutMode !== 'cinema' && (
               <StudioTopToolbar
@@ -2686,13 +2686,13 @@ export function StudioWorkspace({
               {/* CENTER VIDEO PREVIEW STAGE */}
               <main
                 aria-label="Video preview canvas"
-                className="relative flex-1 min-h-[340px] lg:min-h-0 flex flex-col bg-[#080712] p-2 sm:p-3 overflow-hidden"
+                className="studio-canvas-dark relative flex-1 min-h-[340px] lg:min-h-0 flex flex-col bg-[#111827] p-2 sm:p-3 overflow-hidden"
               >
                 {layoutMode === 'cinema' && (
                   <button
                     type="button"
                     onClick={() => handleLayoutModeChange('default')}
-                    className="absolute top-3 left-3 z-40 h-8 px-2.5 rounded-lg border border-[#2C274E] bg-[#121024]/90 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer hover:border-violet-400/60"
+                    className="absolute top-3 left-3 z-40 h-8 px-2.5 rounded-lg border border-slate-700 bg-[#1A2332]/90 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer hover:border-[#1599D6]"
                   >
                     <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Exit Cinema</span>
@@ -2817,7 +2817,7 @@ export function StudioWorkspace({
             {/* FULL-WIDTH BOTTOM 7-TRACK TIMELINE DOCK */}
             <section
               aria-label="Multi-track timeline dock"
-              className="shrink-0 border-t border-[#1E1A36] bg-[#0B0A16] px-2 sm:px-3 py-1.5 max-h-[310px] overflow-y-auto no-scrollbar"
+              className="shrink-0 border-t border-[#E3EAF1] bg-[#F5F8FC] px-2 sm:px-3 py-1.5 max-h-[310px] overflow-y-auto no-scrollbar"
             >
               {timelineDock}
             </section>

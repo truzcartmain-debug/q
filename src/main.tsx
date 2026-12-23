@@ -29,16 +29,16 @@ class AppErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#090812] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-xl border border-[#262344] bg-[#141226] p-6 shadow-xl space-y-4 text-center">
-            <h1 className="text-lg font-bold tracking-tight text-white">Something went wrong</h1>
-            <p className="text-xs text-slate-400 break-words">
+        <div className="min-h-screen bg-[#F5F8FC] text-[#172033] flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-xl border border-[#E3EAF1] bg-white p-6 shadow-sm space-y-4 text-center">
+            <h1 className="text-lg font-bold tracking-tight text-[#172033]">Something went wrong</h1>
+            <p className="text-xs text-[#718096] break-words">
               {this.state.message || 'The workspace encountered a rendering error.'}
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="ui-btn-primary px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer shadow-sm"
+              className="ui-btn-primary px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
             >
               Reload Studio
             </button>

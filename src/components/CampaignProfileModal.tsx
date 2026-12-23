@@ -57,7 +57,7 @@ function ConfidenceLabel({
 }) {
   if (isUnclear || confidence === 'unclear') {
     return (
-      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300">
+      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700">
         <AlertTriangle className="w-3 h-3" aria-hidden="true" />
         <span>Unclear</span>
       </span>
@@ -65,10 +65,10 @@ function ConfidenceLabel({
   }
   const cls =
     confidence === 'high'
-      ? 'text-emerald-400'
+      ? 'text-emerald-700'
       : confidence === 'low'
-      ? 'text-slate-400'
-      : 'text-sky-300';
+      ? 'text-[#718096]'
+      : 'text-[#1599D6]';
   return (
     <span className={`text-[10px] font-medium capitalize ${cls}`}>
       {confidence} confidence
@@ -433,18 +433,18 @@ export function CampaignProfileModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl rounded-2xl border border-[#2A2648] bg-[#100E1E] text-slate-100 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-3xl rounded-2xl border border-[#E3EAF1] bg-[#F5F8FC] text-[#172033] shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-[#221E3D] bg-[#141227] flex items-center justify-between gap-3">
+        <div className="px-4 py-3 border-b border-[#E3EAF1] bg-[#FFFFFF] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck className="w-4 h-4 text-violet-400 shrink-0" aria-hidden="true" />
+            <ShieldCheck className="w-4 h-4 text-[#1599D6] shrink-0" aria-hidden="true" />
             <div>
-              <h2 id="campaign-profile-modal-title" className="text-sm font-semibold text-white">
+              <h2 id="campaign-profile-modal-title" className="text-sm font-semibold text-[#172033]">
                 {initialProfile ? 'Edit Campaign Profile' : 'Import Campaign Rules'}
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[#718096]">
                 Paste campaign instructions once — AI extracts structured rules for you to review.
               </p>
             </div>
@@ -453,7 +453,7 @@ export function CampaignProfileModal({
             type="button"
             onClick={onClose}
             aria-label="Close campaign profile editor"
-            className="p-1.5 rounded-lg border border-[#2B274B] bg-[#181531] text-slate-300 hover:text-white cursor-pointer"
+            className="p-1.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] text-[#334155] hover:text-[#172033] cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -463,16 +463,16 @@ export function CampaignProfileModal({
           {formError && (
             <div
               role="alert"
-              className="rounded-xl border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-200"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
             >
               {formError}
             </div>
           )}
 
           {/* Simple Streamlined Campaign Import Form */}
-          <div className="rounded-xl border border-[#221E3D] bg-[#141227] p-3.5 space-y-3">
+          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3.5 space-y-3">
             <div className="space-y-1.5">
-              <label htmlFor="cmp-name" className="block text-xs font-semibold text-white">
+              <label htmlFor="cmp-name" className="block text-xs font-semibold text-[#172033]">
                 Campaign Name
               </label>
               <input
@@ -482,20 +482,20 @@ export function CampaignProfileModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g., Creator Clipping Bounty — November"
-                className="w-full rounded-xl border border-[#2E2A52] bg-[#0E0C1D] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
               />
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="cmp-raw-rules" className="block text-xs font-semibold text-white">
+                <label htmlFor="cmp-raw-rules" className="block text-xs font-semibold text-[#172033]">
                   Paste Campaign Rules
                 </label>
                 {initialProfile && rawInstructions.trim().length > 0 && (
                   <button
                     type="button"
                     onClick={() => setShowOriginalText((v) => !v)}
-                    className="text-[11px] font-medium text-violet-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                    className="text-[11px] font-medium text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <FileText className="w-3 h-3" aria-hidden="true" />
                     <span>{showOriginalText ? 'Hide Pasted Text' : 'Edit / View Pasted Text'}</span>
@@ -510,7 +510,7 @@ export function CampaignProfileModal({
                   value={rawInstructions}
                   onChange={(e) => setRawInstructions(e.target.value)}
                   placeholder={`Paste the full rules from Discord, Whop, or campaign brief...\nExample: "9:16 vertical, 15-45s, 1080p minimum. TikTok & Reels only. Must use #campaign and @creator. No profanity or copyrighted music."`}
-                  className="w-full rounded-xl border border-[#2E2A52] bg-[#0E0C1D] px-3 py-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500 leading-relaxed"
+                  className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6] leading-relaxed"
                 />
               )}
 
@@ -519,7 +519,7 @@ export function CampaignProfileModal({
                   type="button"
                   disabled={analyzing || !rawInstructions.trim()}
                   onClick={() => void handleAnalyzeRules()}
-                  className="h-9 px-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="h-9 px-4 rounded-xl bg-[#1599D6] hover:bg-[#1184BA] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {analyzing ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -533,7 +533,7 @@ export function CampaignProfileModal({
                   <button
                     type="button"
                     onClick={() => setHasAnalyzed(true)}
-                    className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                    className="text-[11px] text-[#718096] hover:text-[#172033] cursor-pointer"
                   >
                     Or add rules manually without AI
                   </button>
@@ -542,7 +542,7 @@ export function CampaignProfileModal({
             </div>
 
             {analyzeNote && (
-              <div className="rounded-lg border border-violet-500/35 bg-violet-950/30 px-3 py-2 text-[11px] text-violet-100">
+              <div className="rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] px-3 py-2 text-[11px] text-[#1599D6]">
                 {analyzeNote}
               </div>
             )}
@@ -553,15 +553,15 @@ export function CampaignProfileModal({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                  <h3 className="text-xs font-bold text-[#172033] uppercase tracking-wider">
                     Extracted Rules Review ({extractedRules.length})
                   </h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-[#718096]">
                     Edit wording, toggle Mandatory/Optional, clarify unclear points, or add missing rules.
                   </p>
                 </div>
                 {unclearCount > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
                     <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{unclearCount} unclear item{unclearCount === 1 ? '' : 's'}</span>
                   </span>
@@ -575,27 +575,27 @@ export function CampaignProfileModal({
                   return (
                     <div
                       key={groupKey}
-                      className="rounded-xl border border-[#242042] bg-[#141227] overflow-hidden"
+                      className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden"
                     >
-                      <div className="px-3 py-2 border-b border-[#1E1A38] flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-white">{groupMeta.title}</span>
-                        <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                      <div className="px-3 py-2 border-b border-[#E3EAF1] flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#172033]">{groupMeta.title}</span>
+                        <span className="text-[10px] font-mono tabular-nums text-[#718096]">
                           {rules.length} {rules.length === 1 ? 'rule' : 'rules'}
                         </span>
                       </div>
 
                       {rules.length === 0 ? (
-                        <p className="px-3 py-2 text-[11px] text-slate-500">
+                        <p className="px-3 py-2 text-[11px] text-[#718096]">
                           No rules extracted in {groupMeta.title.replace(/^\d+\.\s*/, '')}.
                         </p>
                       ) : (
-                        <div className="divide-y divide-[#1E1A38]">
+                        <div className="divide-y divide-[#E3EAF1]">
                           {rules.map((rule) => (
                             <div key={rule.id} className="p-2.5 space-y-1.5">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="flex-1 min-w-0 space-y-1">
                                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                                    <span className="font-semibold text-slate-200">{rule.name}</span>
+                                    <span className="font-semibold text-[#172033]">{rule.name}</span>
                                     <span className="text-slate-600">·</span>
                                     <ConfidenceLabel
                                       confidence={rule.confidence}
@@ -611,10 +611,10 @@ export function CampaignProfileModal({
                                         requirement: e.target.value,
                                       })
                                     }
-                                    className="w-full rounded-lg border border-[#2A2648] bg-[#0E0C1D] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-violet-500"
+                                    className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
                                   />
                                   {rule.sourceText && (
-                                    <p className="text-[10px] text-slate-400 italic truncate">
+                                    <p className="text-[10px] text-[#718096] italic truncate">
                                       Source: &ldquo;{rule.sourceText}&rdquo;
                                     </p>
                                   )}
@@ -631,7 +631,7 @@ export function CampaignProfileModal({
                                         })
                                       }
                                       title="Mark as clarified"
-                                      className="px-2 py-1 rounded text-[10px] font-semibold border border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+                                      className="px-2 py-1 rounded text-[10px] font-semibold border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-500/25 cursor-pointer"
                                     >
                                       Clarified
                                     </button>
@@ -643,8 +643,8 @@ export function CampaignProfileModal({
                                     }
                                     className={`px-2 py-1 rounded text-[10px] font-semibold border cursor-pointer ${
                                       rule.required
-                                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
-                                        : 'bg-slate-800/80 text-slate-300 border-slate-700'
+                                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                                     }`}
                                   >
                                     {rule.required ? 'Mandatory' : 'Optional'}
@@ -653,7 +653,7 @@ export function CampaignProfileModal({
                                     type="button"
                                     onClick={() => handleDeleteRule(rule.id)}
                                     aria-label={`Delete rule ${rule.name}`}
-                                    className="p-1 text-slate-400 hover:text-red-400 cursor-pointer"
+                                    className="p-1 text-[#718096] hover:text-red-400 cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                   </button>
@@ -669,14 +669,14 @@ export function CampaignProfileModal({
               </div>
 
               {/* Add Additional Rule */}
-              <div className="rounded-xl border border-[#242042] bg-[#141227] p-3 space-y-2">
-                <span className="block text-xs font-semibold text-white">Add Rule</span>
+              <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 space-y-2">
+                <span className="block text-xs font-semibold text-[#172033]">Add Rule</span>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     aria-label="Rule group"
                     value={newRuleGroup}
                     onChange={(e) => setNewRuleGroup(e.target.value as CampaignRuleGroup)}
-                    className="h-8 rounded-lg border border-[#2E2A52] bg-[#0E0C1D] px-2 text-xs text-white"
+                    className="h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 text-xs text-[#172033]"
                   >
                     {CAMPAIGN_GROUP_ORDER.map((gk) => (
                       <option key={gk} value={gk}>
@@ -696,21 +696,21 @@ export function CampaignProfileModal({
                       }
                     }}
                     placeholder="Add missing rule..."
-                    className="flex-1 min-w-[180px] h-8 rounded-lg border border-[#2E2A52] bg-[#0E0C1D] px-2.5 text-xs text-white placeholder:text-slate-500"
+                    className="flex-1 min-w-[180px] h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-xs text-[#172033] placeholder:text-[#8493A8]"
                   />
-                  <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer shrink-0">
+                  <label className="inline-flex items-center gap-1 text-[11px] text-[#334155] cursor-pointer shrink-0">
                     <input
                       type="checkbox"
                       checked={newRuleRequired}
                       onChange={(e) => setNewRuleRequired(e.target.checked)}
-                      className="accent-violet-500"
+                      className="accent-[#1599D6]"
                     />
                     Mandatory
                   </label>
                   <button
                     type="button"
                     onClick={handleAddRule}
-                    className="h-8 px-3 rounded-lg border border-[#312C56] bg-[#1B1835] hover:border-violet-400/50 text-xs font-semibold text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    className="h-8 px-3 rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] hover:border-[#1599D6] text-xs font-semibold text-[#172033] inline-flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Add</span>
@@ -725,7 +725,7 @@ export function CampaignProfileModal({
             <button
               type="button"
               onClick={() => setShowOriginalText(true)}
-              className="text-[11px] text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+              className="text-[11px] text-[#718096] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
             >
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
               <span>View original pasted instructions ({rawInstructions.trim().length} chars)</span>
@@ -735,7 +735,7 @@ export function CampaignProfileModal({
             <button
               type="button"
               onClick={() => setShowOriginalText(false)}
-              className="text-[11px] text-violet-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+              className="text-[11px] text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
             >
               <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Collapse original pasted instructions</span>
@@ -743,18 +743,18 @@ export function CampaignProfileModal({
           )}
 
           {/* Footer */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#221E3D]">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E3EAF1]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-[#2B274B] bg-[#17142D] text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] text-xs font-medium text-[#334155] hover:text-[#172033] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving || analyzing}
-              className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+              className="px-5 py-2 rounded-xl bg-[#1599D6] hover:bg-[#1184BA] text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
             >
               {saving ? 'Saving...' : initialProfile ? 'Save Campaign Profile' : 'Save Campaign Rules'}
             </button>

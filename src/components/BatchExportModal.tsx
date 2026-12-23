@@ -188,11 +188,11 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="w-full max-w-xl rounded-2xl border border-white/10 bg-[#120e24] shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div className="w-full max-w-xl rounded-2xl border border-[#E3EAF1] bg-[#F5F8FC] shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[#E3EAF1]">
           <div>
-            <h2 className="text-base font-bold text-white">Batch Export ({stats.total} Clips)</h2>
+            <h2 className="text-base font-bold text-[#172033]">Batch Export ({stats.total} Clips)</h2>
             <p className="text-xs text-zinc-400">
               Each clip exports with its own captions, effects, timing, and signature.
             </p>
@@ -203,14 +203,14 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
               cancelRef.current = true;
               onClose();
             }}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-[#172033] hover:bg-[#E5F4FC] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Overall Progress */}
-        <div className="px-5 py-3 bg-white/[0.02] border-b border-white/5 space-y-2">
+        <div className="px-5 py-3 bg-[#F5F8FC] border-b border-[#E3EAF1] space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-zinc-300 font-medium">
               {isRunning
@@ -219,21 +219,21 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
                 ? `Finished with ${stats.failed} failed`
                 : `All ${stats.done} clips ready`}
             </span>
-            <span className="text-violet-300 font-semibold">{stats.pct}%</span>
+            <span className="text-[#1599D6] font-semibold">{stats.pct}%</span>
           </div>
-          <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+          <div className="h-2 rounded-full bg-[#F5F8FC] overflow-hidden">
             <div
               className={`h-full transition-all duration-300 ${
-                stats.failed > 0 && !isRunning ? 'bg-amber-500' : 'bg-violet-500'
+                stats.failed > 0 && !isRunning ? 'bg-amber-500' : 'bg-[#1599D6]'
               }`}
               style={{ width: `${stats.pct}%` }}
             />
           </div>
           <div className="flex items-center gap-3 text-[11px] text-zinc-400">
-            <span className="text-emerald-400">{stats.done} done</span>
-            {stats.rendering > 0 && <span className="text-violet-300">{stats.rendering} rendering</span>}
+            <span className="text-emerald-700">{stats.done} done</span>
+            {stats.rendering > 0 && <span className="text-[#1599D6]">{stats.rendering} rendering</span>}
             {stats.queued > 0 && <span>{stats.queued} queued</span>}
-            {stats.failed > 0 && <span className="text-rose-400">{stats.failed} failed</span>}
+            {stats.failed > 0 && <span className="text-red-700">{stats.failed} failed</span>}
           </div>
         </div>
 
@@ -242,23 +242,23 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
           {jobs.map((job) => (
             <div
               key={job.clip.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5"
+              className="flex items-center justify-between gap-3 rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2.5"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {job.status === 'done' && (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                 )}
                 {job.status === 'rendering' && (
-                  <Loader2 className="w-4 h-4 text-violet-400 animate-spin shrink-0" />
+                  <Loader2 className="w-4 h-4 text-[#1599D6] animate-spin shrink-0" />
                 )}
                 {job.status === 'failed' && (
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-red-700 shrink-0" />
                 )}
                 {job.status === 'queued' && (
                   <Clock className="w-4 h-4 text-zinc-500 shrink-0" />
                 )}
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate">
+                  <div className="text-xs font-semibold text-[#172033] truncate">
                     {job.clip.title}
                   </div>
                   <div className="text-[10px] text-zinc-400 truncate">
@@ -276,7 +276,7 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
                     type="button"
                     disabled={isRunning}
                     onClick={() => handleRetrySingle(job.clip.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[11px] font-medium disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-rose-500/30 text-red-700 text-[11px] font-medium disabled:opacity-40 cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
                     Retry
@@ -286,7 +286,7 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
                   <a
                     href={job.exportRecord.downloadUrl}
                     download={job.exportRecord.filename || `${job.clip.id}.mp4`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-medium"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F5F8FC] hover:bg-[#E5F4FC] text-[#172033] text-[11px] font-medium"
                   >
                     <Download className="w-3 h-3" />
                     MP4
@@ -298,8 +298,8 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-white/10 bg-white/[0.02] space-y-2">
-          {zipError && <p className="text-xs text-rose-400">{zipError}</p>}
+        <div className="px-5 py-3.5 border-t border-[#E3EAF1] bg-[#F5F8FC] space-y-2">
+          {zipError && <p className="text-xs text-red-700">{zipError}</p>}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {stats.failed > 0 && (
@@ -307,7 +307,7 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
                   type="button"
                   disabled={isRunning}
                   onClick={handleRetryAllFailed}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-400/30 text-rose-200 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 hover:bg-rose-600/30 border border-red-200 text-red-700 text-xs font-semibold disabled:opacity-40 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Retry Failed ({stats.failed})
@@ -322,7 +322,7 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
                   cancelRef.current = true;
                   onClose();
                 }}
-                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-[#F5F8FC] hover:bg-[#E5F4FC] text-xs font-medium text-[#172033] cursor-pointer"
               >
                 {isRunning ? 'Stop & Close' : 'Close'}
               </button>
@@ -330,7 +330,7 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
                 type="button"
                 disabled={doneExportRecords.length === 0 || isZipping}
                 onClick={handleDownloadZip}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1599D6] hover:bg-[#1184BA] disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
               >
                 {isZipping ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />

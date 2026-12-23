@@ -97,12 +97,12 @@ export function formatBytes(bytes: number): string {
 
 export function getScoreLabel(score: number): { label: string; textClass: string; barClass: string } {
   if (score >= 88) {
-    return { label: 'High Viral', textClass: 'text-emerald-400', barClass: 'bg-emerald-500' };
+    return { label: 'High Viral', textClass: 'text-emerald-700', barClass: 'bg-emerald-500' };
   }
   if (score >= 75) {
-    return { label: 'Strong', textClass: 'text-violet-300', barClass: 'bg-violet-500' };
+    return { label: 'Strong', textClass: 'text-[#1599D6]', barClass: 'bg-[#1599D6]' };
   }
-  return { label: 'Solid', textClass: 'text-slate-400', barClass: 'bg-slate-500' };
+  return { label: 'Solid', textClass: 'text-[#718096]', barClass: 'bg-slate-400' };
 }
 
 export function getHookScoreTone(score: number): {
@@ -115,7 +115,7 @@ export function getHookScoreTone(score: number): {
     return {
       label: 'Priority 80+',
       isPriority: true,
-      textClass: 'text-emerald-400',
+      textClass: 'text-emerald-700',
       barClass: 'bg-emerald-500',
     };
   }
@@ -123,14 +123,14 @@ export function getHookScoreTone(score: number): {
     return {
       label: 'Moderate',
       isPriority: false,
-      textClass: 'text-violet-300',
-      barClass: 'bg-violet-500',
+      textClass: 'text-[#1599D6]',
+      barClass: 'bg-[#1599D6]',
     };
   }
   return {
     label: 'Weak Hook',
     isPriority: false,
-    textClass: 'text-amber-400',
+    textClass: 'text-amber-700',
     barClass: 'bg-amber-500',
   };
 }

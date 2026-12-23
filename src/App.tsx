@@ -16,6 +16,10 @@ import { AuthModal } from './components/AuthModal';
 import { AiUsageDashboardModal } from './components/AiUsageDashboardModal';
 import { AiHuntDashboard } from './components/AiHuntDashboard';
 import { AiRankingsPage } from './components/AiRankingsPage';
+import { TemplatesHubPage } from './components/TemplatesHubPage';
+import { PublishPage } from './components/PublishPage';
+import { AiHubPage } from './components/AiHubPage';
+import { AiEditDrawer, type AiEditRunOptions } from './components/AiEditDrawer';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -224,25 +228,43 @@ async function uploadChunkWithXhr(
 }
 
 export default function App() {
+  const parseHashTab = (hashRaw: string, pathname: string): WorkspaceTab | null => {
+    const hash = hashRaw.replace(/^#/, '');
+    if (
+      hash === 'home' ||
+      hash === 'library' ||
+      hash === 'quick-edit' ||
+      hash === 'studio' ||
+      hash === 'templates' ||
+      hash === 'publish' ||
+      hash === 'ai-hub' ||
+      hash === 'podcast' ||
+      hash === 'exports' ||
+      hash === 'ai-hunt' ||
+      hash === 'ai-rankings'
+    ) {
+      return hash;
+    }
+    if (pathname === '/ai-rankings') return 'ai-rankings';
+    if (pathname === '/ai-hunt') return 'ai-hunt';
+    return null;
+  };
+
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => {
     if (typeof window !== 'undefined') {
-      const hash = window.location.hash.replace(/^#/, '');
-      const pathname = window.location.pathname;
-      if (
-        hash === 'library' ||
-        hash === 'quick-edit' ||
-        hash === 'podcast' ||
-        hash === 'exports' ||
-        hash === 'ai-hunt' ||
-        hash === 'ai-rankings'
-      ) {
-        return hash;
-      }
-      if (pathname === '/ai-rankings') return 'ai-rankings';
-      if (pathname === '/ai-hunt') return 'ai-hunt';
+      return parseHashTab(window.location.hash, window.location.pathname) || 'home';
     }
     return 'home';
   });
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = parseHashTab(window.location.hash, window.location.pathname);
+      if (next) setActiveTab(next);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   const [projects, setProjects] = useState<VideoProject[]>([]);
   const [exportsList, setExportsList] = useState<ExportRecord[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -315,7 +337,8 @@ export default function App() {
   });
   const [probingModels, setProbingModels] = useState(false);
   const [aiUsageModalOpen, setAiUsageModalOpen] = useState(false);
-  const [autoAnalyze, setAutoAnalyze] = useState(true);
+  const [autoAnalyze, setAutoAnalyze] = useState(false);
+  const [aiEditProject, setAiEditProject] = useState<VideoProject | null>(null);
 
   const [uploadProgress, setUploadProgress] = useState<{
     active: boolean;
@@ -3389,7 +3412,7 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#090812] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#F5F8FC] text-[#172033] flex flex-col">
       {activeTab !== 'home' && !(activeTab === 'studio' && Boolean(activeProject)) && (
         <TopBar
           activeTab={activeTab}
@@ -3412,7 +3435,7 @@ export default function App() {
       {errorMessage && activeTab !== 'library' && activeTab !== 'home' && (
         <div
           role="alert"
-          className="animate-ui-enter bg-red-950/60 border-b border-red-900/60 px-6 py-2.5 flex flex-col gap-2 text-xs text-red-200"
+          className="animate-ui-enter bg-red-50 border-b border-red-200 px-6 py-2.5 flex flex-col gap-2 text-xs text-red-800"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="min-w-0 flex-1">{errorMessage}</span>
@@ -3429,7 +3452,7 @@ export default function App() {
                       aiModel: settings.aiModel || target.settings.aiModel,
                     });
                   }}
-                  className="px-2.5 py-1 rounded-md bg-red-500/30 hover:bg-red-500/45 border border-red-400/50 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 border border-red-600 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
                 >
                   Retry AI
                 </button>
@@ -3444,7 +3467,7 @@ export default function App() {
                       setActiveTab('studio');
                     }
                   }}
-                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-red-700/70 text-red-100 font-semibold cursor-pointer"
+                  className="ui-btn-secondary px-2.5 py-1 rounded-md border-red-200 text-red-700 font-semibold cursor-pointer"
                 >
                   Edit Manually in Studio
                 </button>
@@ -3453,7 +3476,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleAiModeChange('free_only')}
-                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-emerald-500/50 text-emerald-200 font-semibold cursor-pointer"
+                  className="ui-btn-secondary px-2.5 py-1 rounded-md border-emerald-200 text-emerald-700 font-semibold cursor-pointer"
                 >
                   Free Models Only
                 </button>
@@ -3462,7 +3485,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleAiModeChange('ai_hunt')}
-                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-violet-500/50 text-violet-200 font-semibold cursor-pointer"
+                  className="ui-btn-secondary px-2.5 py-1 rounded-md border-[#B9E0F4] text-[#1599D6] font-semibold cursor-pointer"
                 >
                   Use AI Hunt Mode
                 </button>
@@ -3586,6 +3609,7 @@ export default function App() {
             onLoadSample={handleLoadSample}
             onSelectProject={handleSelectProject}
             onSendToQuickEdit={handleOpenQuickEdit}
+            onOpenAiEdit={(proj) => setAiEditProject(proj)}
             quickEditProject={quickEditProject}
             onReuseProject={handleReuseProject}
             onDeleteProject={handleDeleteProject}
@@ -3717,11 +3741,11 @@ export default function App() {
               </div>
 
               {projects.length === 0 ? (
-                <div className="rounded-xl border border-[#262344] bg-[#0D0B19] p-6 text-center space-y-3">
-                  <p className="text-sm font-semibold text-slate-100">
+                <div className="rounded-xl border border-[#E3EAF1] bg-white p-6 text-center space-y-3 shadow-xs">
+                  <p className="text-sm font-semibold text-[#172033]">
                     No uploaded videos in your Library yet
                   </p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[#718096]">
                     Upload a video in Library first, then click Quick Edit on any video whenever you want to bring it here.
                   </p>
                   <button
@@ -3737,13 +3761,13 @@ export default function App() {
                   {projects.map((proj) => (
                     <div
                       key={proj.id}
-                      className="rounded-xl border border-[#262344] bg-[#0D0B19] p-3.5 flex flex-col justify-between gap-3"
+                      className="rounded-xl border border-[#E3EAF1] bg-white p-3.5 flex flex-col justify-between gap-3 shadow-xs hover:border-[#B9E0F4] transition-colors"
                     >
                       <div className="space-y-1 min-w-0">
-                        <p className="text-sm font-semibold text-white truncate" title={proj.originalName}>
+                        <p className="text-sm font-semibold text-[#172033] truncate" title={proj.originalName}>
                           {proj.originalName}
                         </p>
-                        <p className="text-[11px] font-mono text-slate-400 tabular-nums">
+                        <p className="text-[11px] font-mono text-[#718096] tabular-nums">
                           {proj.clips.length} {proj.clips.length === 1 ? 'clip' : 'clips'} · {proj.width}×{proj.height}
                         </p>
                       </div>
@@ -3765,6 +3789,72 @@ export default function App() {
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'studio' && !activeProject && (
+          <div className="studio-canvas-dark min-h-[calc(100vh-62px)] flex-1 flex items-center justify-center p-6">
+            <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-[#121826] p-8 text-center shadow-2xl space-y-5">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 border border-sky-400/30 text-sky-400 text-xl font-bold">
+                HC
+              </div>
+              <div className="space-y-2">
+                <h1 className="font-display text-2xl font-bold text-white">Hope Clips Studio</h1>
+                <p className="mx-auto max-w-md text-sm text-slate-400">
+                  Studio is always open. Upload a video, pick an existing project from your Library, or explore official and community templates — no forced AI run required.
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('library');
+                    window.setTimeout(() => fileInputRef.current?.click(), 50);
+                  }}
+                  className="ui-btn-primary rounded-xl px-5 py-2.5 text-sm font-semibold cursor-pointer"
+                >
+                  Upload Video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('library')}
+                  className="ui-btn-secondary rounded-xl px-5 py-2.5 text-sm font-semibold cursor-pointer"
+                >
+                  Open Library
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('templates')}
+                  className="ui-btn-secondary rounded-xl px-5 py-2.5 text-sm font-semibold cursor-pointer"
+                >
+                  Browse Templates
+                </button>
+              </div>
+              {projects.length > 0 && (
+                <div className="pt-4 border-t border-slate-800 space-y-2 text-left">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Open a Recent Video in Studio
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {projects.slice(0, 4).map((proj) => (
+                      <button
+                        key={proj.id}
+                        type="button"
+                        onClick={() => handleSelectProject(proj)}
+                        className="rounded-xl border border-slate-700/80 bg-[#0D1117] hover:border-sky-500/60 px-3.5 py-2.5 text-left transition cursor-pointer"
+                      >
+                        <p className="truncate text-xs font-semibold text-white">
+                          {proj.originalName}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {proj.clips.length} clip{proj.clips.length === 1 ? '' : 's'}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -3888,25 +3978,128 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'ai-hunt' && <AiHuntDashboard />}
+        {activeTab === 'templates' && (
+          <TemplatesHubPage
+            currentUser={authUser}
+            savedPresets={savedPresets}
+            onRequestSignIn={() => setAuthModalOpen(true)}
+            onApplyBuiltInTemplate={(tpl) => {
+              handleSettingsChange({
+                ...settings,
+                videoMode: tpl.videoMode,
+                ...(tpl.autoEditStyle ? { autoEditStyle: tpl.autoEditStyle } : {}),
+              });
+              if (tpl.openPodcast) {
+                handleNavigateTab('podcast');
+              } else {
+                handleNavigateTab(activeProject ? 'studio' : 'library');
+              }
+            }}
+            onApplySavedPreset={(preset) => {
+              handleSelectUploadPresetId(preset.id);
+              if (activeProject && selectedClipId) {
+                handleApplyPresetToClip(selectedClipId, preset);
+                handleNavigateTab('studio');
+              } else {
+                handleNavigateTab('library');
+              }
+            }}
+            onApplyMarketplaceSettings={(_name, _tplSettings) => {
+              handleNavigateTab(activeProject ? 'studio' : 'library');
+            }}
+          />
+        )}
+
+        {activeTab === 'publish' && (
+          <PublishPage
+            exportsList={exportsList}
+            activeProject={activeProject}
+            projects={projects}
+            currentUser={authUser}
+            onBatchExportTop={handleBatchExportTop}
+            onDeleteExport={handleDeleteExport}
+            onRequestSignIn={() => setAuthModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'ai-hub' && (
+          <AiHubPage
+            initialTab="hunt"
+            aiMode={settings.aiMode || 'normal'}
+            onChangeAiMode={(nextMode) =>
+              handleSettingsChange({ ...settings, aiMode: nextMode })
+            }
+            onOpenUsageModal={() => setAiUsageModalOpen(true)}
+            onBackHome={() => handleNavigateTab('home')}
+          />
+        )}
+
+        {activeTab === 'ai-hunt' && (
+          <AiHubPage
+            initialTab="hunt"
+            aiMode={settings.aiMode || 'normal'}
+            onChangeAiMode={(nextMode) =>
+              handleSettingsChange({ ...settings, aiMode: nextMode })
+            }
+            onOpenUsageModal={() => setAiUsageModalOpen(true)}
+            onBackHome={() => handleNavigateTab('home')}
+          />
+        )}
 
         {activeTab === 'ai-rankings' && (
-          <AiRankingsPage
+          <AiHubPage
+            initialTab="rankings"
+            aiMode={settings.aiMode || 'normal'}
+            onChangeAiMode={(nextMode) =>
+              handleSettingsChange({ ...settings, aiMode: nextMode })
+            }
+            onOpenUsageModal={() => setAiUsageModalOpen(true)}
             onBackHome={() => handleNavigateTab('home')}
-            onOpenAiHunt={() => handleNavigateTab('ai-hunt')}
           />
         )}
 
         {activeTab === 'exports' && (
-          <ExportsView
+          <PublishPage
             exportsList={exportsList}
             activeProject={activeProject}
             projects={projects}
+            currentUser={authUser}
             onBatchExportTop={handleBatchExportTop}
             onDeleteExport={handleDeleteExport}
+            onRequestSignIn={() => setAuthModalOpen(true)}
           />
         )}
       </div>
+
+      <AiEditDrawer
+        isOpen={Boolean(aiEditProject)}
+        project={aiEditProject}
+        savedPresets={savedPresets}
+        defaultAiMode={settings.aiMode || 'normal'}
+        isProcessing={Boolean(analyzingStage)}
+        onClose={() => setAiEditProject(null)}
+        onOpenTemplates={() => handleNavigateTab('templates')}
+        onRunAiEdit={async (opts: AiEditRunOptions) => {
+          const targetProject = aiEditProject;
+          setAiEditProject(null);
+          if (!targetProject) return;
+          setActiveProjectId(targetProject.id);
+          await runAnalysis(targetProject.id, {
+            ...settings,
+            minClips: Math.max(1, opts.clipCount - 1),
+            maxClips: opts.clipCount,
+            minDuration: opts.minDurationSec,
+            maxDuration: opts.maxDurationSec,
+            aspectRatio: opts.aspectRatio,
+            autoEditStyle: opts.editStyle,
+            autoSfx: opts.includeSfx,
+            aiMode: opts.aiMode,
+            focusTopic: opts.customPrompt || settings.focusTopic,
+            presetId: opts.templateId || settings.presetId,
+            presetName: opts.templateName || settings.presetName,
+          });
+        }}
+      />
 
       <AuthModal
         isOpen={authModalOpen}

@@ -37,18 +37,18 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className={compact ? 'block text-[11px] font-medium text-slate-300' : 'block text-xs font-semibold text-slate-200'}>
+        <span className={compact ? 'block text-[11px] font-medium text-[#334155]' : 'block text-xs font-semibold text-[#172033]'}>
           {compact ? 'Caption Position' : 'Subtitle Position'}
         </span>
         <div className="flex items-center gap-2">
           {!compact && (
-            <span className="text-[10px] text-slate-400">Drag on video or adjust X / Y</span>
+            <span className="text-[10px] text-[#718096]">Drag on video or adjust X / Y</span>
           )}
           {hasCustomXY && (
             <button
               type="button"
               onClick={() => onUpdateClip({ captionX: undefined, captionY: undefined })}
-              className="text-[10px] font-medium text-violet-300 hover:text-violet-200 cursor-pointer"
+              className="text-[10px] font-medium text-[#1599D6] hover:text-[#1184BA] cursor-pointer"
             >
               Reset
             </button>
@@ -72,8 +72,8 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
               }
               className={`${compact ? 'py-1' : 'py-1.5'} rounded text-[11px] capitalize cursor-pointer border transition-all ${
                 isMatched
-                  ? 'bg-violet-600 text-white border-violet-500 font-semibold shadow-xs shadow-violet-950/60'
-                  : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold shadow-xs shadow-slate-200/60'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
               }`}
             >
               {pos}
@@ -85,7 +85,7 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
       <div className={compact ? 'grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 pt-0.5' : 'space-y-2 pt-0.5'}>
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-slate-300">Horizontal (X)</span>
+            <span className="font-medium text-[#334155]">Horizontal (X)</span>
             <div className="flex items-center gap-1.5">
               <CompactNumberInput
                 ariaLabel="Subtitle horizontal position X"
@@ -103,7 +103,7 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
                   onClick={() =>
                     onUpdateClip({ captionX: hasCustomY ? 50 : undefined })
                   }
-                  className="text-[10px] text-violet-300 hover:text-violet-200 cursor-pointer"
+                  className="text-[10px] text-[#1599D6] hover:text-[#1184BA] cursor-pointer"
                 >
                   Center
                 </button>
@@ -118,13 +118,13 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
             step={1}
             value={curX}
             onChange={(e) => onUpdateClip({ captionX: Number(e.target.value) })}
-            className="w-full accent-violet-500 cursor-pointer"
+            className="w-full accent-[#1599D6] cursor-pointer"
           />
         </div>
 
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-slate-300">Vertical (Y)</span>
+            <span className="font-medium text-[#334155]">Vertical (Y)</span>
             <CompactNumberInput
               ariaLabel="Subtitle vertical position Y"
               value={curY}
@@ -144,7 +144,7 @@ export const CaptionPositionControls: React.FC<CaptionPositionControlsProps> = (
             step={1}
             value={curY}
             onChange={(e) => onUpdateClip({ captionY: Number(e.target.value) })}
-            className="w-full accent-violet-500 cursor-pointer"
+            className="w-full accent-[#1599D6] cursor-pointer"
           />
         </div>
       </div>

@@ -99,20 +99,20 @@ function statusTone(status: string): string {
     case 'promoted':
     case 'completed':
     case 'verified':
-      return 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10';
+      return 'text-emerald-700 border-emerald-200 bg-emerald-50';
     case 'benchmarked':
     case 'accessible':
     case 'shadow_testing':
     case 'canary':
-      return 'text-violet-200 border-violet-500/30 bg-violet-500/10';
+      return 'text-[#1599D6] border-[#B9E0F4] bg-[#E5F4FC]';
     case 'failed':
     case 'deprecated':
     case 'rejected':
-      return 'text-rose-300 border-rose-500/30 bg-rose-500/10';
+      return 'text-red-700 border-red-200 bg-red-50';
     case 'partial':
-      return 'text-amber-300 border-amber-500/30 bg-amber-500/10';
+      return 'text-amber-700 border-amber-200 bg-amber-50';
     default:
-      return 'text-slate-300 border-white/10 bg-white/[0.04]';
+      return 'text-[#334155] border-[#E3EAF1] bg-[#F5F8FC]';
   }
 }
 
@@ -538,8 +538,8 @@ export function AiHuntDashboard() {
 
   if (loading && !overview) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center text-slate-300 gap-2 text-sm">
-        <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+      <div className="min-h-[60vh] flex items-center justify-center text-[#334155] gap-2 text-sm">
+        <Loader2 className="w-4 h-4 animate-spin text-[#1599D6]" />
         <span>Loading AI Hunt Intelligence Engine…</span>
       </div>
     );
@@ -548,15 +548,15 @@ export function AiHuntDashboard() {
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-[#1E1A38] pb-5">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-[#E3EAF1] pb-5">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 shrink-0 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-700 flex items-center justify-center text-white shadow-[0_6px_18px_-4px_rgba(124,58,237,0.6)]">
+            <span className="w-9 h-9 shrink-0 rounded-xl bg-[#1599D6] flex items-center justify-center text-white shadow-xs">
               <Brain className="w-5 h-5" />
             </span>
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">AI Hunt</h1>
-              <p className="text-xs sm:text-sm text-slate-400">
+              <h1 className="text-xl sm:text-2xl font-bold text-[#172033] tracking-tight">AI Hunt</h1>
+              <p className="text-xs sm:text-sm text-[#718096]">
                 Continuous model discovery, research, benchmarking, and task-specific routing intelligence
               </p>
             </div>
@@ -568,16 +568,16 @@ export function AiHuntDashboard() {
             type="button"
             disabled={busyAction !== null}
             onClick={handleTogglePause}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2C274E] bg-[#141226] hover:bg-[#1E1A38] text-xs font-semibold text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] hover:bg-[#F0F5FA] text-xs font-semibold text-[#172033] transition-colors cursor-pointer disabled:opacity-50"
           >
             {overview?.settings.paused ? (
               <>
-                <Play className="w-3.5 h-3.5 text-emerald-400" />
+                <Play className="w-3.5 h-3.5 text-emerald-700" />
                 <span>Resume AI Hunt</span>
               </>
             ) : (
               <>
-                <Pause className="w-3.5 h-3.5 text-amber-400" />
+                <Pause className="w-3.5 h-3.5 text-amber-700" />
                 <span>Pause</span>
               </>
             )}
@@ -587,7 +587,7 @@ export function AiHuntDashboard() {
             type="button"
             disabled={busyAction !== null}
             onClick={handleRunDiscovery}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-xs font-semibold text-white shadow-[0_4px_14px_-2px_rgba(124,58,237,0.6)] transition-all cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1599D6] hover:bg-[#1184BA] text-xs font-semibold text-white shadow-[0_4px_14px_-2px_rgba(21,153,214,0.18)] transition-all cursor-pointer disabled:opacity-50"
           >
             {busyAction === 'discover' ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -604,8 +604,8 @@ export function AiHuntDashboard() {
         <div
           className={`flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs sm:text-sm ${
             banner.kind === 'ok'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              : 'border-red-200 bg-red-50 text-red-700'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -638,11 +638,11 @@ export function AiHuntDashboard() {
               onClick={() => setSection(item.id)}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                 active
-                  ? 'border-violet-500/50 bg-violet-600/20 text-white'
-                  : 'border-[#1E1A38] bg-[#121024] text-slate-400 hover:text-slate-200 hover:border-[#2C274E]'
+                  ? 'border-[#B9E0F4] bg-[#E5F4FC] text-[#172033]'
+                  : 'border-[#E3EAF1] bg-[#FFFFFF] text-[#718096] hover:text-[#172033] hover:border-[#E3EAF1]'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${active ? 'text-violet-300' : 'text-slate-500'}`} />
+              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#1599D6]' : 'text-[#718096]'}`} />
               <span>{item.label}</span>
             </button>
           );
@@ -663,27 +663,27 @@ export function AiHuntDashboard() {
             ].map((stat) => (
               <div
                 key={stat.label}
-                className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-4 space-y-1"
+                className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-4 space-y-1"
               >
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-[#718096]">
                   {stat.label}
                 </p>
-                <p className="text-2xl font-bold text-white tabular-nums">{stat.value}</p>
-                <p className="text-[11px] text-slate-500">{stat.note}</p>
+                <p className="text-2xl font-bold text-[#172033] tabular-nums">{stat.value}</p>
+                <p className="text-[11px] text-[#718096]">{stat.note}</p>
               </div>
             ))}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {/* Orchestrator & Provider Coverage */}
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-4">
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white">Engine &amp; Providers</h2>
+                <h2 className="text-sm font-semibold text-[#172033]">Engine &amp; Providers</h2>
                 <span
                   className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
                     overview.settings.paused
-                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      ? 'border-amber-200 bg-amber-50 text-amber-700'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700'
                   }`}
                 >
                   {overview.settings.paused ? 'Paused' : 'Active'}
@@ -691,36 +691,36 @@ export function AiHuntDashboard() {
               </div>
               <dl className="space-y-2 text-xs">
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Primary Reasoning</dt>
-                  <dd className="font-mono text-violet-200">{overview.settings.primaryReasoningModel}</dd>
+                  <dt className="text-[#718096]">Primary Reasoning</dt>
+                  <dd className="font-mono text-[#1599D6]">{overview.settings.primaryReasoningModel}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Fallback Reasoning</dt>
-                  <dd className="font-mono text-slate-200">{overview.settings.fallbackReasoningModel}</dd>
+                  <dt className="text-[#718096]">Fallback Reasoning</dt>
+                  <dd className="font-mono text-[#172033]">{overview.settings.fallbackReasoningModel}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Active Policy</dt>
-                  <dd className="text-slate-200">{formatTaskLabel(overview.settings.selectionPolicy)}</dd>
+                  <dt className="text-[#718096]">Active Policy</dt>
+                  <dd className="text-[#172033]">{formatTaskLabel(overview.settings.selectionPolicy)}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Promotion Mode</dt>
-                  <dd className="text-slate-200">{formatTaskLabel(overview.settings.promotionMode)}</dd>
+                  <dt className="text-[#718096]">Promotion Mode</dt>
+                  <dd className="text-[#172033]">{formatTaskLabel(overview.settings.promotionMode)}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Benchmark Budget Left</dt>
-                  <dd className="font-mono text-emerald-300">
+                  <dt className="text-[#718096]">Benchmark Budget Left</dt>
+                  <dd className="font-mono text-emerald-700">
                     ${overview.remainingBenchmarkBudgetUsd.toFixed(4)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">External Web Search</dt>
-                  <dd className={overview.researchAdapter.externalSearchConfigured ? 'text-emerald-300' : 'text-amber-300'}>
+                  <dt className="text-[#718096]">External Web Search</dt>
+                  <dd className={overview.researchAdapter.externalSearchConfigured ? 'text-emerald-700' : 'text-amber-700'}>
                     {overview.researchAdapter.externalSearchConfigured ? 'Configured' : 'Not configured'}
                   </dd>
                 </div>
               </dl>
 
-              <div className="pt-3 border-t border-[#1E1A38] grid grid-cols-2 gap-2">
+              <div className="pt-3 border-t border-[#E3EAF1] grid grid-cols-2 gap-2">
                 {Object.entries(overview.providerKeyStatus).map(([prov, ok]) => {
                   const brandLabel =
                     prov === 'openrouter'
@@ -735,10 +735,10 @@ export function AiHuntDashboard() {
                   return (
                     <div
                       key={prov}
-                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#0B0918] border border-[#1E1A38] text-xs"
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#F5F8FC] border border-[#E3EAF1] text-xs"
                     >
-                      <span className="text-slate-300">{brandLabel}</span>
-                      <span className={ok ? 'text-emerald-400 font-medium' : 'text-slate-500'}>
+                      <span className="text-[#334155]">{brandLabel}</span>
+                      <span className={ok ? 'text-emerald-700 font-medium' : 'text-[#718096]'}>
                         {ok ? 'Key set' : 'Missing'}
                       </span>
                     </div>
@@ -748,11 +748,11 @@ export function AiHuntDashboard() {
             </div>
 
             {/* Last Discovery Scan */}
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-white">Latest Discovery Coverage</h2>
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-[#172033]">Latest Discovery Coverage</h2>
               {overview.lastDiscoveryReport ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[#718096]">
                     Scanned {overview.lastDiscoveryReport.totalDiscovered} models (
                     {overview.lastDiscoveryReport.totalNew} new,{' '}
                     {overview.lastDiscoveryReport.totalUpdated} updated) on{' '}
@@ -762,33 +762,33 @@ export function AiHuntDashboard() {
                     {overview.lastDiscoveryReport.providersScanned.map((p) => (
                       <div
                         key={`${p.provider}-${p.source}`}
-                        className="rounded-xl border border-[#1E1A38] bg-[#0B0918] p-2.5 text-xs space-y-1"
+                        className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-2.5 text-xs space-y-1"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-white capitalize">{p.provider}</span>
-                          <span className={p.ok ? 'text-emerald-400' : 'text-rose-400'}>
+                          <span className="font-semibold text-[#172033] capitalize">{p.provider}</span>
+                          <span className={p.ok ? 'text-emerald-700' : 'text-red-700'}>
                             {p.ok ? `${p.modelsFound} models (${p.pagesFetched}p)` : 'Skipped/Error'}
                           </span>
                         </div>
-                        {p.error && <p className="text-[11px] text-rose-300/90 break-words">{p.error}</p>}
+                        {p.error && <p className="text-[11px] text-rose-700 break-words">{p.error}</p>}
                       </div>
                     ))}
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <p className="text-xs text-[#718096] leading-relaxed">
                   No live discovery scan has completed yet. Registry currently reflects models seeded
-                  from KlipCut&apos;s router and OpenRouter catalogue. Run Discovery Scan to query
+                  from Hope Clips&apos; router and OpenRouter catalogue. Run Discovery Scan to query
                   configured official provider APIs across all pages.
                 </p>
               )}
             </div>
 
             {/* Recent Decisions & Jobs */}
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-white">Recent Selection Decisions</h2>
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-[#172033]">Recent Selection Decisions</h2>
               {overview.recentDecisions.length === 0 ? (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[#718096]">
                   No recommendations recorded yet. Open Model Rankings to run a task evaluation.
                 </p>
               ) : (
@@ -796,16 +796,16 @@ export function AiHuntDashboard() {
                   {overview.recentDecisions.slice(0, 6).map((d) => (
                     <div
                       key={d.id}
-                      className="rounded-xl border border-[#1E1A38] bg-[#0B0918] p-2.5 text-xs space-y-1"
+                      className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-2.5 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-violet-200">{formatTaskLabel(d.task)}</span>
-                        <span className="text-[10px] text-slate-500">{d.orchestratorModel}</span>
+                        <span className="font-semibold text-[#1599D6]">{formatTaskLabel(d.task)}</span>
+                        <span className="text-[10px] text-[#718096]">{d.orchestratorModel}</span>
                       </div>
-                      <p className="font-mono text-[11px] text-white truncate">
+                      <p className="font-mono text-[11px] text-[#172033] truncate">
                         {d.selectedModelKey || 'No compatible model'}
                       </p>
-                      <p className="text-[11px] text-slate-400 line-clamp-2">{d.rationale}</p>
+                      <p className="text-[11px] text-[#718096] line-clamp-2">{d.rationale}</p>
                     </div>
                   ))}
                 </div>
@@ -814,26 +814,26 @@ export function AiHuntDashboard() {
           </div>
 
           {/* Recent Execution Reports Summary */}
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-white">
+                <h2 className="text-sm font-semibold text-[#172033]">
                   Saved Execution Reports ({overview.executionReportsCount ?? 0})
                 </h2>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[#718096]">
                   Real session reports tracking models used, fallbacks, token usage, actual cost, and non-AI tools
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSection('executions')}
-                className="px-3 py-1.5 rounded-xl border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/30 text-xs font-semibold text-violet-100 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-xs font-semibold text-[#1599D6] cursor-pointer"
               >
                 Open Execution History
               </button>
             </div>
             {(overview.recentExecutions || []).length === 0 ? (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[#718096]">
                 No video-processing execution reports recorded yet. Run a video analysis with AI Hunt (or any mode) to save your first report here.
               </p>
             ) : (
@@ -846,21 +846,21 @@ export function AiHuntDashboard() {
                       setExpandedExecId(rep.id);
                       setSection('executions');
                     }}
-                    className="text-left rounded-xl border border-[#1E1A38] bg-[#0B0918] hover:border-violet-500/40 p-3 text-xs space-y-1.5 transition-colors cursor-pointer"
+                    className="text-left rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] hover:border-[#1599D6] p-3 text-xs space-y-1.5 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-white truncate">{rep.projectTitle || rep.projectId}</span>
+                      <span className="font-semibold text-[#172033] truncate">{rep.projectTitle || rep.projectId}</span>
                       <span className={`inline-flex px-1.5 py-0.5 rounded border text-[10px] font-semibold capitalize shrink-0 ${statusTone(rep.status)}`}>
                         {rep.status}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <div className="flex items-center justify-between text-[11px] text-[#718096]">
                       <span>Mode: {formatTaskLabel(rep.aiMode)}</span>
                       <span className="font-mono">{formatDurationMs(rep.totalDurationMs)}</span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <div className="flex items-center justify-between text-[11px] text-[#718096]">
                       <span>{rep.totals.totalAiCalls} AI call{rep.totals.totalAiCalls === 1 ? '' : 's'} · {rep.nonAiTools.length} local tool{rep.nonAiTools.length === 1 ? '' : 's'}</span>
-                      <span className="font-mono text-emerald-300">
+                      <span className="font-mono text-emerald-700">
                         {formatActualCost(rep.totals.totalActualCostUsd, rep.totals.costIsComplete)}
                       </span>
                     </div>
@@ -875,13 +875,13 @@ export function AiHuntDashboard() {
       {/* SECTION: EXECUTION HISTORY */}
       {section === 'executions' && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <select
                 aria-label="Filter executions by AI mode"
                 value={execModeFilter}
                 onChange={(e) => setExecModeFilter(e.target.value)}
-                className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
               >
                 <option value="">All AI Modes</option>
                 <option value="ai_hunt">AI Hunt</option>
@@ -895,14 +895,14 @@ export function AiHuntDashboard() {
                 aria-label="Filter executions by status"
                 value={execStatusFilter}
                 onChange={(e) => setExecStatusFilter(e.target.value)}
-                className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
               >
                 <option value="">All Statuses</option>
                 <option value="completed">Completed</option>
                 <option value="partial">Partial</option>
                 <option value="failed">Failed</option>
               </select>
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-[#718096]">
                 {executions.length} report{executions.length === 1 ? '' : 's'}
               </span>
             </div>
@@ -910,7 +910,7 @@ export function AiHuntDashboard() {
               type="button"
               disabled={execLoading}
               onClick={loadExecutions}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/30 text-xs font-semibold text-violet-100 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-xs font-semibold text-[#1599D6] cursor-pointer disabled:opacity-50"
             >
               {execLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -922,15 +922,15 @@ export function AiHuntDashboard() {
           </div>
 
           {execLoading && executions.length === 0 ? (
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-10 flex items-center justify-center gap-2 text-xs text-slate-300">
-              <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-10 flex items-center justify-center gap-2 text-xs text-[#334155]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#1599D6]" />
               <span>Loading execution history…</span>
             </div>
           ) : executions.length === 0 ? (
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-8 text-center space-y-2">
-              <History className="w-8 h-8 text-slate-500 mx-auto" />
-              <h3 className="text-sm font-semibold text-white">No execution reports yet</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-8 text-center space-y-2">
+              <History className="w-8 h-8 text-[#718096] mx-auto" />
+              <h3 className="text-sm font-semibold text-[#172033]">No execution reports yet</h3>
+              <p className="text-xs text-[#718096] max-w-md mx-auto leading-relaxed">
                 Every video-processing session permanently records the real AI models used, task rationale, retries, fallbacks, token usage, actual API cost (or Unreported when providers omit cost), and non-AI tools such as FFmpeg and Local Speech DSP.
               </p>
             </div>
@@ -941,27 +941,27 @@ export function AiHuntDashboard() {
                 return (
                   <div
                     key={report.id}
-                    className="rounded-2xl border border-[#1E1A38] bg-[#121024] overflow-hidden"
+                    className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden"
                   >
                     <button
                       type="button"
                       aria-expanded={isExpanded}
                       onClick={() => setExpandedExecId(isExpanded ? null : report.id)}
-                      className="w-full px-5 py-4 text-left flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 hover:bg-white/[0.02] transition-colors cursor-pointer"
+                      className="w-full px-5 py-4 text-left flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 hover:bg-[#E5F4FC] transition-colors cursor-pointer"
                     >
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-white truncate">
+                          <span className="text-sm font-semibold text-[#172033] truncate">
                             {report.projectTitle || report.projectId}
                           </span>
                           <span className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-semibold capitalize ${statusTone(report.status)}`}>
                             {report.status}
                           </span>
-                          <span className="inline-flex px-2 py-0.5 rounded-md border border-violet-500/30 bg-violet-500/10 text-[10px] font-semibold text-violet-200">
+                          <span className="inline-flex px-2 py-0.5 rounded-md border border-[#B9E0F4] bg-[#E5F4FC] text-[10px] font-semibold text-[#1599D6]">
                             {formatTaskLabel(report.aiMode)}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#718096]">
                           <span>{new Date(report.completedAt).toLocaleString()}</span>
                           <span>Video: {formatTaskLabel(report.videoMode)}</span>
                           {report.videoDurationSec !== null && (
@@ -973,75 +973,75 @@ export function AiHuntDashboard() {
 
                       <div className="flex flex-wrap items-center gap-4 text-xs shrink-0">
                         <div className="text-right">
-                          <p className="text-[10px] uppercase tracking-wider text-slate-500">Duration</p>
-                          <p className="font-mono text-slate-200">{formatDurationMs(report.totalDurationMs)}</p>
+                          <p className="text-[10px] uppercase tracking-wider text-[#718096]">Duration</p>
+                          <p className="font-mono text-[#172033]">{formatDurationMs(report.totalDurationMs)}</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-[10px] uppercase tracking-wider text-slate-500">Calls</p>
-                          <p className="font-mono text-slate-200">
+                          <p className="text-[10px] uppercase tracking-wider text-[#718096]">Calls</p>
+                          <p className="font-mono text-[#172033]">
                             {report.totals.totalSucceeded}/{report.totals.totalAiCalls}
                             {report.totals.totalFallbacks > 0 ? ` · ${report.totals.totalFallbacks} fb` : ''}
                           </p>
                         </div>
                         <div className="text-right">
-                          <p className="text-[10px] uppercase tracking-wider text-slate-500">Tokens</p>
-                          <p className="font-mono text-slate-200">
+                          <p className="text-[10px] uppercase tracking-wider text-[#718096]">Tokens</p>
+                          <p className="font-mono text-[#172033]">
                             {(report.totals.totalInputTokens + report.totals.totalOutputTokens).toLocaleString()}
                           </p>
                         </div>
                         <div className="text-right">
-                          <p className="text-[10px] uppercase tracking-wider text-slate-500">Actual Cost</p>
-                          <p className={`font-mono ${report.totals.totalActualCostUsd === null ? 'text-amber-300' : 'text-emerald-300'}`}>
+                          <p className="text-[10px] uppercase tracking-wider text-[#718096]">Actual Cost</p>
+                          <p className={`font-mono ${report.totals.totalActualCostUsd === null ? 'text-amber-700' : 'text-emerald-700'}`}>
                             {formatActualCost(report.totals.totalActualCostUsd, report.totals.costIsComplete)}
                           </p>
                         </div>
-                        <span className="text-slate-400">
+                        <span className="text-[#718096]">
                           {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                         </span>
                       </div>
                     </button>
 
                     {isExpanded && (
-                      <div className="border-t border-[#1E1A38] bg-[#0B0918] p-5 space-y-5">
+                      <div className="border-t border-[#E3EAF1] bg-[#F5F8FC] p-5 space-y-5">
                         {/* Session totals grid */}
                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
-                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
-                            <p className="text-[10px] uppercase text-slate-500">Succeeded</p>
-                            <p className="font-mono text-emerald-300 font-semibold">{report.totals.totalSucceeded}</p>
+                          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3">
+                            <p className="text-[10px] uppercase text-[#718096]">Succeeded</p>
+                            <p className="font-mono text-emerald-700 font-semibold">{report.totals.totalSucceeded}</p>
                           </div>
-                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
-                            <p className="text-[10px] uppercase text-slate-500">Failed</p>
-                            <p className="font-mono text-rose-300 font-semibold">{report.totals.totalFailed}</p>
+                          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3">
+                            <p className="text-[10px] uppercase text-[#718096]">Failed</p>
+                            <p className="font-mono text-red-700 font-semibold">{report.totals.totalFailed}</p>
                           </div>
-                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
-                            <p className="text-[10px] uppercase text-slate-500">Fallbacks</p>
-                            <p className="font-mono text-amber-300 font-semibold">{report.totals.totalFallbacks}</p>
+                          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3">
+                            <p className="text-[10px] uppercase text-[#718096]">Fallbacks</p>
+                            <p className="font-mono text-amber-700 font-semibold">{report.totals.totalFallbacks}</p>
                           </div>
-                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
-                            <p className="text-[10px] uppercase text-slate-500">Retries</p>
-                            <p className="font-mono text-slate-200 font-semibold">{report.totals.totalRetries}</p>
+                          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3">
+                            <p className="text-[10px] uppercase text-[#718096]">Retries</p>
+                            <p className="font-mono text-[#172033] font-semibold">{report.totals.totalRetries}</p>
                           </div>
-                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
-                            <p className="text-[10px] uppercase text-slate-500">In / Out Tokens</p>
-                            <p className="font-mono text-slate-200 font-semibold">
+                          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3">
+                            <p className="text-[10px] uppercase text-[#718096]">In / Out Tokens</p>
+                            <p className="font-mono text-[#172033] font-semibold">
                               {report.totals.totalInputTokens.toLocaleString()} / {report.totals.totalOutputTokens.toLocaleString()}
                             </p>
                           </div>
-                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
-                            <p className="text-[10px] uppercase text-slate-500">Learning Updates</p>
-                            <p className="font-mono text-violet-300 font-semibold">{report.learningUpdates}</p>
+                          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3">
+                            <p className="text-[10px] uppercase text-[#718096]">Learning Updates</p>
+                            <p className="font-mono text-[#1599D6] font-semibold">{report.learningUpdates}</p>
                           </div>
                         </div>
 
                         {report.error && (
-                          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200 flex items-start gap-2">
+                          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 flex items-start gap-2">
                             <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
                             <span className="break-words">{report.error}</span>
                           </div>
                         )}
 
                         {report.discoveryNote && (
-                          <div className="rounded-xl border border-violet-500/25 bg-violet-500/10 p-3 text-xs text-violet-100">
+                          <div className="rounded-xl border border-[#B9E0F4] bg-[#E5F4FC] p-3 text-xs text-[#1599D6]">
                             <span className="font-semibold">Discovery Check: </span>
                             {report.discoveryNote}
                           </div>
@@ -1050,23 +1050,23 @@ export function AiHuntDashboard() {
                         {/* Planned Orchestrator Decisions */}
                         {report.orchestratorDecisions.length > 0 && (
                           <div className="space-y-2">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            <h4 className="text-xs font-semibold uppercase tracking-wider text-[#718096]">
                               Pre-Execution Model Decisions
                             </h4>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                               {report.orchestratorDecisions.map((d, idx) => (
                                 <div
                                   key={`${report.id}-dec-${idx}`}
-                                  className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3 text-xs space-y-1"
+                                  className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 text-xs space-y-1"
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="font-semibold text-violet-200">{formatTaskLabel(d.task)}</span>
-                                    <span className="text-[10px] text-slate-500">{d.orchestratorUsed}</span>
+                                    <span className="font-semibold text-[#1599D6]">{formatTaskLabel(d.task)}</span>
+                                    <span className="text-[10px] text-[#718096]">{d.orchestratorUsed}</span>
                                   </div>
-                                  <p className="font-mono text-[11px] text-white break-all">
+                                  <p className="font-mono text-[11px] text-[#172033] break-all">
                                     {d.recommendedModelKey || 'No compatible model'}
                                   </p>
-                                  <p className="text-[11px] text-slate-400 leading-relaxed">{d.reason}</p>
+                                  <p className="text-[11px] text-[#718096] leading-relaxed">{d.reason}</p>
                                 </div>
                               ))}
                             </div>
@@ -1075,17 +1075,17 @@ export function AiHuntDashboard() {
 
                         {/* AI Tasks Table */}
                         <div className="space-y-2">
-                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-[#718096]">
                             AI Model Executions ({report.tasks.length})
                           </h4>
                           {report.tasks.length === 0 ? (
-                            <p className="text-xs text-slate-400">
+                            <p className="text-xs text-[#718096]">
                               No external AI model calls were executed during this session.
                             </p>
                           ) : (
-                            <div className="rounded-xl border border-[#1E1A38] bg-[#121024] overflow-x-auto">
+                            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-x-auto">
                               <table className="w-full text-left text-xs">
-                                <thead className="bg-[#0E0C1D] text-slate-400 border-b border-[#1E1A38]">
+                                <thead className="bg-[#F5F8FC] text-[#718096] border-b border-[#E3EAF1]">
                                   <tr>
                                     <th className="px-3 py-2.5 font-medium">Task</th>
                                     <th className="px-3 py-2.5 font-medium">Model / Provider</th>
@@ -1096,29 +1096,29 @@ export function AiHuntDashboard() {
                                     <th className="px-3 py-2.5 font-medium">Actual Cost</th>
                                   </tr>
                                 </thead>
-                                <tbody className="divide-y divide-[#1E1A38]">
+                                <tbody className="divide-y divide-[#E3EAF1]">
                                   {report.tasks.map((task, idx) => (
                                     <tr key={`${report.id}-task-${idx}`} className="align-top">
-                                      <td className="px-3 py-2.5 font-medium text-white whitespace-nowrap">
+                                      <td className="px-3 py-2.5 font-medium text-[#172033] whitespace-nowrap">
                                         {formatTaskLabel(task.task)}
                                         {(task.cached || task.deduped) && (
-                                          <div className="text-[10px] text-slate-400 font-normal">
+                                          <div className="text-[10px] text-[#718096] font-normal">
                                             {task.cached ? 'Cached' : 'Deduped'}
                                           </div>
                                         )}
                                       </td>
                                       <td className="px-3 py-2.5">
-                                        <div className="font-mono text-[11px] text-white break-all">
+                                        <div className="font-mono text-[11px] text-[#172033] break-all">
                                           {task.selectedModel || '—'}
                                         </div>
-                                        <div className="text-[10px] text-slate-400">
+                                        <div className="text-[10px] text-[#718096]">
                                           {task.providerUsed || 'none'}
                                           {task.fallbackUsed ? ' · fallback' : ''}
                                           {task.retriesCount > 0 ? ` · ${task.retriesCount} retr${task.retriesCount === 1 ? 'y' : 'ies'}` : ''}
                                         </div>
                                       </td>
                                       <td className="px-3 py-2.5 max-w-xs space-y-1">
-                                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                                        <p className="text-[11px] text-[#334155] leading-relaxed">
                                           {task.selectionReason}
                                         </p>
                                         {task.failedAttempts.length > 0 && (
@@ -1126,7 +1126,7 @@ export function AiHuntDashboard() {
                                             {task.failedAttempts.map((fa, fIdx) => (
                                               <p
                                                 key={`${report.id}-fa-${idx}-${fIdx}`}
-                                                className="text-[10px] text-amber-300/90 break-words"
+                                                className="text-[10px] text-amber-700 break-words"
                                               >
                                                 Failed: {fa.provider}/{fa.model}
                                                 {fa.status ? ` (HTTP ${fa.status})` : ''}
@@ -1136,7 +1136,7 @@ export function AiHuntDashboard() {
                                           </div>
                                         )}
                                         {task.error && (
-                                          <p className="text-[10px] text-rose-300 break-words">
+                                          <p className="text-[10px] text-red-700 break-words">
                                             Error: {task.error}
                                           </p>
                                         )}
@@ -1146,17 +1146,17 @@ export function AiHuntDashboard() {
                                           {task.status}
                                         </span>
                                       </td>
-                                      <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">
+                                      <td className="px-3 py-2.5 font-mono text-[#334155] whitespace-nowrap">
                                         {formatDurationMs(task.durationMs)}
                                       </td>
-                                      <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">
+                                      <td className="px-3 py-2.5 font-mono text-[#334155] whitespace-nowrap">
                                         {task.inputTokens.toLocaleString()} / {task.outputTokens.toLocaleString()}
                                       </td>
                                       <td className="px-3 py-2.5 whitespace-nowrap">
-                                        <div className={`font-mono ${task.actualCostUsd === null ? 'text-amber-300' : 'text-emerald-300'}`}>
+                                        <div className={`font-mono ${task.actualCostUsd === null ? 'text-amber-700' : 'text-emerald-700'}`}>
                                           {formatActualCost(task.actualCostUsd)}
                                         </div>
-                                        <div className="text-[10px] text-slate-500">
+                                        <div className="text-[10px] text-[#718096]">
                                           {formatCostSourceLabel(task.costSource)}
                                         </div>
                                       </td>
@@ -1170,16 +1170,16 @@ export function AiHuntDashboard() {
 
                         {/* Non-AI Tools Table */}
                         <div className="space-y-2">
-                          <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                          <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#718096]">
                             <Wrench className="w-3.5 h-3.5" />
                             <span>Non-AI Local Tools ({report.nonAiTools.length})</span>
                           </h4>
                           {report.nonAiTools.length === 0 ? (
-                            <p className="text-xs text-slate-400">No non-AI tool steps logged for this session.</p>
+                            <p className="text-xs text-[#718096]">No non-AI tool steps logged for this session.</p>
                           ) : (
-                            <div className="rounded-xl border border-[#1E1A38] bg-[#121024] overflow-x-auto">
+                            <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-x-auto">
                               <table className="w-full text-left text-xs">
-                                <thead className="bg-[#0E0C1D] text-slate-400 border-b border-[#1E1A38]">
+                                <thead className="bg-[#F5F8FC] text-[#718096] border-b border-[#E3EAF1]">
                                   <tr>
                                     <th className="px-3 py-2 font-medium">Tool</th>
                                     <th className="px-3 py-2 font-medium">Operation</th>
@@ -1188,14 +1188,14 @@ export function AiHuntDashboard() {
                                     <th className="px-3 py-2 font-medium">Details</th>
                                   </tr>
                                 </thead>
-                                <tbody className="divide-y divide-[#1E1A38]">
+                                <tbody className="divide-y divide-[#E3EAF1]">
                                   {report.nonAiTools.map((step, idx) => (
                                     <tr key={`${report.id}-tool-${idx}`}>
-                                      <td className="px-3 py-2 font-semibold text-white whitespace-nowrap">
+                                      <td className="px-3 py-2 font-semibold text-[#172033] whitespace-nowrap">
                                         {step.tool}
                                       </td>
-                                      <td className="px-3 py-2 text-slate-200">{step.operation}</td>
-                                      <td className="px-3 py-2 font-mono text-slate-300 whitespace-nowrap">
+                                      <td className="px-3 py-2 text-[#172033]">{step.operation}</td>
+                                      <td className="px-3 py-2 font-mono text-[#334155] whitespace-nowrap">
                                         {formatDurationMs(step.durationMs)}
                                       </td>
                                       <td className="px-3 py-2">
@@ -1203,7 +1203,7 @@ export function AiHuntDashboard() {
                                           {step.status}
                                         </span>
                                       </td>
-                                      <td className="px-3 py-2 text-[11px] text-slate-400">
+                                      <td className="px-3 py-2 text-[11px] text-[#718096]">
                                         {step.details || '—'}
                                       </td>
                                     </tr>
@@ -1227,18 +1227,18 @@ export function AiHuntDashboard() {
       {section === 'research' && (
         <div className="space-y-5">
           {/* Filters */}
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-4 flex flex-wrap items-center gap-3">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-4 flex flex-wrap items-center gap-3">
             <input
               type="text"
               value={regQuery}
               onChange={(e) => setRegQuery(e.target.value)}
               placeholder="Search models, IDs, capabilities…"
-              className="flex-1 min-w-[200px] rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+              className="flex-1 min-w-[200px] rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
             />
             <select
               value={regProvider}
               onChange={(e) => setRegProvider(e.target.value)}
-              className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-slate-200"
+              className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
             >
               <option value="">All Providers</option>
               <option value="gemini">Google Gemini</option>
@@ -1247,29 +1247,29 @@ export function AiHuntDashboard() {
               <option value="openai">OpenAI</option>
               <option value="custom">Custom</option>
             </select>
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-[#334155] cursor-pointer">
               <input
                 type="checkbox"
                 checked={regFreeOnly}
                 onChange={(e) => setRegFreeOnly(e.target.checked)}
-                className="rounded accent-violet-500"
+                className="rounded accent-[#1599D6]"
               />
               Free only
             </label>
             <button
               type="button"
               onClick={loadRegistryAndResearch}
-              className="px-3.5 py-2 rounded-xl bg-violet-600/25 border border-violet-500/40 text-xs font-semibold text-violet-100 hover:bg-violet-600/35 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl bg-[#E5F4FC] border border-[#B9E0F4] text-xs font-semibold text-[#1599D6] hover:bg-[#D4ECFA] cursor-pointer"
             >
               Apply Filter ({regTotal})
             </button>
           </div>
 
           {/* Registry table */}
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] overflow-hidden">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#0E0C1D] text-slate-400 border-b border-[#1E1A38]">
+                <thead className="bg-[#F5F8FC] text-[#718096] border-b border-[#E3EAF1]">
                   <tr>
                     <th className="px-4 py-3 font-medium">Model</th>
                     <th className="px-3 py-3 font-medium">Provider</th>
@@ -1280,26 +1280,26 @@ export function AiHuntDashboard() {
                     <th className="px-4 py-3 font-medium text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1E1A38]">
+                <tbody className="divide-y divide-[#E3EAF1]">
                   {regItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                      <td colSpan={7} className="px-4 py-8 text-center text-[#718096]">
                         No models matched your current filter.
                       </td>
                     </tr>
                   ) : (
                     regItems.map((m) => (
-                      <tr key={m.canonicalKey} className="hover:bg-white/[0.02]">
+                      <tr key={m.canonicalKey} className="hover:bg-[#E5F4FC]">
                         <td className="px-4 py-3">
-                          <div className="font-semibold text-white">{m.displayName}</div>
-                          <div className="font-mono text-[11px] text-slate-400">{m.modelId}</div>
+                          <div className="font-semibold text-[#172033]">{m.displayName}</div>
+                          <div className="font-mono text-[11px] text-[#718096]">{m.modelId}</div>
                         </td>
-                        <td className="px-3 py-3 capitalize text-slate-300">{m.provider}</td>
-                        <td className="px-3 py-3 text-slate-300">{formatTaskLabel(m.serviceCategory)}</td>
-                        <td className="px-3 py-3 text-slate-300">
+                        <td className="px-3 py-3 capitalize text-[#334155]">{m.provider}</td>
+                        <td className="px-3 py-3 text-[#334155]">{formatTaskLabel(m.serviceCategory)}</td>
+                        <td className="px-3 py-3 text-[#334155]">
                           {m.capabilities.inputModalities.join(', ')}
                         </td>
-                        <td className="px-3 py-3 font-mono text-slate-200">
+                        <td className="px-3 py-3 font-mono text-[#172033]">
                           {m.pricing.isFree === true
                             ? 'Free'
                             : m.pricing.promptPricePerMillionUsd !== null
@@ -1318,7 +1318,7 @@ export function AiHuntDashboard() {
                             type="button"
                             disabled={busyAction !== null}
                             onClick={() => handleVerifyModel(m.canonicalKey)}
-                            className="px-2.5 py-1 rounded-lg border border-[#2C274E] hover:border-violet-400/50 text-[11px] font-medium text-slate-200 cursor-pointer disabled:opacity-50"
+                            className="px-2.5 py-1 rounded-lg border border-[#E3EAF1] hover:border-[#1599D6] text-[11px] font-medium text-[#172033] cursor-pointer disabled:opacity-50"
                           >
                             {busyAction === `verify:${m.canonicalKey}` ? 'Checking…' : 'Verify'}
                           </button>
@@ -1333,21 +1333,21 @@ export function AiHuntDashboard() {
 
           {/* External Doc Research + Safe URL Ingestion */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-white">External Documentation Search</h3>
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-[#172033]">External Documentation Search</h3>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={extSearchQuery}
                   onChange={(e) => setExtSearchQuery(e.target.value)}
                   placeholder="e.g. new video understanding model release notes"
-                  className="flex-1 rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                  className="flex-1 rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8]"
                 />
                 <button
                   type="button"
                   disabled={busyAction !== null}
                   onClick={handleExternalSearch}
-                  className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl bg-[#1599D6] hover:bg-[#1184BA] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
                 >
                   Search
                 </button>
@@ -1355,36 +1355,36 @@ export function AiHuntDashboard() {
               {extSearchState && (
                 <div className="text-xs space-y-2">
                   {!extSearchState.configured && extSearchState.error && (
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200 flex items-start gap-2">
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-700 flex items-start gap-2">
                       <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{extSearchState.error}</span>
                     </div>
                   )}
                   {extSearchState.results.map((r) => (
-                    <div key={r.url} className="rounded-xl border border-[#1E1A38] bg-[#0B0918] p-3 space-y-1">
+                    <div key={r.url} className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-1">
                       <a
                         href={r.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="font-semibold text-violet-300 hover:underline inline-flex items-center gap-1"
+                        className="font-semibold text-[#1599D6] hover:underline inline-flex items-center gap-1"
                       >
                         <span>{r.title}</span>
                         <ExternalLink className="w-3 h-3" />
                       </a>
-                      <p className="text-[11px] text-slate-400">{r.snippet}</p>
+                      <p className="text-[11px] text-[#718096]">{r.snippet}</p>
                     </div>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-white">Ingest Public HTTPS Model Card / Docs</h3>
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-[#172033]">Ingest Public HTTPS Model Card / Docs</h3>
               <div className="space-y-2">
                 <select
                   value={ingestKey}
                   onChange={(e) => setIngestKey(e.target.value)}
-                  className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-slate-200"
+                  className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
                 >
                   {regItems.slice(0, 60).map((m) => (
                     <option key={m.canonicalKey} value={m.canonicalKey}>
@@ -1398,18 +1398,18 @@ export function AiHuntDashboard() {
                     value={ingestUrl}
                     onChange={(e) => setIngestUrl(e.target.value)}
                     placeholder="https://ai.google.dev/gemini-api/docs/models"
-                    className="flex-1 rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                    className="flex-1 rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8]"
                   />
                   <button
                     type="button"
                     disabled={busyAction !== null}
                     onClick={handleIngestUrl}
-                    className="px-3.5 py-2 rounded-xl border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/30 text-xs font-semibold text-violet-100 cursor-pointer disabled:opacity-50"
+                    className="px-3.5 py-2 rounded-xl border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-xs font-semibold text-[#1599D6] cursor-pointer disabled:opacity-50"
                   >
                     Ingest
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-[#718096]">
                   Private/local IPs blocked. External text is sanitized against prompt injections before storage.
                 </p>
               </div>
@@ -1418,19 +1418,19 @@ export function AiHuntDashboard() {
 
           {/* Research Memory List */}
           {researchEntries.length > 0 && (
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-white">Stored Research Evidence ({researchEntries.length})</h3>
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-[#172033]">Stored Research Evidence ({researchEntries.length})</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {researchEntries.slice(0, 8).map((e) => (
-                  <div key={e.id} className="rounded-xl border border-[#1E1A38] bg-[#0B0918] p-3 text-xs space-y-1.5">
+                  <div key={e.id} className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 text-xs space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-violet-200">{e.provider}::{e.modelId}</span>
-                      <span className="text-[10px] text-slate-500">conf {(e.confidence * 100).toFixed(0)}%</span>
+                      <span className="font-mono text-[#1599D6]">{e.provider}::{e.modelId}</span>
+                      <span className="text-[10px] text-[#718096]">conf {(e.confidence * 100).toFixed(0)}%</span>
                     </div>
-                    <p className="font-semibold text-white">{e.sourceTitle}</p>
-                    <p className="text-[11px] text-slate-400 line-clamp-3">{e.summary}</p>
+                    <p className="font-semibold text-[#172033]">{e.sourceTitle}</p>
+                    <p className="text-[11px] text-[#718096] line-clamp-3">{e.summary}</p>
                     {e.contradictsEntryId && (
-                      <p className="text-[11px] text-amber-300 font-medium">
+                      <p className="text-[11px] text-amber-700 font-medium">
                         Conflict flagged against prior research entry.
                       </p>
                     )}
@@ -1445,11 +1445,11 @@ export function AiHuntDashboard() {
       {/* SECTION 3: MODEL RANKINGS */}
       {section === 'rankings' && overview && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-4 flex flex-wrap items-center gap-3">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-4 flex flex-wrap items-center gap-3">
             <select
               value={rankTask}
               onChange={(e) => setRankTask(e.target.value)}
-              className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
             >
               {overview.allTasks.map((t) => (
                 <option key={t} value={t}>
@@ -1460,7 +1460,7 @@ export function AiHuntDashboard() {
             <select
               value={rankPolicy}
               onChange={(e) => setRankPolicy(e.target.value as AiHuntSelectionPolicy)}
-              className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
             >
               {POLICY_OPTIONS.map((p) => (
                 <option key={p.value} value={p.value}>
@@ -1471,7 +1471,7 @@ export function AiHuntDashboard() {
             <select
               value={recCategory}
               onChange={(e) => setRecCategory(e.target.value)}
-              className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
             >
               {VIDEO_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -1483,7 +1483,7 @@ export function AiHuntDashboard() {
               type="button"
               disabled={busyAction !== null}
               onClick={() => handleRecommend(false)}
-              className="px-3.5 py-2 rounded-xl border border-[#2C274E] bg-[#191630] hover:bg-[#221E40] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2 rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] hover:bg-[#F0F5FA] text-xs font-semibold text-[#172033] cursor-pointer disabled:opacity-50"
             >
               Quick Recommend
             </button>
@@ -1491,7 +1491,7 @@ export function AiHuntDashboard() {
               type="button"
               disabled={busyAction !== null}
               onClick={() => handleRecommend(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#1599D6] to-[#1184BA] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Consult {overview.settings.primaryReasoningModel}</span>
@@ -1499,29 +1499,29 @@ export function AiHuntDashboard() {
           </div>
 
           {recResult && (
-            <div className="rounded-2xl border border-violet-500/35 bg-violet-950/25 p-5 space-y-2 text-xs">
+            <div className="rounded-2xl border border-[#B9E0F4] bg-[#E5F4FC] p-5 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-violet-200">
+                <span className="font-semibold text-[#1599D6]">
                   Orchestrator Recommendation ({recResult.orchestratorUsed})
                 </span>
-                <span className="font-mono text-white">
+                <span className="font-mono text-[#172033]">
                   {recResult.selectedModel ? recResult.selectedModel.canonicalKey : 'None compatible'}
                 </span>
               </div>
-              <p className="text-slate-300 leading-relaxed">{recResult.decision.rationale}</p>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[#334155] leading-relaxed">{recResult.decision.rationale}</p>
+              <p className="text-[11px] text-[#718096]">
                 Pipeline for {formatTaskLabel(recCategory)}: {recResult.plan.requiredTasks.map(formatTaskLabel).join(' → ')}
               </p>
               {recResult.liveReasoningNote && (
-                <p className="text-[11px] text-amber-300">{recResult.liveReasoningNote}</p>
+                <p className="text-[11px] text-amber-700">{recResult.liveReasoningNote}</p>
               )}
             </div>
           )}
 
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] overflow-hidden">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#0E0C1D] text-slate-400 border-b border-[#1E1A38]">
+                <thead className="bg-[#F5F8FC] text-[#718096] border-b border-[#E3EAF1]">
                   <tr>
                     <th className="px-4 py-3 font-medium">#</th>
                     <th className="px-3 py-3 font-medium">Model</th>
@@ -1533,42 +1533,42 @@ export function AiHuntDashboard() {
                     <th className="px-4 py-3 font-medium text-right">Controls</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1E1A38]">
+                <tbody className="divide-y divide-[#E3EAF1]">
                   {rankings.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                      <td colSpan={8} className="px-4 py-8 text-center text-[#718096]">
                         No compatible models matched this task and policy constraint.
                       </td>
                     </tr>
                   ) : (
                     rankings.map((r) => (
-                      <tr key={r.modelKey} className="hover:bg-white/[0.02]">
-                        <td className="px-4 py-3 font-mono text-slate-400">{r.rank}</td>
+                      <tr key={r.modelKey} className="hover:bg-[#E5F4FC]">
+                        <td className="px-4 py-3 font-mono text-[#718096]">{r.rank}</td>
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-white">{r.displayName}</span>
+                            <span className="font-semibold text-[#172033]">{r.displayName}</span>
                             {r.isChampion && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 rounded">
                                 <Award className="w-3 h-3" /> Champion
                               </span>
                             )}
                             {r.isManualOverride && (
-                              <span className="text-[10px] font-semibold text-amber-300 border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                              <span className="text-[10px] font-semibold text-amber-700 border border-amber-200 bg-amber-50 px-1.5 py-0.5 rounded">
                                 Override
                               </span>
                             )}
                           </div>
-                          <div className="font-mono text-[11px] text-slate-400">{r.modelKey}</div>
+                          <div className="font-mono text-[11px] text-[#718096]">{r.modelKey}</div>
                         </td>
-                        <td className="px-3 py-3 font-mono text-violet-200">{r.compositeScore}</td>
-                        <td className="px-3 py-3 font-mono text-slate-200">
+                        <td className="px-3 py-3 font-mono text-[#1599D6]">{r.compositeScore}</td>
+                        <td className="px-3 py-3 font-mono text-[#172033]">
                           {r.qualityScore !== null ? r.qualityScore : '—'}
                         </td>
-                        <td className="px-3 py-3 font-mono text-slate-300">
+                        <td className="px-3 py-3 font-mono text-[#334155]">
                           {r.latencyMs !== null ? `${r.latencyMs}ms` : '—'}
                         </td>
-                        <td className="px-3 py-3 font-mono text-slate-300">{r.sampleCount}</td>
-                        <td className="px-3 py-3 text-slate-300">
+                        <td className="px-3 py-3 font-mono text-[#334155]">{r.sampleCount}</td>
+                        <td className="px-3 py-3 text-[#334155]">
                           {r.isFree === true ? 'Free' : r.costUsd !== null ? `$${r.costUsd.toFixed(5)}` : 'Unknown'}
                         </td>
                         <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
@@ -1576,7 +1576,7 @@ export function AiHuntDashboard() {
                             type="button"
                             disabled={busyAction !== null || r.isChampion}
                             onClick={() => handlePromote(rankTask, r.modelKey)}
-                            className="px-2.5 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] font-medium text-emerald-200 cursor-pointer disabled:opacity-40"
+                            className="px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-500/20 text-[11px] font-medium text-emerald-700 cursor-pointer disabled:opacity-40"
                           >
                             Promote
                           </button>
@@ -1584,7 +1584,7 @@ export function AiHuntDashboard() {
                             type="button"
                             disabled={busyAction !== null}
                             onClick={() => handleOverride(rankTask, r.isManualOverride ? null : r.modelKey)}
-                            className="px-2.5 py-1 rounded-lg border border-[#2C274E] hover:border-amber-400/50 text-[11px] font-medium text-slate-200 cursor-pointer disabled:opacity-40"
+                            className="px-2.5 py-1 rounded-lg border border-[#E3EAF1] hover:border-amber-400/50 text-[11px] font-medium text-[#172033] cursor-pointer disabled:opacity-40"
                           >
                             {r.isManualOverride ? 'Clear' : 'Pin'}
                           </button>
@@ -1603,21 +1603,21 @@ export function AiHuntDashboard() {
       {section === 'benchmarks' && overview && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-4">
+            <div className="lg:col-span-2 rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-white">Run Controlled Benchmark</h2>
-                <span className="text-xs font-mono text-emerald-300">
+                <h2 className="text-sm font-semibold text-[#172033]">Run Controlled Benchmark</h2>
+                <span className="text-xs font-mono text-emerald-700">
                   Budget left: ${(benchData?.remainingBudgetUsd ?? overview.remainingBenchmarkBudgetUsd).toFixed(4)} / $
                   {(benchData?.dailyBudgetUsd ?? overview.settings.benchmarkBudgetDailyUsd).toFixed(2)}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <label className="space-y-1">
-                  <span className="text-slate-400">Task</span>
+                  <span className="text-[#718096]">Task</span>
                   <select
                     value={benchTask}
                     onChange={(e) => setBenchTask(e.target.value)}
-                    className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033]"
                   >
                     {overview.allTasks.map((t) => (
                       <option key={t} value={t}>
@@ -1627,11 +1627,11 @@ export function AiHuntDashboard() {
                   </select>
                 </label>
                 <label className="space-y-1">
-                  <span className="text-slate-400">Video Category</span>
+                  <span className="text-[#718096]">Video Category</span>
                   <select
                     value={benchCategory}
                     onChange={(e) => setBenchCategory(e.target.value)}
-                    className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033]"
                   >
                     <option value="all">All Categories</option>
                     {VIDEO_CATEGORIES.map((c) => (
@@ -1642,11 +1642,11 @@ export function AiHuntDashboard() {
                   </select>
                 </label>
                 <label className="space-y-1">
-                  <span className="text-slate-400">Candidate Model</span>
+                  <span className="text-[#718096]">Candidate Model</span>
                   <select
                     value={benchCandidate}
                     onChange={(e) => setBenchCandidate(e.target.value)}
-                    className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033]"
                   >
                     {regItems.map((m) => (
                       <option key={m.canonicalKey} value={m.canonicalKey}>
@@ -1656,11 +1656,11 @@ export function AiHuntDashboard() {
                   </select>
                 </label>
                 <label className="space-y-1">
-                  <span className="text-slate-400">Compare vs Champion (optional)</span>
+                  <span className="text-[#718096]">Compare vs Champion (optional)</span>
                   <select
                     value={benchChampion}
                     onChange={(e) => setBenchChampion(e.target.value)}
-                    className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033]"
                   >
                     <option value="">Use task champion / standalone</option>
                     {regItems.map((m) => (
@@ -1672,7 +1672,7 @@ export function AiHuntDashboard() {
                 </label>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                <label className="inline-flex items-center gap-2 text-xs text-[#334155]">
                   Cases:
                   <input
                     type="number"
@@ -1680,14 +1680,14 @@ export function AiHuntDashboard() {
                     max={6}
                     value={benchCases}
                     onChange={(e) => setBenchCases(Math.max(1, Math.min(6, Number(e.target.value) || 2)))}
-                    className="w-16 rounded-lg border border-[#2C274E] bg-[#0B0918] px-2 py-1 text-white"
+                    className="w-16 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2 py-1 text-[#172033]"
                   />
                 </label>
                 <button
                   type="button"
                   disabled={busyAction !== null || !benchCandidate}
                   onClick={handleRunBenchmark}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#1599D6] to-[#1184BA] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
                 >
                   {busyAction === 'benchmark' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5" />}
                   <span>Run Benchmark</span>
@@ -1695,13 +1695,13 @@ export function AiHuntDashboard() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-white">Dataset ({benchData?.dataset.length ?? 0} Cases)</h2>
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-[#172033]">Dataset ({benchData?.dataset.length ?? 0} Cases)</h2>
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {(benchData?.dataset || []).map((c) => (
-                  <div key={c.id} className="rounded-xl border border-[#1E1A38] bg-[#0B0918] p-2.5 text-xs">
-                    <div className="font-medium text-white">{c.title}</div>
-                    <div className="text-[11px] text-slate-400">
+                  <div key={c.id} className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-2.5 text-xs">
+                    <div className="font-medium text-[#172033]">{c.title}</div>
+                    <div className="text-[11px] text-[#718096]">
                       {formatTaskLabel(c.videoCategory)} · {formatTaskLabel(c.task)} · {c.audioQuality} audio
                     </div>
                   </div>
@@ -1710,16 +1710,16 @@ export function AiHuntDashboard() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-white">Benchmark Run History</h2>
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-[#172033]">Benchmark Run History</h2>
             {!benchData || benchData.runs.length === 0 ? (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[#718096]">
                 No benchmark runs recorded yet. Results are measured directly from real executions and never fabricated.
               </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="text-slate-400 border-b border-[#1E1A38]">
+                  <thead className="text-[#718096] border-b border-[#E3EAF1]">
                     <tr>
                       <th className="py-2 pr-3 font-medium">Task</th>
                       <th className="py-2 pr-3 font-medium">Candidate</th>
@@ -1729,18 +1729,18 @@ export function AiHuntDashboard() {
                       <th className="py-2 pr-3 font-medium">Outcome</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#1E1A38]">
+                  <tbody className="divide-y divide-[#E3EAF1]">
                     {benchData.runs.map((run: AiHuntBenchmarkRun) => (
                       <tr key={run.id}>
-                        <td className="py-2.5 pr-3 text-slate-200">{formatTaskLabel(run.task)}</td>
-                        <td className="py-2.5 pr-3 font-mono text-[11px] text-white">{run.candidateModelKey}</td>
-                        <td className="py-2.5 pr-3 font-mono text-violet-200">{run.summary.candidateAvgQuality}</td>
-                        <td className="py-2.5 pr-3 font-mono text-slate-200">
+                        <td className="py-2.5 pr-3 text-[#172033]">{formatTaskLabel(run.task)}</td>
+                        <td className="py-2.5 pr-3 font-mono text-[11px] text-[#172033]">{run.candidateModelKey}</td>
+                        <td className="py-2.5 pr-3 font-mono text-[#1599D6]">{run.summary.candidateAvgQuality}</td>
+                        <td className="py-2.5 pr-3 font-mono text-[#172033]">
                           {run.summary.qualityDelta !== null
                             ? `${run.summary.qualityDelta >= 0 ? '+' : ''}${run.summary.qualityDelta}`
                             : '—'}
                         </td>
-                        <td className="py-2.5 pr-3 font-mono text-slate-300">${run.totalCostUsd.toFixed(5)}</td>
+                        <td className="py-2.5 pr-3 font-mono text-[#334155]">${run.totalCostUsd.toFixed(5)}</td>
                         <td className="py-2.5 pr-3">
                           <span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-semibold ${statusTone(run.summary.recommendation)}`}>
                             {formatTaskLabel(run.summary.recommendation)}
@@ -1759,18 +1759,18 @@ export function AiHuntDashboard() {
       {/* SECTION 5: LEARNING MEMORY */}
       {section === 'memory' && overview && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-4 flex flex-wrap gap-3 items-center">
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-4 flex flex-wrap gap-3 items-center">
             <input
               type="text"
               value={memQuery}
               onChange={(e) => setMemQuery(e.target.value)}
               placeholder="Search research, experiments, decisions, feedback…"
-              className="flex-1 min-w-[220px] rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+              className="flex-1 min-w-[220px] rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8]"
             />
             <select
               value={memTask}
               onChange={(e) => setMemTask(e.target.value)}
-              className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033]"
             >
               <option value="">All Tasks</option>
               {overview.allTasks.map((t) => (
@@ -1782,7 +1782,7 @@ export function AiHuntDashboard() {
             <button
               type="button"
               onClick={loadMemory}
-              className="px-3.5 py-2 rounded-xl bg-violet-600/25 border border-violet-500/40 text-xs font-semibold text-violet-100 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl bg-[#E5F4FC] border border-[#B9E0F4] text-xs font-semibold text-[#1599D6] cursor-pointer"
             >
               Search Memory
             </button>
@@ -1791,30 +1791,30 @@ export function AiHuntDashboard() {
           {memData && (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               {Object.entries(memData.totals).map(([k, count]) => (
-                <div key={k} className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
-                  <p className="text-[11px] uppercase text-slate-400">{k}</p>
-                  <p className="text-xl font-bold text-white tabular-nums">{count}</p>
+                <div key={k} className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3">
+                  <p className="text-[11px] uppercase text-[#718096]">{k}</p>
+                  <p className="text-xl font-bold text-[#172033] tabular-nums">{count}</p>
                 </div>
               ))}
             </div>
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-white">Model Performance Memory</h3>
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-[#172033]">Model Performance Memory</h3>
               {!memData || memData.performance.length === 0 ? (
-                <p className="text-xs text-slate-400">No recorded performance samples yet.</p>
+                <p className="text-xs text-[#718096]">No recorded performance samples yet.</p>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                   {memData.performance.map((p) => (
-                    <div key={`${p.task}:${p.modelKey}`} className="rounded-xl border border-[#1E1A38] bg-[#0B0918] p-3 text-xs flex justify-between gap-2">
+                    <div key={`${p.task}:${p.modelKey}`} className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 text-xs flex justify-between gap-2">
                       <div>
-                        <div className="font-semibold text-white">{formatTaskLabel(p.task)}</div>
-                        <div className="font-mono text-[11px] text-slate-400">{p.modelKey}</div>
+                        <div className="font-semibold text-[#172033]">{formatTaskLabel(p.task)}</div>
+                        <div className="font-mono text-[11px] text-[#718096]">{p.modelKey}</div>
                       </div>
                       <div className="text-right font-mono">
-                        <div className="text-violet-200">Q {p.avgQuality.toFixed(1)}</div>
-                        <div className="text-[11px] text-slate-400">{p.sampleCount} runs · {p.avgLatencyMs}ms</div>
+                        <div className="text-[#1599D6]">Q {p.avgQuality.toFixed(1)}</div>
+                        <div className="text-[11px] text-[#718096]">{p.sampleCount} runs · {p.avgLatencyMs}ms</div>
                       </div>
                     </div>
                   ))}
@@ -1822,13 +1822,13 @@ export function AiHuntDashboard() {
               )}
             </div>
 
-            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-white">Record Output Feedback</h3>
+            <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-[#172033]">Record Output Feedback</h3>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <select
                   value={fbTask}
                   onChange={(e) => setFbTask(e.target.value)}
-                  className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white"
+                  className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033]"
                 >
                   {overview.allTasks.map((t) => (
                     <option key={t} value={t}>
@@ -1841,10 +1841,10 @@ export function AiHuntDashboard() {
                   value={fbModelKey}
                   onChange={(e) => setFbModelKey(e.target.value)}
                   placeholder="provider::model-id"
-                  className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white font-mono"
+                  className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033] font-mono"
                 />
               </div>
-              <div className="flex items-center gap-3 text-xs text-slate-300">
+              <div className="flex items-center gap-3 text-xs text-[#334155]">
                 <span>Rating:</span>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button
@@ -1852,7 +1852,7 @@ export function AiHuntDashboard() {
                     type="button"
                     onClick={() => setFbRating(n)}
                     className={`w-7 h-7 rounded-lg font-semibold cursor-pointer ${
-                      fbRating === n ? 'bg-violet-600 text-white' : 'bg-[#0B0918] border border-[#2C274E] text-slate-400'
+                      fbRating === n ? 'bg-[#1599D6] text-white' : 'bg-[#F5F8FC] border border-[#E3EAF1] text-[#718096]'
                     }`}
                   >
                     {n}
@@ -1864,15 +1864,15 @@ export function AiHuntDashboard() {
                 value={fbComment}
                 onChange={(e) => setFbComment(e.target.value)}
                 placeholder="Notes on hook accuracy, caption quality, or failure mode…"
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-xs text-[#172033] placeholder:text-[#8493A8]"
               />
               <div className="flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-[11px] text-[#718096] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={fbShared}
                     onChange={(e) => setFbShared(e.target.checked)}
-                    className="accent-violet-500"
+                    className="accent-[#1599D6]"
                   />
                   Allow anonymized shared learning
                 </label>
@@ -1880,7 +1880,7 @@ export function AiHuntDashboard() {
                   type="button"
                   disabled={busyAction !== null}
                   onClick={handleFeedbackSubmit}
-                  className="px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-1.5 rounded-xl bg-[#1599D6] hover:bg-[#1184BA] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
                 >
                   Save Feedback
                 </button>
@@ -1893,13 +1893,13 @@ export function AiHuntDashboard() {
       {/* SECTION 6: MODEL EVOLUTION */}
       {section === 'evolution' && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#1E1A38] flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-white">Task Champions &amp; Rollback Control</h2>
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E3EAF1] flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#172033]">Task Champions &amp; Rollback Control</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#0E0C1D] text-slate-400 border-b border-[#1E1A38]">
+                <thead className="bg-[#F5F8FC] text-[#718096] border-b border-[#E3EAF1]">
                   <tr>
                     <th className="px-4 py-3 font-medium">Task</th>
                     <th className="px-3 py-3 font-medium">Champion</th>
@@ -1909,17 +1909,17 @@ export function AiHuntDashboard() {
                     <th className="px-4 py-3 font-medium text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1E1A38]">
+                <tbody className="divide-y divide-[#E3EAF1]">
                   {evoAssignments.map((a) => (
-                    <tr key={a.task} className="hover:bg-white/[0.02]">
-                      <td className="px-4 py-3 font-semibold text-white">{formatTaskLabel(a.task)}</td>
-                      <td className="px-3 py-3 font-mono text-[11px] text-emerald-300">
+                    <tr key={a.task} className="hover:bg-[#E5F4FC]">
+                      <td className="px-4 py-3 font-semibold text-[#172033]">{formatTaskLabel(a.task)}</td>
+                      <td className="px-3 py-3 font-mono text-[11px] text-emerald-700">
                         {a.championModelKey || '—'}
                       </td>
-                      <td className="px-3 py-3 font-mono text-[11px] text-slate-400">
+                      <td className="px-3 py-3 font-mono text-[11px] text-[#718096]">
                         {a.previousChampionModelKey || '—'}
                       </td>
-                      <td className="px-3 py-3 font-mono text-[11px] text-amber-300">
+                      <td className="px-3 py-3 font-mono text-[11px] text-amber-700">
                         {a.manualOverrideModelKey || '—'}
                       </td>
                       <td className="px-3 py-3">
@@ -1932,7 +1932,7 @@ export function AiHuntDashboard() {
                           type="button"
                           disabled={busyAction !== null || !a.previousChampionModelKey}
                           onClick={() => handleRollback(a.task)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#2C274E] hover:border-amber-400/50 text-[11px] font-medium text-slate-200 cursor-pointer disabled:opacity-40"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E3EAF1] hover:border-amber-400/50 text-[11px] font-medium text-[#172033] cursor-pointer disabled:opacity-40"
                         >
                           <RotateCcw className="w-3 h-3" /> Rollback
                         </button>
@@ -1944,23 +1944,23 @@ export function AiHuntDashboard() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-white">Evolution History</h2>
+          <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-[#172033]">Evolution History</h2>
             {evoHistory.length === 0 ? (
-              <p className="text-xs text-slate-400">No promotion, rollback, or override events recorded yet.</p>
+              <p className="text-xs text-[#718096]">No promotion, rollback, or override events recorded yet.</p>
             ) : (
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                 {evoHistory.map((ev) => (
-                  <div key={ev.id} className="rounded-xl border border-[#1E1A38] bg-[#0B0918] p-3 text-xs space-y-1">
+                  <div key={ev.id} className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 text-xs space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-violet-200">
+                      <span className="font-semibold text-[#1599D6]">
                         {formatTaskLabel(ev.task)} · {formatTaskLabel(ev.eventType)}
                       </span>
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[10px] text-[#718096]">
                         {new Date(ev.timestamp).toLocaleString()} ({ev.actor})
                       </span>
                     </div>
-                    <p className="text-slate-300">{ev.reason}</p>
+                    <p className="text-[#334155]">{ev.reason}</p>
                   </div>
                 ))}
               </div>
@@ -1971,17 +1971,17 @@ export function AiHuntDashboard() {
 
       {/* SECTION 7: SETTINGS */}
       {section === 'settings' && settingsDraft && (
-        <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-6 space-y-6">
+        <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-6 space-y-6">
           <div>
-            <h2 className="text-sm font-semibold text-white">AI Hunt Governance &amp; Policy Settings</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <h2 className="text-sm font-semibold text-[#172033]">AI Hunt Governance &amp; Policy Settings</h2>
+            <p className="text-xs text-[#718096] mt-0.5">
               API credentials stay strictly on the server via environment variables. No keys are entered here.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
             <label className="space-y-1">
-              <span className="text-slate-400">Selection Policy</span>
+              <span className="text-[#718096]">Selection Policy</span>
               <select
                 value={settingsDraft.selectionPolicy}
                 onChange={(e) =>
@@ -1990,7 +1990,7 @@ export function AiHuntDashboard() {
                     selectionPolicy: e.target.value as AiHuntSelectionPolicy,
                   })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033]"
               >
                 {POLICY_OPTIONS.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -2000,7 +2000,7 @@ export function AiHuntDashboard() {
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Promotion Mode</span>
+              <span className="text-[#718096]">Promotion Mode</span>
               <select
                 value={settingsDraft.promotionMode}
                 onChange={(e) =>
@@ -2009,7 +2009,7 @@ export function AiHuntDashboard() {
                     promotionMode: e.target.value as AiHuntPromotionMode,
                   })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033]"
               >
                 <option value="manual">Manual Approval Only (Safest)</option>
                 <option value="auto_substantial_only">Auto Promote Substantial Gains Only</option>
@@ -2017,7 +2017,7 @@ export function AiHuntDashboard() {
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Daily Benchmark Budget (USD)</span>
+              <span className="text-[#718096]">Daily Benchmark Budget (USD)</span>
               <input
                 type="number"
                 step="0.05"
@@ -2029,33 +2029,33 @@ export function AiHuntDashboard() {
                     benchmarkBudgetDailyUsd: Math.max(0, Number(e.target.value) || 0),
                   })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white font-mono"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033] font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Primary Reasoning Model</span>
+              <span className="text-[#718096]">Primary Reasoning Model</span>
               <input
                 type="text"
                 value={settingsDraft.primaryReasoningModel}
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, primaryReasoningModel: e.target.value })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white font-mono"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033] font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Fallback Reasoning Model</span>
+              <span className="text-[#718096]">Fallback Reasoning Model</span>
               <input
                 type="text"
                 value={settingsDraft.fallbackReasoningModel}
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, fallbackReasoningModel: e.target.value })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white font-mono"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033] font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Discovery Interval (minutes)</span>
+              <span className="text-[#718096]">Discovery Interval (minutes)</span>
               <input
                 type="number"
                 min="15"
@@ -2066,11 +2066,11 @@ export function AiHuntDashboard() {
                     discoveryIntervalMinutes: Math.max(15, Number(e.target.value) || 360),
                   })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white font-mono"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033] font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Min Benchmark Samples</span>
+              <span className="text-[#718096]">Min Benchmark Samples</span>
               <input
                 type="number"
                 min="1"
@@ -2081,11 +2081,11 @@ export function AiHuntDashboard() {
                     minBenchmarkSamples: Math.max(1, Number(e.target.value) || 3),
                   })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white font-mono"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033] font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Min Improvement (points)</span>
+              <span className="text-[#718096]">Min Improvement (points)</span>
               <input
                 type="number"
                 min="1"
@@ -2096,11 +2096,11 @@ export function AiHuntDashboard() {
                     minQualityImprovementPoints: Math.max(1, Number(e.target.value) || 4),
                   })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white font-mono"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033] font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Max Failure Rate (0–0.9)</span>
+              <span className="text-[#718096]">Max Failure Rate (0–0.9)</span>
               <input
                 type="number"
                 step="0.05"
@@ -2113,13 +2113,13 @@ export function AiHuntDashboard() {
                     maxAllowedFailureRate: Math.max(0, Math.min(0.9, Number(e.target.value) || 0.15)),
                   })
                 }
-                className="w-full rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-white font-mono"
+                className="w-full rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] px-3 py-2 text-[#172033] font-mono"
               />
             </label>
           </div>
 
           <div className="space-y-2 text-xs">
-            <p className="text-slate-400 font-medium">Enabled Discovery Providers</p>
+            <p className="text-[#718096] font-medium">Enabled Discovery Providers</p>
             <div className="flex flex-wrap gap-2">
               {(['gemini', 'openrouter', 'groq', 'openai'] as AiHuntProvider[]).map((p) => {
                 const active = settingsDraft.enabledProviders.includes(p);
@@ -2130,8 +2130,8 @@ export function AiHuntDashboard() {
                     onClick={() => toggleEnabledProvider(p)}
                     className={`px-3 py-1.5 rounded-xl border capitalize font-medium cursor-pointer ${
                       active
-                        ? 'border-violet-500/50 bg-violet-600/20 text-white'
-                        : 'border-[#2C274E] bg-[#0B0918] text-slate-400'
+                        ? 'border-[#B9E0F4] bg-[#E5F4FC] text-[#172033]'
+                        : 'border-[#E3EAF1] bg-[#F5F8FC] text-[#718096]'
                     }`}
                   >
                     {p}
@@ -2141,7 +2141,7 @@ export function AiHuntDashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-300">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#334155]">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -2149,7 +2149,7 @@ export function AiHuntDashboard() {
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, autoDiscoveryEnabled: e.target.checked })
                 }
-                className="accent-violet-500"
+                className="accent-[#1599D6]"
               />
               Enable scheduled background discovery
             </label>
@@ -2160,7 +2160,7 @@ export function AiHuntDashboard() {
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, autoBenchmarkEnabled: e.target.checked })
                 }
-                className="accent-violet-500"
+                className="accent-[#1599D6]"
               />
               Allow automated candidate benchmarking (uses budget)
             </label>
@@ -2171,7 +2171,7 @@ export function AiHuntDashboard() {
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, allowExternalResearch: e.target.checked })
                 }
-                className="accent-violet-500"
+                className="accent-[#1599D6]"
               />
               Allow external public HTTPS research ingestion
             </label>
@@ -2182,7 +2182,7 @@ export function AiHuntDashboard() {
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, allowCrossProviderSending: e.target.checked })
                 }
-                className="accent-violet-500"
+                className="accent-[#1599D6]"
               />
               Allow cross-provider task routing
             </label>
@@ -2196,7 +2196,7 @@ export function AiHuntDashboard() {
                     allowSharedAnonymizedLearning: e.target.checked,
                   })
                 }
-                className="accent-violet-500"
+                className="accent-[#1599D6]"
               />
               Opt in to shared anonymized performance learning
             </label>
@@ -2207,7 +2207,7 @@ export function AiHuntDashboard() {
               type="button"
               disabled={busyAction !== null}
               onClick={handleSaveSettings}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              className="px-5 py-2.5 rounded-xl bg-[#1599D6] hover:bg-[#1184BA] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
             >
               {busyAction === 'settings' ? 'Saving…' : 'Save Settings'}
             </button>

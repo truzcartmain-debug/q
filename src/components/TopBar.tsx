@@ -1,19 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BarChart3,
-  Brain,
+  BrainCircuit,
   ChevronDown,
-  Download,
-  FileText,
   FolderOpen,
   Home,
+  LayoutTemplate,
   LogIn,
   LogOut,
-  Mic,
   Play,
-  Scissors,
+  Send,
   Sparkles,
-  Trophy,
   Upload,
 } from 'lucide-react';
 import { AuthUser } from '../types';
@@ -23,6 +19,9 @@ export type WorkspaceTab =
   | 'library'
   | 'quick-edit'
   | 'studio'
+  | 'templates'
+  | 'publish'
+  | 'ai-hub'
   | 'podcast'
   | 'transcript'
   | 'ai-hunt'
@@ -43,18 +42,24 @@ interface TopBarProps {
   aiUsageOpen?: boolean;
 }
 
+function resolvePrimaryActive(activeTab: WorkspaceTab): WorkspaceTab {
+  if (activeTab === 'ai-hunt' || activeTab === 'ai-rankings') return 'ai-hub';
+  if (activeTab === 'exports') return 'publish';
+  if (activeTab === 'quick-edit' || activeTab === 'transcript' || activeTab === 'podcast') {
+    return 'studio';
+  }
+  return activeTab;
+}
+
 export function TopBar({
   activeTab,
   onTabChange,
-  hasActiveProject,
   exportCount,
-  clipCount,
   onUploadClick,
   user,
   onOpenAuth,
   onSignOut,
   onOpenAiUsage,
-  aiUsageOpen = false,
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -70,164 +75,100 @@ export function TopBar({
     return () => window.removeEventListener('mousedown', onDown);
   }, [accountMenuOpen]);
 
+  const highlighted = resolvePrimaryActive(activeTab);
+
+  // Clean 6-tab primary Hope Clips navigation (Studio is ALWAYS enabled)
   const navItems: Array<{
-    id: WorkspaceTab | 'dashboard';
+    id: WorkspaceTab;
     label: string;
     shortLabel: string;
     title: string;
-    icon: typeof FolderOpen;
-    disabled?: boolean;
-    onClick: () => void;
+    icon: typeof Home;
   }> = [
     {
       id: 'home',
       label: 'Home',
       shortLabel: 'Home',
-      title: 'Return to KlipCut Home',
+      title: 'Hope Clips Home',
       icon: Home,
-      onClick: () => onTabChange('home'),
     },
     {
       id: 'library',
       label: 'Library',
       shortLabel: 'Library',
-      title: 'Upload videos, manage projects, and configure AI clipping presets',
+      title: 'Upload videos, manage projects, and launch Studio, Quick Edit, or AI Edit',
       icon: FolderOpen,
-      onClick: () => onTabChange('library'),
-    },
-    {
-      id: 'quick-edit',
-      label: clipCount > 0 ? `Quick Edit (${clipCount})` : 'Quick Edit',
-      shortLabel: 'Quick Edit',
-      title:
-        clipCount > 0
-          ? 'Open Quick Edit for your selected video'
-          : 'Open Quick Edit to pick a video from your Library',
-      icon: Sparkles,
-      disabled: false,
-      onClick: () => onTabChange('quick-edit'),
     },
     {
       id: 'studio',
       label: 'Studio',
       shortLabel: 'Studio',
-      title: hasActiveProject
-        ? 'Full multi-track timeline, keyframes, AI tools, and advanced controls'
-        : 'Select or upload a video in Library first',
+      title: 'Always-open editing Studio with dark canvas, multi-track timeline, and AI Assistant',
       icon: Play,
-      disabled: !hasActiveProject,
-      onClick: () => onTabChange('studio'),
-    },
-    ...(onOpenAiUsage
-      ? [
-          {
-            id: 'dashboard' as const,
-            label: 'Dashboard',
-            shortLabel: 'Dashboard',
-            title: 'Open AI Usage, Quota Protection & Model Status Dashboard',
-            icon: BarChart3,
-            onClick: onOpenAiUsage,
-          },
-        ]
-      : []),
-    {
-      id: 'podcast',
-      label: 'Podcast',
-      shortLabel: 'Podcast',
-      title: 'Multi-speaker podcast editor with camera switching, face framing, B-roll & voice polish',
-      icon: Mic,
-      onClick: () => onTabChange('podcast'),
     },
     {
-      id: 'transcript',
-      label: 'Transcript',
-      shortLabel: 'Transcript',
-      title: hasActiveProject
-        ? 'Search spoken dialogue and turn any moment into a new clip'
-        : 'Select or upload a video in Library first',
-      icon: FileText,
-      disabled: !hasActiveProject,
-      onClick: () => onTabChange('transcript'),
+      id: 'templates',
+      label: 'Templates',
+      shortLabel: 'Templates',
+      title: 'Community Marketplace, official built-in templates, your presets, and AI Template Creator',
+      icon: LayoutTemplate,
     },
     {
-      id: 'ai-hunt',
-      label: 'AI Hunt',
-      shortLabel: 'AI Hunt',
-      title: 'Model discovery, research, benchmarking, rankings, and persistent learning',
-      icon: Brain,
-      onClick: () => onTabChange('ai-hunt'),
+      id: 'publish',
+      label: exportCount > 0 ? `Publish (${exportCount})` : 'Publish',
+      shortLabel: 'Publish',
+      title: 'Exports and official OAuth social publishing',
+      icon: Send,
     },
     {
-      id: 'ai-rankings',
-      label: 'AI Rankings',
-      shortLabel: 'Rankings',
-      title: 'Global and category leaderboard of all discovered AI models',
-      icon: Trophy,
-      onClick: () => onTabChange('ai-rankings'),
-    },
-    {
-      id: 'exports',
-      label: exportCount > 0 ? `Exports (${exportCount})` : 'Exports',
-      shortLabel: exportCount > 0 ? `Exports (${exportCount})` : 'Exports',
-      title: 'Preview and download rendered MP4 exports',
-      icon: Download,
-      onClick: () => onTabChange('exports'),
+      id: 'ai-hub',
+      label: 'AI Hub',
+      shortLabel: 'AI Hub',
+      title: 'AI Hunt discovery, AI Rankings leaderboard, model routing, and storage health',
+      icon: BrainCircuit,
     },
   ];
 
-  const mobileNavItems = navItems.filter((item) => item.id !== 'home');
   const userInitial = (user?.name?.trim()?.[0] || user?.email?.[0] || 'U').toUpperCase();
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-14 md:h-[60px] border-b border-[#1E1A38] bg-[#090814]/95 backdrop-blur-md px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
-        {/* Zone 1: Brand Wordmark */}
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#E3EAF1] bg-white/95 px-3 backdrop-blur-md sm:gap-4 sm:px-5 md:h-[62px] lg:px-6">
+        {/* Brand Mark */}
         <button
           type="button"
           onClick={() => onTabChange('home')}
-          title="Return to KlipCut Home"
-          className="group flex items-center gap-2.5 text-base md:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 rounded-lg px-1 cursor-pointer"
+          title="Return to Hope Clips Home"
+          className="group flex shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg px-1 text-base font-bold tracking-tight text-[#172033] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6] md:text-lg"
         >
-          <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 via-purple-600 to-indigo-700 text-white flex items-center justify-center shrink-0 border border-white/15 shadow-[0_6px_18px_-2px_rgba(124,58,237,0.7)] group-hover:scale-105 transition-transform duration-150">
-            <Scissors className="w-4 h-4 stroke-[2.3]" aria-hidden="true" />
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1599D6] text-white shadow-xs transition-transform duration-150 group-hover:scale-105">
+            <Sparkles className="h-4 w-4 stroke-[2.3]" aria-hidden="true" />
           </span>
-          <span className="font-display">KlipCut</span>
+          <span className="font-display">Hope Clips</span>
         </button>
 
-        {/* Zone 2: Centered Pill Navigation (Desktop) */}
+        {/* Simplified 6-Tab Navigation (Desktop) */}
         <nav
           aria-label="Primary Workspace"
-          className="hidden md:flex items-center gap-1 rounded-full border border-white/[0.07] bg-[#121024]/90 p-1 shadow-[0_8px_28px_rgba(0,0,0,0.35)] overflow-x-auto min-w-0"
+          className="hidden min-w-0 items-center gap-1 overflow-x-auto rounded-full border border-[#E3EAF1] bg-[#F5F8FC] p-1 md:flex"
         >
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive =
-              item.id === 'dashboard'
-                ? aiUsageOpen
-                : !aiUsageOpen && activeTab === item.id;
+            const isActive = highlighted === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                disabled={item.disabled}
                 title={item.title}
-                onClick={item.onClick}
-                className={`px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 tabular-nums ${
-                  item.disabled
-                    ? 'text-slate-600 cursor-not-allowed'
-                    : isActive
-                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white font-semibold shadow-[0_4px_16px_-2px_rgba(124,58,237,0.75)] cursor-pointer'
-                    : 'text-slate-300 hover:text-white hover:bg-white/[0.06] cursor-pointer'
+                onClick={() => onTabChange(item.id)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6] ${
+                  isActive
+                    ? 'bg-[#1599D6] text-white shadow-xs'
+                    : 'text-[#718096] hover:bg-white hover:text-[#172033]'
                 }`}
               >
                 <Icon
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    item.disabled
-                      ? 'text-slate-600'
-                      : isActive
-                      ? 'text-white'
-                      : 'text-slate-400'
-                  }`}
+                  className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-white' : 'text-[#718096]'}`}
                   aria-hidden="true"
                 />
                 <span>{item.label}</span>
@@ -236,15 +177,15 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: Primary Upload CTA + Account Avatar */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Upload CTA + Account */}
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={onUploadClick}
-            title="Upload a new video from your device"
-            className="ui-btn-primary inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 cursor-pointer min-h-[36px] md:min-h-0"
+            title="Upload a video to your Library"
+            className="ui-btn-primary inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1599D6] sm:px-3.5 md:min-h-0"
           >
-            <Upload className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
+            <Upload className="h-3.5 w-3.5 stroke-[2.3]" aria-hidden="true" />
             <span className="sm:hidden">Upload</span>
             <span className="hidden sm:inline">Upload Video</span>
           </button>
@@ -254,24 +195,23 @@ export function TopBar({
               <button
                 type="button"
                 onClick={() => setAccountMenuOpen((v) => !v)}
-                title={`Signed in as ${user.name}`}
                 aria-label={`Account menu for ${user.name}`}
-                className="inline-flex items-center gap-2 p-1 pr-2 rounded-full border border-[#2C274E] bg-[#141226] hover:border-violet-400/60 text-xs font-semibold text-slate-200 cursor-pointer min-h-[36px] md:min-h-0 transition-colors"
+                className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-full border border-[#E3EAF1] bg-white p-1 pr-2 text-xs font-semibold text-[#172033] transition-colors hover:border-[#B9E0F4] md:min-h-0"
               >
-                <span className="w-7 h-7 rounded-full bg-gradient-to-br from-violet-500 to-purple-700 text-white text-xs font-bold flex items-center justify-center shrink-0 ring-1 ring-violet-300/40">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1599D6] text-xs font-bold text-white">
                   {userInitial}
                 </span>
-                <span className="hidden xl:inline max-w-[100px] truncate">{user.name}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                <span className="hidden max-w-[100px] truncate xl:inline">{user.name}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#718096]" aria-hidden="true" />
               </button>
 
               {accountMenuOpen && (
-                <div className="animate-ui-modal absolute right-0 mt-1.5 w-60 rounded-xl border border-[#312C56] bg-[#141226] shadow-2xl p-3 z-50 space-y-2.5">
-                  <div className="space-y-0.5 border-b border-[#262344] pb-2">
-                    <p className="text-xs font-semibold text-white truncate">{user.name}</p>
-                    <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
-                    <p className="text-[10px] font-medium text-emerald-400 pt-0.5">
-                      Presets &amp; settings saved to account
+                <div className="animate-ui-modal absolute right-0 z-50 mt-1.5 w-60 space-y-2.5 rounded-xl border border-[#E3EAF1] bg-white p-3 shadow-lg">
+                  <div className="space-y-0.5 border-b border-[#E3EAF1] pb-2">
+                    <p className="truncate text-xs font-semibold text-[#172033]">{user.name}</p>
+                    <p className="truncate text-[11px] text-[#718096]">{user.email}</p>
+                    <p className="pt-0.5 text-[10px] font-medium text-emerald-700">
+                      Templates &amp; settings synced
                     </p>
                   </div>
                   {onOpenAiUsage && (
@@ -281,10 +221,10 @@ export function TopBar({
                         setAccountMenuOpen(false);
                         onOpenAiUsage();
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:text-white hover:bg-[#1E1A38] transition-colors cursor-pointer"
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#172033] transition-colors hover:bg-[#E5F4FC] hover:text-[#1599D6]"
                     >
-                      <BarChart3 className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
-                      <span>AI Usage Dashboard</span>
+                      <BrainCircuit className="h-3.5 w-3.5 text-[#1599D6]" aria-hidden="true" />
+                      <span>AI Usage &amp; Status</span>
                     </button>
                   )}
                   <button
@@ -293,9 +233,9 @@ export function TopBar({
                       setAccountMenuOpen(false);
                       onSignOut();
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-red-300 hover:bg-red-500/15 transition-colors cursor-pointer"
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#718096] transition-colors hover:bg-red-50 hover:text-red-700"
                   >
-                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Sign Out</span>
                   </button>
                 </div>
@@ -305,44 +245,37 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenAuth}
-              title="Sign in to sync your saved presets and settings"
               aria-label="Sign In"
-              className="ui-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] md:min-h-0"
+              className="ui-btn-secondary inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold md:min-h-0"
             >
-              <LogIn className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
+              <LogIn className="h-3.5 w-3.5 text-[#718096]" aria-hidden="true" />
               <span className="hidden sm:inline">Sign In</span>
             </button>
           )}
         </div>
       </header>
 
-      {/* Mobile Bottom Thumb Navigation Bar */}
+      {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile Workspace Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#0F0E1E]/95 backdrop-blur-md border-t border-[#262344]/90 flex overflow-x-auto items-stretch gap-0.5 px-1"
+        className="fixed bottom-0 left-0 right-0 z-40 flex h-16 items-stretch gap-0.5 overflow-x-auto border-t border-[#E3EAF1] bg-white/95 px-1 backdrop-blur-md md:hidden"
       >
-        {mobileNavItems.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive =
-            item.id === 'dashboard'
-              ? aiUsageOpen
-              : !aiUsageOpen && activeTab === item.id;
+          const isActive = highlighted === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              disabled={item.disabled}
               title={item.title}
-              onClick={item.onClick}
-              className={`min-h-[48px] min-w-[58px] flex-1 flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap shrink-0 px-1 ${
-                item.disabled
-                  ? 'text-slate-600 cursor-not-allowed'
-                  : isActive
-                  ? 'bg-violet-600/20 text-violet-200 ring-1 ring-inset ring-violet-500/35 font-semibold'
-                  : 'text-slate-400 active:bg-[#1B1833]'
+              onClick={() => onTabChange(item.id)}
+              className={`flex min-h-[48px] min-w-[54px] flex-1 shrink-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 transition-colors ${
+                isActive
+                  ? 'bg-[#E5F4FC] font-semibold text-[#1599D6] ring-1 ring-inset ring-[#B9E0F4]'
+                  : 'text-[#718096] active:bg-[#F5F8FC]'
               }`}
             >
-              <Icon className="w-4 h-4" aria-hidden="true" />
+              <Icon className="h-4 w-4" aria-hidden="true" />
               <span className="text-[10px] leading-none tracking-tight">{item.shortLabel}</span>
             </button>
           );

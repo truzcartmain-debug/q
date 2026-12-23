@@ -118,7 +118,7 @@ export function StudioTopToolbar({
   return (
     <header
       aria-label="Studio workspace toolbar"
-      className="relative h-auto lg:h-12 border-b border-[#1E1A36] bg-[#0B0A16] px-2.5 sm:px-3.5 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0 z-40"
+      className="relative h-auto lg:h-12 border-b border-[#E3EAF1] bg-[#F5F8FC] px-2.5 sm:px-3.5 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0 z-40"
     >
       {/* Back & Quick Edit Buttons */}
       <div className="order-1 flex items-center gap-1.5 shrink-0 lg:order-none">
@@ -128,7 +128,7 @@ export function StudioTopToolbar({
               type="button"
               onClick={() => onNavigateTab('library')}
               title="Back to Media Library"
-              className="h-8 px-2.5 rounded-lg border border-[#242042] bg-[#131124] hover:border-violet-400/50 text-slate-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[#172033] hover:text-[#172033] inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Back</span>
@@ -137,9 +137,9 @@ export function StudioTopToolbar({
               type="button"
               onClick={() => onNavigateTab('quick-edit')}
               title="Send this video to Quick Edit"
-              className="h-8 px-2.5 rounded-lg border border-violet-500/40 bg-violet-600/15 hover:bg-violet-600/25 text-violet-200 hover:text-white inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="h-8 px-2.5 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
-              <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+              <Sparkles className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Quick Edit</span>
             </button>
           </>
@@ -150,7 +150,7 @@ export function StudioTopToolbar({
       <div className="order-4 basis-full sm:order-2 sm:basis-auto sm:flex-1 sm:min-w-[110px] sm:max-w-[260px] lg:order-none flex items-center gap-1.5 min-w-0">
         <span
           title={project.originalName}
-          className="hidden md:inline-block text-xs font-semibold text-slate-300 truncate max-w-[140px]"
+          className="hidden md:inline-block text-xs font-semibold text-[#334155] truncate max-w-[140px]"
         >
           {project.originalName}
         </span>
@@ -162,23 +162,23 @@ export function StudioTopToolbar({
           aria-label="Active clip title"
           value={clip.title}
           onChange={(e) => onUpdateClipTitle(e.target.value)}
-          className="w-full min-w-0 sm:min-w-[110px] sm:max-w-[200px] bg-[#121022]/80 hover:bg-[#17142C] focus:bg-[#17142C] border border-[#221E3D] focus:border-violet-500 rounded-md px-2 py-1 text-xs font-semibold text-white truncate focus:outline-none transition-colors"
+          className="w-full min-w-0 sm:min-w-[110px] sm:max-w-[200px] bg-[#FFFFFF]/80 hover:bg-[#FFFFFF] focus:bg-[#FFFFFF] border border-[#E3EAF1] focus:border-[#1599D6] rounded-md px-2 py-1 text-xs font-semibold text-[#172033] truncate focus:outline-none transition-colors"
         />
-        <span className="sm:hidden text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap shrink-0">
+        <span className="sm:hidden text-[11px] font-mono tabular-nums text-[#718096] whitespace-nowrap shrink-0">
           {clip.aspectRatio} · {formatDurationLabel(clipDuration)}
         </span>
       </div>
 
       {/* Undo/Redo + Save Status */}
       <div className="order-2 sm:order-3 lg:order-none flex items-center gap-2 shrink-0">
-        <div className="flex items-center gap-0.5 rounded-lg border border-[#242042] bg-[#131124] p-0.5 shrink-0">
+        <div className="flex items-center gap-0.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-0.5 shrink-0">
           <button
             type="button"
             disabled={!canUndo}
             onClick={() => onUndo?.()}
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
-            className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-[#1E1A39] disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors"
+            className="p-1.5 rounded-md text-[#334155] hover:text-[#172033] hover:bg-[#F0F5FA] disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors"
           >
             <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -188,7 +188,7 @@ export function StudioTopToolbar({
             onClick={() => onRedo?.()}
             title="Redo (Ctrl+Y)"
             aria-label="Redo"
-            className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-[#1E1A39] disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors"
+            className="p-1.5 rounded-md text-[#334155] hover:text-[#172033] hover:bg-[#F0F5FA] disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors"
           >
             <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -196,22 +196,22 @@ export function StudioTopToolbar({
 
         <div
           title={saveStatus === 'saving' ? 'Saving changes...' : 'All project edits saved'}
-          className="hidden sm:inline-flex items-center gap-1.5 px-2 h-7 rounded-md border border-[#221E3D] bg-[#110F22] text-[11px] font-medium text-slate-300 shrink-0 whitespace-nowrap"
+          className="hidden sm:inline-flex items-center gap-1.5 px-2 h-7 rounded-md border border-[#E3EAF1] bg-[#F5F8FC] text-[11px] font-medium text-[#334155] shrink-0 whitespace-nowrap"
         >
           {saveStatus === 'saving' ? (
             <>
-              <Loader2 className="w-3 h-3 animate-spin text-violet-400" aria-hidden="true" />
-              <span className="text-slate-300">Saving</span>
+              <Loader2 className="w-3 h-3 animate-spin text-[#1599D6]" aria-hidden="true" />
+              <span className="text-[#334155]">Saving</span>
             </>
           ) : (
             <>
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-              <span className="text-slate-300">Saved</span>
+              <CheckCircle2 className="w-3 h-3 text-emerald-700" aria-hidden="true" />
+              <span className="text-[#334155]">Saved</span>
             </>
           )}
         </div>
 
-        <span className="hidden 2xl:inline text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap shrink-0">
+        <span className="hidden 2xl:inline text-[11px] font-mono tabular-nums text-[#718096] whitespace-nowrap shrink-0">
           {clip.aspectRatio} · {formatDurationLabel(clipDuration)}
         </span>
       </div>
@@ -221,7 +221,7 @@ export function StudioTopToolbar({
         <div
           role="group"
           aria-label="Content workflow preset"
-          className="flex items-center gap-0.5 rounded-lg border border-[#242042] bg-[#131124] p-0.5"
+          className="flex items-center gap-0.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-0.5"
         >
           {CONTENT_TYPE_OPTIONS.map((opt) => {
             const Icon = opt.icon;
@@ -235,8 +235,8 @@ export function StudioTopToolbar({
                 aria-pressed={active}
                 className={`px-2 py-1 rounded-md inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-violet-600 text-white'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#1599D6] text-white'
+                    : 'text-[#718096] hover:text-[#172033]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -249,7 +249,7 @@ export function StudioTopToolbar({
         <div
           role="group"
           aria-label="Editor workspace layout"
-          className="flex items-center gap-0.5 rounded-lg border border-[#242042] bg-[#131124] p-0.5"
+          className="flex items-center gap-0.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-0.5"
         >
           <button
             type="button"
@@ -258,8 +258,8 @@ export function StudioTopToolbar({
             aria-pressed={layoutMode === 'default'}
             className={`p-1.5 rounded-md inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors ${
               layoutMode === 'default'
-                ? 'bg-violet-600 text-white'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-[#1599D6] text-white'
+                : 'text-[#718096] hover:text-[#172033]'
             }`}
           >
             <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -271,8 +271,8 @@ export function StudioTopToolbar({
             aria-pressed={layoutMode === 'wide-preview'}
             className={`p-1.5 rounded-md inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors ${
               layoutMode === 'wide-preview'
-                ? 'bg-violet-600 text-white'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-[#1599D6] text-white'
+                : 'text-[#718096] hover:text-[#172033]'
             }`}
           >
             <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -284,8 +284,8 @@ export function StudioTopToolbar({
             aria-pressed={layoutMode === 'cinema'}
             className={`p-1.5 rounded-md inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors ${
               layoutMode === 'cinema'
-                ? 'bg-violet-600 text-white'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-[#1599D6] text-white'
+                : 'text-[#718096] hover:text-[#172033]'
             }`}
           >
             <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -309,7 +309,7 @@ export function StudioTopToolbar({
           title="Canvas preview render quality"
           value={previewQuality}
           onChange={(e) => onPreviewQualityChange(e.target.value as StudioPreviewQuality)}
-          className="h-8 rounded-lg border border-[#242042] bg-[#131124] hover:border-violet-400/50 px-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer shrink-0"
+          className="h-8 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] px-2 text-xs font-mono text-[#172033] focus:outline-none focus:border-[#1599D6] cursor-pointer shrink-0"
         >
           <option value="auto">Preview: Auto</option>
           <option value="720p">Preview: 720p</option>
@@ -321,7 +321,7 @@ export function StudioTopToolbar({
           onClick={onOpenSettings}
           title="Studio & AI Settings"
           aria-label="Studio & AI Settings"
-          className="w-8 h-8 rounded-lg border border-[#242042] bg-[#131124] hover:border-violet-400/50 text-slate-300 hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
+          className="w-8 h-8 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-[#334155] hover:text-[#172033] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
         >
           <Settings className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -329,7 +329,7 @@ export function StudioTopToolbar({
         <button
           type="button"
           onClick={onOpenExportModal}
-          className="h-8 px-3.5 rounded-lg bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 shadow-sm shadow-violet-950/60 transition-all"
+          className="h-8 px-3.5 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 shadow-sm shadow-slate-200/60 transition-all"
         >
           {isExporting ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -345,7 +345,7 @@ export function StudioTopToolbar({
             onClick={onCancelExport}
             aria-label="Stop export"
             title="Stop export mid-render"
-            className="h-8 px-2.5 rounded-lg border border-rose-500/60 bg-rose-950/60 hover:bg-rose-900/70 text-rose-100 inline-flex items-center gap-1 text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+            className="h-8 px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-rose-900/70 text-red-700 inline-flex items-center gap-1 text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
           >
             <Square className="w-3 h-3 fill-current" aria-hidden="true" />
             <span>{isStoppingExport ? 'Stopping...' : 'Stop'}</span>

@@ -162,11 +162,11 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
   };
 
   return (
-    <div className="rounded-lg border border-[#2A264A] bg-[#0B0A16] p-2.5 space-y-2">
+    <div className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-2.5 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <FileText className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
-          <span className="text-[11px] font-semibold text-slate-100 truncate">
+          <FileText className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
+          <span className="text-[11px] font-semibold text-[#172033] truncate">
             Video Title &amp; Description
           </span>
         </div>
@@ -174,13 +174,13 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
           <button
             type="button"
             onClick={handleCopyAll}
-            className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-300 hover:text-white cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#334155] hover:text-[#172033] cursor-pointer shrink-0"
             title="Copy title and description together"
           >
             {copiedKey === 'all' ? (
               <>
-                <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                <span className="text-emerald-300">Copied</span>
+                <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                <span className="text-emerald-700">Copied</span>
               </>
             ) : (
               <>
@@ -196,18 +196,18 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
         type="button"
         disabled={busy}
         onClick={() => void handleGenerate()}
-        className="w-full py-1.5 px-2.5 rounded-lg border border-sky-500/45 bg-sky-500/12 hover:bg-sky-500/22 text-[11px] font-semibold text-sky-100 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+        className="w-full py-1.5 px-2.5 rounded-lg border border-sky-500/45 bg-sky-500/12 hover:bg-sky-500/22 text-[11px] font-semibold text-[#1599D6] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
       >
         {busy ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" aria-hidden="true" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1599D6]" aria-hidden="true" />
         ) : (
-          <Sparkles className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+          <Sparkles className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
         )}
         <span>{busy ? 'Generating Title & Description...' : buttonLabel}</span>
       </button>
 
       {visibleError && (
-        <p className="text-[10px] text-amber-300 leading-snug">{visibleError}</p>
+        <p className="text-[10px] text-amber-700 leading-snug">{visibleError}</p>
       )}
 
       {options.length > 1 && (
@@ -220,7 +220,7 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
               className={`px-2 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
                 selectedIdx === idx
                   ? 'bg-sky-600 border-sky-400 text-white font-semibold'
-                  : 'bg-[#17142C] border-[#2C284D] text-slate-300 hover:border-sky-400/50'
+                  : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:border-sky-400/50'
               }`}
               title={opt.angle || `Option ${idx + 1}`}
             >
@@ -231,31 +231,31 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
       )}
 
       {statusNote && !visibleError && (
-        <p className="text-[10px] text-emerald-300 font-medium">{statusNote}</p>
+        <p className="text-[10px] text-emerald-700 font-medium">{statusNote}</p>
       )}
 
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2 text-[10px]">
           <label
             htmlFor={`${idPrefix}-video-title`}
-            className="font-semibold text-slate-300"
+            className="font-semibold text-[#334155]"
           >
             Title
           </label>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-slate-500 tabular-nums">
+            <span className="font-mono text-[#718096] tabular-nums">
               {clip.title.length} chars
             </span>
             {clip.title.trim() && (
               <button
                 type="button"
                 onClick={() => void markCopied('title', clip.title)}
-                className="inline-flex items-center gap-0.5 font-semibold text-slate-400 hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-0.5 font-semibold text-[#718096] hover:text-[#172033] cursor-pointer"
               >
                 {copiedKey === 'title' ? (
                   <>
-                    <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                    <span className="text-emerald-300">Copied</span>
+                    <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                    <span className="text-emerald-700">Copied</span>
                   </>
                 ) : (
                   <>
@@ -273,7 +273,7 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
           value={clip.title}
           onChange={(e) => onUpdateClip(clip.id, { title: e.target.value })}
           placeholder="Video title..."
-          className="w-full rounded-md border border-[#312C56] bg-[#141226] px-2 py-1.5 text-xs font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+          className="w-full rounded-md border border-[#E3EAF1] bg-[#FFFFFF] px-2 py-1.5 text-xs font-medium text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-sky-400"
         />
       </div>
 
@@ -281,24 +281,24 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
         <div className="flex items-center justify-between gap-2 text-[10px]">
           <label
             htmlFor={`${idPrefix}-video-desc`}
-            className="font-semibold text-slate-300"
+            className="font-semibold text-[#334155]"
           >
             Description &amp; Hashtags
           </label>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-slate-500 tabular-nums">
+            <span className="font-mono text-[#718096] tabular-nums">
               {activeDescription.length} chars
             </span>
             {activeDescription.trim() && (
               <button
                 type="button"
                 onClick={() => void markCopied('desc', activeDescription)}
-                className="inline-flex items-center gap-0.5 font-semibold text-slate-400 hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-0.5 font-semibold text-[#718096] hover:text-[#172033] cursor-pointer"
               >
                 {copiedKey === 'desc' ? (
                   <>
-                    <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                    <span className="text-emerald-300">Copied</span>
+                    <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                    <span className="text-emerald-700">Copied</span>
                   </>
                 ) : (
                   <>
@@ -316,7 +316,7 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
           value={activeDescription}
           onChange={(e) => onUpdateClip(clip.id, { socialCaption: e.target.value })}
           placeholder="Generated video description & hashtags..."
-          className="w-full rounded-md border border-[#312C56] bg-[#141226] px-2 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-400 resize-y"
+          className="w-full rounded-md border border-[#E3EAF1] bg-[#FFFFFF] px-2 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-sky-400 resize-y"
         />
       </div>
     </div>

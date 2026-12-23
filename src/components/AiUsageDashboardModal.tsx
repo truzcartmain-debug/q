@@ -172,17 +172,17 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
         aria-modal="true"
         aria-label="AI Provider Quota & Routing Dashboard"
         onClick={(e) => e.stopPropagation()}
-        className="animate-ui-modal w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl border border-[#312C56] bg-[#110F22] shadow-2xl shadow-black/90"
+        className="animate-ui-modal w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl border border-[#E3EAF1] bg-[#F5F8FC] shadow-2xl shadow-black/90"
       >
-        <div className="sticky top-0 z-10 px-5 py-4 border-b border-[#252142] bg-[#110F22]/95 backdrop-blur flex flex-wrap items-center justify-between gap-3">
+        <div className="sticky top-0 z-10 px-5 py-4 border-b border-[#E3EAF1] bg-[#F5F8FC]/95 backdrop-blur flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-xl bg-violet-600/20 border border-violet-500/35 text-violet-300 flex items-center justify-center">
+            <span className="w-8 h-8 rounded-xl bg-[#E5F4FC] border border-[#B9E0F4] text-[#1599D6] flex items-center justify-center">
               <Activity className="w-4 h-4" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="text-sm font-bold text-white">AI Provider Quota &amp; Routing</h2>
-              <p className="text-[11px] text-slate-400">
-                Mode: <span className="text-violet-300 font-semibold">{aiMode}</span>
+              <h2 className="text-sm font-bold text-[#172033]">AI Provider Quota &amp; Routing</h2>
+              <p className="text-[11px] text-[#718096]">
+                Mode: <span className="text-[#1599D6] font-semibold">{aiMode}</span>
                 {usage?.activeBestModel ? ` · Active Best: ${usage.activeBestModel}` : ''}
               </p>
             </div>
@@ -231,7 +231,7 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close AI usage dashboard"
-              className="w-8 h-8 rounded-lg border border-[#262244] bg-[#181530] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] text-[#718096] hover:text-[#172033] flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -240,13 +240,13 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
 
         <div className="p-5 space-y-5">
           {error && (
-            <div className="rounded-xl border border-red-500/40 bg-red-500/15 px-3.5 py-2.5 text-xs text-red-200">
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
               {error}
             </div>
           )}
 
           {loading && !usage ? (
-            <div className="py-12 text-center text-xs text-slate-400">
+            <div className="py-12 text-center text-xs text-[#718096]">
               Loading provider quotas &amp; routing status...
             </div>
           ) : (
@@ -257,19 +257,19 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                   {usage.providers.map((p) => {
                     const badgeClass =
                       p.health === 'healthy'
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : p.health === 'degraded'
-                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
                         : p.health === 'limit_hit'
-                        ? 'bg-red-500/15 text-red-300 border-red-500/30'
-                        : 'bg-slate-500/15 text-slate-400 border-slate-500/30';
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : 'bg-slate-500/15 text-[#718096] border-slate-500/30';
                     return (
                       <div
                         key={p.provider}
-                        className="rounded-xl border border-[#252142] bg-[#16132B] p-3.5 space-y-2"
+                        className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3.5 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-white">{p.label}</span>
+                          <span className="text-xs font-bold text-[#172033]">{p.label}</span>
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold capitalize ${badgeClass}`}
                           >
@@ -281,14 +281,14 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                             {p.health.replace('_', ' ')}
                           </span>
                         </div>
-                        <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono text-slate-300">
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono text-[#334155]">
                           <div>RPM: {p.rpmUsed}</div>
                           <div>RPD: {p.rpdUsed}</div>
                           <div>Models: {p.activeModels}/{p.totalModels}</div>
                           <div>Cooldown: {p.cooldownRemainingSec}s</div>
                         </div>
                         {p.lastError && (
-                          <div className="text-[10px] text-amber-300/90 line-clamp-2">
+                          <div className="text-[10px] text-amber-700 line-clamp-2">
                             {p.lastError}
                           </div>
                         )}
@@ -301,17 +301,17 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
               {/* Emergency Spend Guard + OpenRouter Catalogue Summary */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {usage?.emergencySpendCap && (
-                  <div className="rounded-xl border border-[#252142] bg-[#16132B]/70 px-4 py-3 space-y-1 text-xs">
+                  <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF]/70 px-4 py-3 space-y-1 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-slate-200 font-semibold">
-                        <ShieldAlert className="w-4 h-4 text-violet-400" aria-hidden="true" />
+                      <div className="flex items-center gap-2 text-[#172033] font-semibold">
+                        <ShieldAlert className="w-4 h-4 text-[#1599D6]" aria-hidden="true" />
                         <span>Emergency Spend Guard</span>
                       </div>
-                      <span className={capBlocked ? 'text-red-300 font-semibold' : 'text-emerald-300 font-semibold'}>
+                      <span className={capBlocked ? 'text-red-700 font-semibold' : 'text-emerald-700 font-semibold'}>
                         {capBlocked ? 'Blocked' : 'OK'}
                       </span>
                     </div>
-                    <div className="font-mono text-[11px] text-slate-300">
+                    <div className="font-mono text-[11px] text-[#334155]">
                       Daily: ${Number(dailySpend).toFixed(4)} / ${Number(dailyCap).toFixed(2)}
                       {monthlySpend !== undefined && monthlyCap !== undefined
                         ? ` · Monthly: $${Number(monthlySpend).toFixed(4)} / $${Number(monthlyCap).toFixed(2)}`
@@ -321,21 +321,21 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                 )}
 
                 {usage?.openRouterCatalog && (
-                  <div className="rounded-xl border border-[#252142] bg-[#16132B]/70 px-4 py-3 space-y-1 text-xs">
+                  <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF]/70 px-4 py-3 space-y-1 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-200">OpenRouter Live Catalogue</span>
-                      <span className="text-[10px] font-mono text-slate-400">
+                      <span className="font-semibold text-[#172033]">OpenRouter Live Catalogue</span>
+                      <span className="text-[10px] font-mono text-[#718096]">
                         {usage.openRouterCatalog.source}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-300">
-                      <span className="text-emerald-300 font-semibold">{usage.openRouterCatalog.freeCount} verified free</span>
+                    <div className="text-[11px] text-[#334155]">
+                      <span className="text-emerald-700 font-semibold">{usage.openRouterCatalog.freeCount} verified free</span>
                       {' · '}
-                      <span className="text-violet-300 font-semibold">{usage.openRouterCatalog.paidCuratedCount} curated paid</span>
+                      <span className="text-[#1599D6] font-semibold">{usage.openRouterCatalog.paidCuratedCount} curated paid</span>
                       {' · '}
-                      <span className="text-slate-400">{usage.openRouterCatalog.totalCatalogCount} total</span>
+                      <span className="text-[#718096]">{usage.openRouterCatalog.totalCatalogCount} total</span>
                     </div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="text-[10px] text-[#718096]">
                       Free models have provider rate limits and are not unlimited.
                     </div>
                   </div>
@@ -344,13 +344,13 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
 
               {/* Recent Requests Log */}
               {usage?.recentRequests && usage.recentRequests.length > 0 && (
-                <div className="rounded-xl border border-[#252142] bg-[#141127] overflow-hidden">
-                  <div className="px-4 py-2.5 border-b border-[#252142] text-xs font-semibold text-white">
+                <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-[#E3EAF1] text-xs font-semibold text-[#172033]">
                     Recent AI Requests (Tokens, Cost &amp; Fallbacks)
                   </div>
                   <div className="overflow-x-auto max-h-[200px] overflow-y-auto">
                     <table className="w-full text-[11px] font-mono text-left">
-                      <thead className="bg-[#181530] text-slate-400">
+                      <thead className="bg-[#FFFFFF] text-[#718096]">
                         <tr>
                           <th className="px-3 py-1.5">Provider / Model</th>
                           <th className="px-3 py-1.5">Task</th>
@@ -360,14 +360,14 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                           <th className="px-3 py-1.5">Status</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#201C3A] text-slate-300">
+                      <tbody className="divide-y divide-[#E3EAF1] text-[#334155]">
                         {usage.recentRequests.map((r) => (
                           <tr key={r.id}>
                             <td className="px-3 py-1.5 whitespace-nowrap">
-                              <span className="text-slate-400">{r.provider}/</span>
-                              <span className="text-slate-100">{r.model}</span>
+                              <span className="text-[#718096]">{r.provider}/</span>
+                              <span className="text-[#172033]">{r.model}</span>
                               {r.fallbackUsed && (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[9px]">
                                   fallback{r.fallbackFrom ? ` from ${r.fallbackFrom}` : ''}
                                 </span>
                               )}
@@ -376,14 +376,14 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                             <td className="px-3 py-1.5 whitespace-nowrap">{r.inputTokens}/{r.outputTokens}</td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
                               {r.isFree ? (
-                                <span className="text-emerald-300">Free</span>
+                                <span className="text-emerald-700">Free</span>
                               ) : (
                                 <span>${r.estimatedCostUsd.toFixed(5)}</span>
                               )}
                             </td>
                             <td className="px-3 py-1.5 whitespace-nowrap">{r.durationMs}ms</td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
-                              <span className={r.ok ? 'text-emerald-300' : 'text-red-300'}>
+                              <span className={r.ok ? 'text-emerald-700' : 'text-red-700'}>
                                 {r.ok ? 'OK' : 'ERR'}
                               </span>
                             </td>
@@ -397,12 +397,12 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
 
               {/* Model Quota Table */}
               {usage?.models && usage.models.length > 0 && (
-                <div className="rounded-xl border border-[#252142] bg-[#141127] overflow-hidden">
-                  <div className="px-4 py-2.5 border-b border-[#252142] flex items-center gap-2 text-xs font-semibold text-white">
-                    <Cpu className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-[#E3EAF1] flex items-center gap-2 text-xs font-semibold text-[#172033]">
+                    <Cpu className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
                     Live Model Routing Quotas &amp; Capabilities
                   </div>
-                  <div className="divide-y divide-[#201C3A] max-h-[280px] overflow-y-auto">
+                  <div className="divide-y divide-[#E3EAF1] max-h-[280px] overflow-y-auto">
                     {usage.models.map((m) => (
                       <div
                         key={m.id}
@@ -410,20 +410,20 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-slate-100 truncate">{m.label}</span>
+                            <span className="font-semibold text-[#172033] truncate">{m.label}</span>
                             {m.provider === 'openrouter' && (
                               <span
                                 className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
                                   m.isFree
-                                    ? 'bg-emerald-500/15 text-emerald-300'
-                                    : 'bg-violet-500/15 text-violet-300'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-[#E5F4FC] text-[#1599D6]'
                                 }`}
                               >
                                 {m.isFree ? 'Free' : `$${m.promptPricePerMillion ?? '?'}/$${m.completionPricePerMillion ?? '?'} /M`}
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400">
+                          <div className="text-[10px] font-mono text-[#718096]">
                             {m.provider} · {m.id}
                             {m.supportsVision ? ' · vision' : ''}
                             {m.supportsVideo ? ' · video' : ''}
@@ -432,19 +432,19 @@ export const AiUsageDashboardModal: React.FC<AiUsageDashboardModalProps> = ({
                           </div>
                         </div>
                         <div className="flex items-center gap-3 text-[11px] font-mono">
-                          <span className="text-slate-300">
+                          <span className="text-[#334155]">
                             RPM {m.rpmUsed}
                             {m.rpmLimit ? `/${m.rpmLimit}` : ''}
                           </span>
-                          <span className="text-slate-300">
+                          <span className="text-[#334155]">
                             RPD {m.rpdUsed}
                             {m.rpdLimit ? `/${m.rpdLimit}` : ''}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                               m.status === 'available' || m.status === 'untested'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-amber-500/15 text-amber-300'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-amber-50 text-amber-700'
                             }`}
                           >
                             {m.cooldownRemainingSec > 0

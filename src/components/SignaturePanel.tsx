@@ -148,9 +148,9 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
       {/* Header + enable toggle */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <PenTool className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+          <PenTool className="w-3.5 h-3.5 text-[#1599D6] shrink-0" />
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-white truncate">Creator Signature</div>
+            <div className="text-xs font-semibold text-[#172033] truncate">Creator Signature</div>
             <div className="text-[10px] text-zinc-500">
               Separate from captions &amp; watermark
             </div>
@@ -161,8 +161,8 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
           onClick={() => update({ enabled: !current.enabled })}
           className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
             current.enabled
-              ? 'bg-fuchsia-600 text-white'
-              : 'bg-white/10 text-zinc-400 hover:text-white'
+              ? 'bg-[#1599D6] text-white'
+              : 'bg-[#F5F8FC] text-zinc-400 hover:text-[#172033]'
           }`}
         >
           {current.enabled ? 'ON' : 'OFF'}
@@ -170,14 +170,14 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
       </div>
 
       {/* Mode toggle: Text vs Transparent PNG */}
-      <div className="grid grid-cols-2 gap-1 bg-white/5 p-1 rounded-lg">
+      <div className="grid grid-cols-2 gap-1 bg-[#F5F8FC] p-1 rounded-lg">
         <button
           type="button"
           onClick={() => update({ type: 'text', enabled: true })}
           className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
             current.type === 'text'
-              ? 'bg-violet-600 text-white'
-              : 'text-zinc-400 hover:text-white'
+              ? 'bg-[#1599D6] text-white'
+              : 'text-zinc-400 hover:text-[#172033]'
           }`}
         >
           <Type className="w-3 h-3" />
@@ -188,8 +188,8 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
           onClick={() => update({ type: 'image', enabled: true })}
           className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
             current.type === 'image'
-              ? 'bg-violet-600 text-white'
-              : 'text-zinc-400 hover:text-white'
+              ? 'bg-[#1599D6] text-white'
+              : 'text-zinc-400 hover:text-[#172033]'
           }`}
         >
           <ImageIcon className="w-3 h-3" />
@@ -206,7 +206,7 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
             onChange={(e) => update({ text: e.target.value, enabled: true })}
             placeholder="e.g. @yourhandle or Vineet"
             maxLength={80}
-            className="w-full bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-fuchsia-500/60"
+            className="w-full bg-[#F5F8FC] border border-[#E3EAF1] rounded-lg px-2.5 py-1.5 text-xs text-[#172033] placeholder-zinc-500 focus:outline-none focus:border-[#1599D6]"
           />
 
           <div className="flex items-center gap-1.5">
@@ -218,8 +218,8 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
                   onClick={() => update({ fontStyle: fs.value })}
                   className={`py-1 rounded text-[10px] border transition-colors cursor-pointer ${
                     current.fontStyle === fs.value
-                      ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-white'
-                      : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+                      ? 'bg-[#E5F4FC] border-[#B9E0F4] text-[#172033]'
+                      : 'bg-[#F5F8FC] border-[#E3EAF1] text-zinc-400 hover:text-[#172033]'
                   }`}
                 >
                   {fs.label}
@@ -231,12 +231,12 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
               aria-label="Signature text color"
               value={current.color || '#FFFFFF'}
               onChange={(e) => update({ color: e.target.value })}
-              className="w-7 h-7 rounded border border-white/10 bg-transparent cursor-pointer shrink-0"
+              className="w-7 h-7 rounded border border-[#E3EAF1] bg-transparent cursor-pointer shrink-0"
             />
           </div>
 
           {current.text?.trim() && (
-            <div className="rounded-lg bg-black/40 border border-white/10 py-2 px-3 text-center overflow-hidden">
+            <div className="rounded-lg bg-black/40 border border-[#E3EAF1] py-2 px-3 text-center overflow-hidden">
               <span
                 className={`text-lg ${signatureFontClass(current.fontStyle)}`}
                 style={{ color: current.color || '#FFFFFF', opacity: current.opacity ?? 0.85 }}
@@ -258,14 +258,14 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-dashed border-fuchsia-400/40 bg-fuchsia-500/10 hover:bg-fuchsia-500/20 text-xs text-fuchsia-200 font-medium transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-dashed border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-xs text-[#1599D6] font-medium transition-colors cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             {current.imageDataUrl ? 'Replace Signature PNG' : 'Upload Transparent PNG'}
           </button>
-          {uploadError && <p className="text-[10px] text-rose-400">{uploadError}</p>}
+          {uploadError && <p className="text-[10px] text-red-700">{uploadError}</p>}
           {current.imageDataUrl && (
-            <div className="relative rounded-lg border border-white/10 bg-[repeating-conic-gradient(#1f1a2e_0%_25%,#141021_0%_50%)] bg-[length:14px_14px] p-2 flex items-center justify-center">
+            <div className="relative rounded-lg border border-[#E3EAF1] bg-[repeating-conic-gradient(#1f1a2e_0%_25%,#141021_0%_50%)] bg-[length:14px_14px] p-2 flex items-center justify-center">
               <img
                 src={current.imageDataUrl}
                 alt="Signature preview"
@@ -302,8 +302,8 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
               }}
               className={`py-1 rounded text-[10px] border transition-colors cursor-pointer ${
                 current.position === pos.value
-                  ? 'bg-violet-500/25 border-violet-400/50 text-white'
-                  : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+                  ? 'bg-[#E5F4FC] border-[#B9E0F4] text-[#172033]'
+                  : 'bg-[#F5F8FC] border-[#E3EAF1] text-zinc-400 hover:text-[#172033]'
               }`}
             >
               {pos.label}
@@ -325,7 +325,7 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
               onChange={(e) =>
                 update({ position: 'custom', x: Number(e.target.value), y: coords.yPct })
               }
-              className="w-full accent-fuchsia-500"
+              className="w-full accent-[#1599D6]"
             />
           </div>
           <div>
@@ -341,7 +341,7 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
               onChange={(e) =>
                 update({ position: 'custom', x: coords.xPct, y: Number(e.target.value) })
               }
-              className="w-full accent-fuchsia-500"
+              className="w-full accent-[#1599D6]"
             />
           </div>
         </div>
@@ -361,7 +361,7 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
             step={0.05}
             value={current.scale ?? 1}
             onChange={(e) => update({ scale: Number(e.target.value) })}
-            className="w-full accent-fuchsia-500"
+            className="w-full accent-[#1599D6]"
           />
         </div>
         <div>
@@ -376,7 +376,7 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
             step={0.05}
             value={current.opacity ?? 0.85}
             onChange={(e) => update({ opacity: Number(e.target.value) })}
-            className="w-full accent-fuchsia-500"
+            className="w-full accent-[#1599D6]"
           />
         </div>
       </div>
@@ -394,7 +394,7 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
             onChange={(e) =>
               update({ startTime: Math.max(0, Math.min(safeDur, Number(e.target.value) || 0)) })
             }
-            className="w-full bg-white/5 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+            className="w-full bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1 text-[11px] text-[#172033]"
           />
         </div>
         <div>
@@ -408,7 +408,7 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
             onChange={(e) =>
               update({ duration: Math.max(0, Math.min(safeDur, Number(e.target.value) || 0)) })
             }
-            className="w-full bg-white/5 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+            className="w-full bg-[#F5F8FC] border border-[#E3EAF1] rounded px-2 py-1 text-[11px] text-[#172033]"
           />
         </div>
       </div>
@@ -420,13 +420,13 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
           value={saveName}
           onChange={(e) => setSaveName(e.target.value)}
           placeholder="Save name..."
-          className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white placeholder-zinc-500"
+          className="flex-1 min-w-0 bg-[#F5F8FC] border border-[#E3EAF1] rounded-lg px-2 py-1 text-[11px] text-[#172033] placeholder-zinc-500"
         />
         <button
           type="button"
           disabled={!canSave}
           onClick={handleSaveCurrent}
-          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-40 text-[11px] text-white font-medium cursor-pointer"
+          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F5F8FC] hover:bg-[#E5F4FC] disabled:opacity-40 text-[11px] text-[#172033] font-medium cursor-pointer"
         >
           <BookmarkPlus className="w-3 h-3" />
           Save
@@ -441,7 +441,7 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
             setJustAppliedAll(true);
             setTimeout(() => setJustAppliedAll(false), 1800);
           }}
-          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/30 border border-fuchsia-400/30 text-[11px] text-fuchsia-200 font-medium transition-colors cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-[#E5F4FC] hover:bg-[#D4ECFA] border border-[#B9E0F4] text-[11px] text-[#1599D6] font-medium transition-colors cursor-pointer"
         >
           {justAppliedAll ? (
             <>
@@ -455,13 +455,13 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
 
       {/* Saved Library */}
       {savedSignatures.length > 0 && (
-        <div className="space-y-1 pt-1 border-t border-white/5">
+        <div className="space-y-1 pt-1 border-t border-[#E3EAF1]">
           <div className="text-[10px] text-zinc-400">Saved Signatures ({savedSignatures.length})</div>
           <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
             {savedSignatures.map((asset) => (
               <div
                 key={asset.id}
-                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-white/[0.03] border border-white/10 hover:bg-white/[0.07]"
+                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-[#F5F8FC] border border-[#E3EAF1] hover:bg-[#E5F4FC]"
               >
                 <button
                   type="button"
@@ -475,9 +475,9 @@ export const SignaturePanel: React.FC<SignaturePanelProps> = ({
                       className="w-6 h-5 object-contain bg-black/40 rounded"
                     />
                   ) : (
-                    <Type className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+                    <Type className="w-3.5 h-3.5 text-[#1599D6] shrink-0" />
                   )}
-                  <span className="text-[11px] text-white truncate">{asset.name}</span>
+                  <span className="text-[11px] text-[#172033] truncate">{asset.name}</span>
                 </button>
                 <button
                   type="button"

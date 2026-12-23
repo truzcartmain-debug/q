@@ -1,0 +1,22 @@
+[
+  {
+    "id": "vid_be4803b252",
+    "videoMode": "standard",
+    "originalName": "20261214_AggressiveHappyGarlicGingerPower-eUvy8s01xScOPEI1_source.mp4",
+    "filePath": "/app/applet/.hopeclips-data/uploads/1798015603084_upl_d77b442c8ab0.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 58082278,
+    "contentSignature": "sig_v1_58082278_66865cd558e54912f88655b0",
+    "duration": 60,
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "hasVideo": true,
+    "hasAudio": true,
+    "createdAt": "2026-12-23T08:48:12.136Z",
+    "sourceUrl": "/api/videos/vid_be4803b252/source",
+    "thumbnailCount": 8,
+    "clips": [],
+    "transcript": []
+  }
+]

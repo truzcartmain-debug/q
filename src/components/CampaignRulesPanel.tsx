@@ -59,7 +59,7 @@ const PLATFORM_OPTIONS: CampaignPlatform[] = ['tiktok', 'instagram', 'youtube'];
 function RuleStatusIndicator({ status }: { status: CampaignRuleStatus }) {
   if (status === 'passed') {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 shrink-0">
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 shrink-0">
         <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Passed</span>
       </span>
@@ -67,7 +67,7 @@ function RuleStatusIndicator({ status }: { status: CampaignRuleStatus }) {
   }
   if (status === 'warning') {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 shrink-0">
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 shrink-0">
         <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Warning</span>
       </span>
@@ -75,7 +75,7 @@ function RuleStatusIndicator({ status }: { status: CampaignRuleStatus }) {
   }
   if (status === 'failed') {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-400 shrink-0">
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 shrink-0">
         <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Failed</span>
       </span>
@@ -83,14 +83,14 @@ function RuleStatusIndicator({ status }: { status: CampaignRuleStatus }) {
   }
   if (status === 'unclear') {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 shrink-0">
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 shrink-0">
         <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Unclear</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 shrink-0">
+    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#718096] shrink-0">
       <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
       <span>Not Checked</span>
     </span>
@@ -168,15 +168,15 @@ export function CampaignRulesPanel({
   };
 
   return (
-    <div className="rounded-2xl border border-[#242042] bg-[#121022] p-3.5 space-y-3.5">
+    <div className="rounded-2xl border border-[#E3EAF1] bg-[#FFFFFF] p-3.5 space-y-3.5">
       {/* Header + Campaign Profile Management */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-violet-400" aria-hidden="true" />
+          <h2 className="text-sm font-bold text-[#172033] flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-[#1599D6]" aria-hidden="true" />
             <span>Campaign Rules</span>
           </h2>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-[#718096]">
             Attach a campaign profile independently of your creative preset.
           </p>
         </div>
@@ -184,7 +184,7 @@ export function CampaignRulesPanel({
         <button
           type="button"
           onClick={onOpenNewCampaign}
-          className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          className="h-8 px-3 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           <span>New Campaign</span>
@@ -204,7 +204,7 @@ export function CampaignRulesPanel({
             setPendingConfirmFix(null);
             onSelectCampaign(e.target.value || null);
           }}
-          className="flex-1 min-w-[180px] h-8 rounded-lg border border-[#2C274E] bg-[#0E0C1D] px-2.5 text-xs text-white focus:outline-none focus:border-violet-500"
+          className="flex-1 min-w-[180px] h-8 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
         >
           <option value="">No Campaign Attached (Personal Edit)</option>
           {campaigns.map((c) => (
@@ -221,7 +221,7 @@ export function CampaignRulesPanel({
               onClick={() => onOpenEditCampaign(activeCampaign)}
               title="Edit campaign rules"
               aria-label={`Edit campaign ${activeCampaign.name}`}
-              className="h-8 px-2.5 rounded-lg border border-[#2C274E] bg-[#16132B] hover:border-violet-400/50 text-xs font-medium text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+              className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-xs font-medium text-[#172033] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
             >
               <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Edit</span>
@@ -231,7 +231,7 @@ export function CampaignRulesPanel({
               onClick={() => onDuplicateCampaign(activeCampaign)}
               title="Duplicate campaign profile"
               aria-label={`Duplicate campaign ${activeCampaign.name}`}
-              className="h-8 px-2.5 rounded-lg border border-[#2C274E] bg-[#16132B] hover:border-violet-400/50 text-xs font-medium text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+              className="h-8 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-[#1599D6] text-xs font-medium text-[#172033] hover:text-[#172033] inline-flex items-center gap-1 cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Duplicate</span>
@@ -241,7 +241,7 @@ export function CampaignRulesPanel({
               onClick={() => setConfirmDeleteId(activeCampaign.id)}
               title="Delete campaign profile"
               aria-label={`Delete campaign ${activeCampaign.name}`}
-              className="h-8 px-2 rounded-lg border border-[#2C274E] bg-[#16132B] hover:border-red-500/50 text-slate-400 hover:text-red-300 inline-flex items-center cursor-pointer"
+              className="h-8 px-2 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] hover:border-red-500/50 text-[#718096] hover:text-red-800 inline-flex items-center cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -254,16 +254,16 @@ export function CampaignRulesPanel({
         <div
           role="alertdialog"
           aria-label="Confirm delete campaign profile"
-          className="rounded-xl border border-red-500/40 bg-red-950/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
         >
-          <span className="text-red-200">
+          <span className="text-red-700">
             Delete campaign profile &ldquo;{activeCampaign.name}&rdquo;?
           </span>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setConfirmDeleteId(null)}
-              className="h-7 px-2.5 rounded-md border border-[#312C56] bg-[#141226] text-slate-200 cursor-pointer"
+              className="h-7 px-2.5 rounded-md border border-[#E3EAF1] bg-[#FFFFFF] text-[#172033] cursor-pointer"
             >
               Cancel
             </button>
@@ -283,13 +283,13 @@ export function CampaignRulesPanel({
 
       {/* Empty State when no campaign attached */}
       {!activeCampaign || !report ? (
-        <div className="rounded-xl border border-[#231F40] bg-[#0E0C1D] p-4 text-center space-y-2.5">
-          <p className="text-xs font-semibold text-white">
+        <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-4 text-center space-y-2.5">
+          <p className="text-xs font-semibold text-[#172033]">
             {campaigns.length === 0
               ? 'No campaign profiles saved yet'
               : 'Select a campaign profile to check clip compliance'}
           </p>
-          <p className="text-[11px] text-slate-400 max-w-md mx-auto">
+          <p className="text-[11px] text-[#718096] max-w-md mx-auto">
             Track required aspect ratios, duration windows, hashtags, mentions, intros/outros,
             and restricted content alongside any creative preset.
           </p>
@@ -297,7 +297,7 @@ export function CampaignRulesPanel({
             <button
               type="button"
               onClick={onOpenNewCampaign}
-              className="h-8 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-3.5 rounded-lg bg-[#1599D6] hover:bg-[#1184BA] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Create Campaign Profile</span>
@@ -307,27 +307,27 @@ export function CampaignRulesPanel({
       ) : (
         <>
           {/* Compliance Metric Summary + AI Check Button */}
-          <div className="rounded-xl border border-[#231F40] bg-[#0E0C1D] p-3 space-y-2.5">
+          <div className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums">
-                <span className="text-slate-300">
-                  Total <strong className="text-white">{report.counts.total}</strong>
+                <span className="text-[#334155]">
+                  Total <strong className="text-[#172033]">{report.counts.total}</strong>
                 </span>
-                <span className="text-emerald-400">
+                <span className="text-emerald-700">
                   Passed <strong>{report.counts.passed}</strong>
                 </span>
-                <span className="text-red-400">
+                <span className="text-red-700">
                   Failed <strong>{report.counts.failed}</strong>
                 </span>
-                <span className="text-amber-300">
+                <span className="text-amber-700">
                   Warnings <strong>{report.counts.warnings}</strong>
                 </span>
                 {report.counts.unclear > 0 && (
-                  <span className="text-amber-300">
+                  <span className="text-amber-700">
                     Unclear <strong>{report.counts.unclear}</strong>
                   </span>
                 )}
-                <span className="text-slate-400">
+                <span className="text-[#718096]">
                   Not Checked <strong>{report.counts.notChecked}</strong>
                 </span>
               </div>
@@ -339,7 +339,7 @@ export function CampaignRulesPanel({
                   type="button"
                   disabled={isRunningAiCheck}
                   onClick={onRunAiCheck}
-                  className="h-7 px-2.5 rounded-lg border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/35 text-violet-200 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="h-7 px-2.5 rounded-lg border border-[#B9E0F4] bg-[#E5F4FC] hover:bg-[#D4ECFA] text-[#1599D6] text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {isRunningAiCheck ? (
                     <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -352,19 +352,19 @@ export function CampaignRulesPanel({
             </div>
 
             {aiCheckError && (
-              <p role="alert" className="text-[11px] text-red-300">
+              <p role="alert" className="text-[11px] text-red-700">
                 {aiCheckError}
               </p>
             )}
 
-            <p className="text-[10px] text-slate-400 leading-snug">{report.disclaimer}</p>
+            <p className="text-[10px] text-[#718096] leading-snug">{report.disclaimer}</p>
 
             {activeCampaign.originalInstructionsRaw && (
-              <div className="pt-1 border-t border-[#1E1A38]">
+              <div className="pt-1 border-t border-[#E3EAF1]">
                 <button
                   type="button"
                   onClick={() => setShowOriginalInstructions((v) => !v)}
-                  className="text-[11px] font-medium text-violet-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                  className="text-[11px] font-medium text-[#1599D6] hover:text-[#172033] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileText className="w-3 h-3" aria-hidden="true" />
                   <span>
@@ -374,7 +374,7 @@ export function CampaignRulesPanel({
                   </span>
                 </button>
                 {showOriginalInstructions && (
-                  <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#242042] bg-[#141227] p-2.5 text-[11px] text-slate-300 font-sans leading-relaxed">
+                  <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] p-2.5 text-[11px] text-[#334155] font-sans leading-relaxed">
                     {activeCampaign.originalInstructionsRaw}
                   </pre>
                 )}
@@ -383,9 +383,9 @@ export function CampaignRulesPanel({
           </div>
 
           {/* Target Export Platform & Post Caption Quick Inputs */}
-          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#231F40] bg-[#0E0C1D] p-3">
+          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white">Target Export Platform</span>
+              <span className="text-xs font-semibold text-[#172033]">Target Export Platform</span>
               <div className="flex items-center gap-1">
                 {PLATFORM_OPTIONS.map((p) => {
                   const active = clip.targetPlatform === p;
@@ -401,8 +401,8 @@ export function CampaignRulesPanel({
                       }
                       className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors ${
                         active
-                          ? 'bg-violet-600 border-violet-400 text-white'
-                          : 'bg-[#17142C] border-[#29254A] text-slate-300 hover:text-white'
+                          ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                          : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:text-[#172033]'
                       }`}
                     >
                       {CAMPAIGN_PLATFORM_LABELS[p]}
@@ -415,7 +415,7 @@ export function CampaignRulesPanel({
             <div className="space-y-1">
               <label
                 htmlFor="cmp-clip-post-caption"
-                className="block text-[11px] font-medium text-slate-300"
+                className="block text-[11px] font-medium text-[#334155]"
               >
                 Post Caption / Description (checked for hashtags &amp; mentions)
               </label>
@@ -425,7 +425,7 @@ export function CampaignRulesPanel({
                 value={clip.socialCaption || ''}
                 onChange={(e) => onUpdateClip(clip.id, { socialCaption: e.target.value })}
                 placeholder="Write post description with required #hashtags and @mentions..."
-                className="w-full rounded-lg border border-[#2A2648] bg-[#16132B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                className="w-full rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
               />
             </div>
           </div>
@@ -433,7 +433,7 @@ export function CampaignRulesPanel({
           {fixFeedback && (
             <div
               role="status"
-              className="rounded-lg border border-emerald-500/40 bg-emerald-950/35 px-3 py-1.5 text-xs text-emerald-200"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700"
             >
               {fixFeedback}
             </div>
@@ -444,12 +444,12 @@ export function CampaignRulesPanel({
             <div
               role="alertdialog"
               aria-labelledby="cmp-confirm-fix-heading"
-              className="rounded-xl border border-amber-500/50 bg-amber-950/35 p-3 space-y-2"
+              className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2"
             >
               <div className="flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <h3 id="cmp-confirm-fix-heading" className="text-xs font-semibold text-white">
+                  <h3 id="cmp-confirm-fix-heading" className="text-xs font-semibold text-[#172033]">
                     Confirm Clip Change
                   </h3>
                   <p className="text-[11px] text-amber-200/90">
@@ -461,7 +461,7 @@ export function CampaignRulesPanel({
                 <button
                   type="button"
                   onClick={() => setPendingConfirmFix(null)}
-                  className="h-7 px-2.5 rounded-lg border border-[#312C56] bg-[#141226] text-xs font-medium text-slate-200 cursor-pointer"
+                  className="h-7 px-2.5 rounded-lg border border-[#E3EAF1] bg-[#FFFFFF] text-xs font-medium text-[#172033] cursor-pointer"
                 >
                   Keep Current
                 </button>
@@ -488,25 +488,25 @@ export function CampaignRulesPanel({
               return (
                 <div
                   key={groupKey}
-                  className="rounded-xl border border-[#242042] bg-[#0E0C1D] overflow-hidden"
+                  className="rounded-xl border border-[#E3EAF1] bg-[#F5F8FC] overflow-hidden"
                 >
                   <button
                     type="button"
                     aria-expanded={!isCollapsed}
                     onClick={() => toggleGroup(groupKey)}
-                    className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#15122B] cursor-pointer"
+                    className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#FFFFFF] cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       {isCollapsed ? (
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                        <ChevronRight className="w-3.5 h-3.5 text-[#718096] shrink-0" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                        <ChevronDown className="w-3.5 h-3.5 text-[#718096] shrink-0" aria-hidden="true" />
                       )}
-                      <span className="text-xs font-semibold text-white truncate">
+                      <span className="text-xs font-semibold text-[#172033] truncate">
                         {groupInfo.title}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono tabular-nums text-slate-400 shrink-0">
+                    <span className="text-[10px] font-mono tabular-nums text-[#718096] shrink-0">
                       {groupRules.length === 0
                         ? 'None set'
                         : groupFailed > 0
@@ -516,9 +516,9 @@ export function CampaignRulesPanel({
                   </button>
 
                   {!isCollapsed && (
-                    <div className="border-t border-[#1E1A38] divide-y divide-[#1E1A38]">
+                    <div className="border-t border-[#E3EAF1] divide-y divide-[#E3EAF1]">
                       {groupRules.length === 0 ? (
-                        <p className="px-3 py-2 text-[11px] text-slate-500">
+                        <p className="px-3 py-2 text-[11px] text-[#718096]">
                           No rules configured in {groupInfo.title.replace(/^\d+\.\s*/, '')}.
                         </p>
                       ) : (
@@ -527,13 +527,13 @@ export function CampaignRulesPanel({
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                                  <span className="font-semibold text-white">{rule.name}</span>
+                                  <span className="font-semibold text-[#172033]">{rule.name}</span>
                                   <span aria-hidden="true" className="text-slate-600">
                                     ·
                                   </span>
                                   <span
                                     className={`text-[11px] font-medium ${
-                                      rule.required ? 'text-amber-300' : 'text-slate-400'
+                                      rule.required ? 'text-amber-700' : 'text-[#718096]'
                                     }`}
                                   >
                                     {rule.required ? 'Required' : 'Optional'}
@@ -543,13 +543,13 @@ export function CampaignRulesPanel({
                                       <span aria-hidden="true" className="text-slate-600">
                                         ·
                                       </span>
-                                      <span className="text-[10px] text-violet-300">
+                                      <span className="text-[10px] text-[#1599D6]">
                                         AI-assisted
                                       </span>
                                     </>
                                   )}
                                 </div>
-                                <p className="text-[11px] text-slate-300 mt-0.5">
+                                <p className="text-[11px] text-[#334155] mt-0.5">
                                   {rule.description}
                                 </p>
                               </div>
@@ -557,7 +557,7 @@ export function CampaignRulesPanel({
                               <RuleStatusIndicator status={rule.status} />
                             </div>
 
-                            <p className="text-[11px] text-slate-400 leading-snug">{rule.detail}</p>
+                            <p className="text-[11px] text-[#718096] leading-snug">{rule.detail}</p>
 
                             {(rule.suggestedFix || rule.manualConfirmable) && (
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
@@ -565,7 +565,7 @@ export function CampaignRulesPanel({
                                   <button
                                     type="button"
                                     onClick={() => handleRequestFix(rule)}
-                                    className="h-7 px-2.5 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                    className="h-7 px-2.5 rounded-md bg-[#1599D6] hover:bg-[#1184BA] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                                   >
                                     <Wrench className="w-3 h-3" aria-hidden="true" />
                                     <span>{rule.suggestedFix.label}</span>
@@ -581,8 +581,8 @@ export function CampaignRulesPanel({
                                       onClick={() => setManualMark(rule.id, 'passed')}
                                       className={`px-2 py-0.5 rounded border cursor-pointer ${
                                         clip.campaignManualRuleMarks?.[rule.id] === 'passed'
-                                          ? 'bg-emerald-600/25 border-emerald-500/50 text-emerald-300 font-semibold'
-                                          : 'bg-[#15122A] border-[#28244A] text-slate-300 hover:text-white'
+                                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700 font-semibold'
+                                          : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:text-[#172033]'
                                       }`}
                                     >
                                       Mark Passed
@@ -592,8 +592,8 @@ export function CampaignRulesPanel({
                                       onClick={() => setManualMark(rule.id, 'failed')}
                                       className={`px-2 py-0.5 rounded border cursor-pointer ${
                                         clip.campaignManualRuleMarks?.[rule.id] === 'failed'
-                                          ? 'bg-red-600/25 border-red-500/50 text-red-300 font-semibold'
-                                          : 'bg-[#15122A] border-[#28244A] text-slate-300 hover:text-white'
+                                          ? 'bg-red-50 border-red-200 text-red-700 font-semibold'
+                                          : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#334155] hover:text-[#172033]'
                                       }`}
                                     >
                                       Flag Issue
@@ -602,7 +602,7 @@ export function CampaignRulesPanel({
                                       <button
                                         type="button"
                                         onClick={() => setManualMark(rule.id, null)}
-                                        className="px-1.5 py-0.5 text-slate-400 hover:text-white cursor-pointer"
+                                        className="px-1.5 py-0.5 text-[#718096] hover:text-[#172033] cursor-pointer"
                                       >
                                         Reset
                                       </button>

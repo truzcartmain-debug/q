@@ -105,10 +105,10 @@ export const CompactNumberInput: React.FC<CompactNumberInputProps> = ({
         }}
         className={
           inputClassName ||
-          'w-12 h-5 rounded border border-[#312C56] bg-[#0F0E1E] px-1 text-right font-mono text-[10px] font-semibold text-slate-100 tabular-nums focus:border-violet-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none'
+          'w-12 h-5 rounded border border-[#E3EAF1] bg-[#F5F8FC] px-1 text-right font-mono text-[10px] font-semibold text-[#172033] tabular-nums focus:border-[#1599D6] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none'
         }
       />
-      {suffix && <span className="text-[10px] font-mono text-slate-400">{suffix}</span>}
+      {suffix && <span className="text-[10px] font-mono text-[#718096]">{suffix}</span>}
     </span>
   );
 };

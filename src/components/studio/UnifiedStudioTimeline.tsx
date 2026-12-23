@@ -685,17 +685,17 @@ export function UnifiedStudioTimeline({
       id: 'V1',
       label: 'V1',
       shortTitle: 'Main Video',
-      accentText: 'text-violet-400',
+      accentText: 'text-sky-400',
       icon: <Film className="w-3 h-3 shrink-0" aria-hidden="true" />,
-      heightClass: 'h-10',
+      heightClass: 'h-[44px] shrink-0 box-border',
     },
     {
       id: 'V2',
       label: 'V2',
       shortTitle: 'Cuts / B-Roll',
-      accentText: 'text-indigo-400',
+      accentText: 'text-sky-300',
       icon: <Layers className="w-3 h-3 shrink-0" aria-hidden="true" />,
-      heightClass: 'h-7',
+      heightClass: 'h-[32px] shrink-0 box-border',
       onAdd: addCutDecisionAtPlayhead,
       addTitle: 'Add AI Cut / Zoom marker at playhead',
     },
@@ -705,7 +705,7 @@ export function UnifiedStudioTimeline({
       shortTitle: 'Captions',
       accentText: 'text-amber-300',
       icon: <Captions className="w-3 h-3 shrink-0" aria-hidden="true" />,
-      heightClass: 'h-7',
+      heightClass: 'h-[32px] shrink-0 box-border',
       onAdd: addCaptionAtPlayhead,
       addTitle: 'Add subtitle beat at playhead',
     },
@@ -713,9 +713,9 @@ export function UnifiedStudioTimeline({
       id: 'T2',
       label: 'T2',
       shortTitle: 'Text & Hooks',
-      accentText: 'text-sky-400',
+      accentText: 'text-sky-300',
       icon: <Type className="w-3 h-3 shrink-0" aria-hidden="true" />,
-      heightClass: 'h-7',
+      heightClass: 'h-[32px] shrink-0 box-border',
       onAdd: addOverlayTextAtPlayhead,
       addTitle: 'Add on-screen text at playhead',
     },
@@ -725,7 +725,7 @@ export function UnifiedStudioTimeline({
       shortTitle: 'Original Audio',
       accentText: 'text-emerald-400',
       icon: <Volume2 className="w-3 h-3 shrink-0" aria-hidden="true" />,
-      heightClass: 'h-8',
+      heightClass: 'h-[36px] shrink-0 box-border',
     },
     {
       id: 'A2',
@@ -733,7 +733,7 @@ export function UnifiedStudioTimeline({
       shortTitle: 'Bg Music',
       accentText: 'text-teal-300',
       icon: <Music className="w-3 h-3 shrink-0" aria-hidden="true" />,
-      heightClass: 'h-6',
+      heightClass: 'h-[28px] shrink-0 box-border',
     },
     {
       id: 'A3',
@@ -741,7 +741,7 @@ export function UnifiedStudioTimeline({
       shortTitle: 'SFX Cues',
       accentText: 'text-orange-300',
       icon: <Zap className="w-3 h-3 shrink-0" aria-hidden="true" />,
-      heightClass: 'h-6',
+      heightClass: 'h-[28px] shrink-0 box-border',
       onAdd: addSfxCueAtPlayhead,
       addTitle: 'Add Whoosh SFX cue at playhead',
     },
@@ -755,17 +755,17 @@ export function UnifiedStudioTimeline({
   return (
     <section
       aria-label="Unified 7-track timeline"
-      className="w-full rounded-xl border border-[#231F3D] bg-[#0D0B1A] overflow-hidden shadow-lg shadow-black/45 flex flex-col"
+      className="w-full rounded-xl border border-[#1D283A] bg-[#111827] overflow-hidden shadow-lg shadow-black/45 flex flex-col"
     >
       {/* Unified NLE Action Toolbar */}
-      <div className="px-2.5 py-1.5 border-b border-[#1E1A36] bg-[#121024] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-2.5 py-1.5 border-b border-[#1D283A] bg-[#161F2E] flex flex-wrap items-center justify-between gap-2">
         {/* Left Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={onTogglePlay}
             title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-            className="w-7 h-7 rounded-md bg-violet-600 hover:bg-violet-500 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            className="w-7 h-7 rounded-md bg-[#1599D6] hover:bg-[#1184BA] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
             {isPlaying ? (
               <Pause className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
@@ -780,7 +780,7 @@ export function UnifiedStudioTimeline({
             onClick={onUndo}
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
-            className="w-7 h-7 rounded-md border border-[#29254A] bg-[#0B0A16] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+            className="w-7 h-7 rounded-md border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
           >
             <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -790,12 +790,12 @@ export function UnifiedStudioTimeline({
             onClick={onRedo}
             title="Redo (Ctrl+Y)"
             aria-label="Redo"
-            className="w-7 h-7 rounded-md border border-[#29254A] bg-[#0B0A16] hover:border-violet-400/50 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+            className="w-7 h-7 rounded-md border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
           >
             <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
 
-          <div className="h-4 w-px bg-[#262244] mx-0.5 hidden sm:block" aria-hidden="true" />
+          <div className="h-4 w-px bg-[#1D283A] mx-0.5 hidden sm:block" aria-hidden="true" />
 
           <button
             type="button"
@@ -808,9 +808,9 @@ export function UnifiedStudioTimeline({
                 ? 'Split video clip into 2 parts at playhead'
                 : 'Select a block or place playhead inside clip to split'
             }
-            className="h-7 px-2 rounded-md border border-[#29254A] bg-[#0B0A16] hover:border-violet-400/50 text-slate-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
+            className="h-7 px-2 rounded-md border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
           >
-            <Scissors className="w-3 h-3 text-violet-400 shrink-0" aria-hidden="true" />
+            <Scissors className="w-3 h-3 text-sky-300 shrink-0" aria-hidden="true" />
             <span>Split</span>
           </button>
 
@@ -818,7 +818,7 @@ export function UnifiedStudioTimeline({
             type="button"
             onClick={onDuplicate}
             title="Duplicate active clip"
-            className="h-7 px-2 rounded-md border border-[#29254A] bg-[#0B0A16] hover:border-violet-400/50 text-slate-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+            className="h-7 px-2 rounded-md border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-slate-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
           >
             <Copy className="w-3 h-3 text-slate-300 shrink-0" aria-hidden="true" />
             <span className="hidden md:inline">Duplicate</span>
@@ -836,14 +836,14 @@ export function UnifiedStudioTimeline({
             className={`h-7 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap transition-colors ${
               selectedItems.length > 0
                 ? 'border-red-500/60 bg-red-950/40 text-red-200 hover:bg-red-900/50'
-                : 'border-[#29254A] bg-[#0B0A16] text-slate-300 hover:border-red-500/50 hover:text-red-300'
+                : 'border-[#2A364B] bg-[#111827] text-slate-300 hover:border-red-500/50 hover:text-red-300'
             }`}
           >
             <Trash2 className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>{selectedItems.length > 0 ? `Delete (${selectedItems.length})` : 'Delete'}</span>
           </button>
 
-          <div className="h-4 w-px bg-[#262244] mx-0.5 hidden lg:block" aria-hidden="true" />
+          <div className="h-4 w-px bg-[#1D283A] mx-0.5 hidden lg:block" aria-hidden="true" />
 
           <button
             type="button"
@@ -854,7 +854,7 @@ export function UnifiedStudioTimeline({
               })
             }
             title="Set clip In point to current playhead"
-            className="hidden sm:inline-flex h-7 px-2 rounded-md border border-[#29254A] bg-[#0B0A16] hover:border-violet-400/50 text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer disabled:opacity-40 whitespace-nowrap"
+            className="hidden sm:inline-flex h-7 px-2 rounded-md border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer disabled:opacity-40 whitespace-nowrap"
           >
             Set In
           </button>
@@ -867,7 +867,7 @@ export function UnifiedStudioTimeline({
               })
             }
             title="Set clip Out point to current playhead"
-            className="hidden sm:inline-flex h-7 px-2 rounded-md border border-[#29254A] bg-[#0B0A16] hover:border-violet-400/50 text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer disabled:opacity-40 whitespace-nowrap"
+            className="hidden sm:inline-flex h-7 px-2 rounded-md border border-[#2A364B] bg-[#111827] hover:border-[#1599D6] text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer disabled:opacity-40 whitespace-nowrap"
           >
             Set Out
           </button>
@@ -876,7 +876,7 @@ export function UnifiedStudioTimeline({
             <button
               type="button"
               onClick={() => setSelectedItems([])}
-              className="h-7 px-2 rounded-md border border-violet-500/40 bg-violet-950/30 text-[11px] font-medium text-violet-200 hover:text-white cursor-pointer whitespace-nowrap"
+              className="h-7 px-2 rounded-md border border-[#1599D6]/50 bg-[#1599D6]/20 text-[11px] font-medium text-sky-300 hover:text-white cursor-pointer whitespace-nowrap"
             >
               Clear ({selectedItems.length})
             </button>
@@ -885,7 +885,7 @@ export function UnifiedStudioTimeline({
 
         {/* Center Info */}
         <div className="hidden xl:flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-300">
-          <span className="text-violet-300 font-semibold">{formatTimecode(currentTime, true)}</span>
+          <span className="text-sky-300 font-semibold">{formatTimecode(currentTime, true)}</span>
           <span className="text-slate-600">/</span>
           <span>{formatTimecode(clipDuration, true)}</span>
           <span className="text-slate-600">·</span>
@@ -903,20 +903,20 @@ export function UnifiedStudioTimeline({
             title={snapEnabled ? 'Snap grid ON (0.25s)' : 'Snap grid OFF'}
             className={`h-7 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
               snapEnabled
-                ? 'border-violet-500/60 bg-violet-950/45 text-violet-200'
-                : 'border-[#29254A] bg-[#0B0A16] text-slate-400 hover:text-white'
+                ? 'border-[#1599D6]/70 bg-[#1599D6]/20 text-sky-200'
+                : 'border-[#2A364B] bg-[#111827] text-slate-400 hover:text-white'
             }`}
           >
             <Magnet className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>Snap</span>
           </button>
 
-          <div className="flex items-center gap-1 rounded-md border border-[#29254A] bg-[#0B0A16] px-1.5 h-7">
+          <div className="flex items-center gap-1 rounded-md border border-[#2A364B] bg-[#111827] px-1.5 h-7">
             <button
               type="button"
               onClick={() => onZoomChange(1)}
               className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
-                zoom === 1 ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
+                zoom === 1 ? 'bg-[#1599D6] text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
               Fit
@@ -937,7 +937,7 @@ export function UnifiedStudioTimeline({
               step={0.5}
               value={zoom}
               onChange={(e) => onZoomChange(Number(e.target.value))}
-              className="w-12 accent-violet-500 cursor-pointer hidden sm:block"
+              className="w-12 accent-[#1599D6] cursor-pointer hidden sm:block"
             />
             <button
               type="button"
@@ -955,7 +955,7 @@ export function UnifiedStudioTimeline({
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            className="h-7 px-2 rounded-md border border-[#29254A] bg-[#0B0A16] text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer whitespace-nowrap"
+            className="h-7 px-2 rounded-md border border-[#2A364B] bg-[#111827] text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer whitespace-nowrap"
           >
             {collapsed ? 'Expand' : 'Compact'}
           </button>
@@ -963,7 +963,7 @@ export function UnifiedStudioTimeline({
           <button
             type="button"
             onClick={onOpenExportModal}
-            className="h-7 px-2.5 rounded-md bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm shadow-violet-950/60"
+            className="h-7 px-2.5 rounded-md bg-[#1599D6] hover:bg-[#1184BA] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm shadow-black/40"
           >
             <Download className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>{isExporting ? exportLabel || 'Exporting...' : 'Export'}</span>
@@ -973,13 +973,13 @@ export function UnifiedStudioTimeline({
 
       {/* Synchronized 7-Track Multitrack Timeline Area */}
       {!collapsed && (
-        <div className="flex w-full min-w-0 bg-[#090814]">
+        <div className="flex w-full min-w-0 bg-[#111827]">
           {/* Sticky Left Track Headers */}
-          <div className="w-28 sm:w-32 shrink-0 border-r border-[#1E1A36] bg-[#110F22] select-none">
+          <div className="w-28 sm:w-32 shrink-0 border-r border-[#1D283A] bg-[#111827] select-none">
             {/* Ruler spacer */}
-            <div className="h-6 px-2 border-b border-[#1D1A34] flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <div className="h-6 px-2 border-b border-[#1D283A] flex items-center justify-between text-[10px] font-mono text-slate-400">
               <span>TRACKS (7)</span>
-              <span className="text-violet-400">TIMECODE</span>
+              <span className="text-sky-300">TIMECODE</span>
             </div>
 
             {trackRowMeta.map((tr) => {
@@ -988,7 +988,7 @@ export function UnifiedStudioTimeline({
               return (
                 <div
                   key={tr.id}
-                  className={`${tr.heightClass} px-1.5 border-b border-[#1A1730] flex items-center justify-between gap-1`}
+                  className={`${tr.heightClass} px-1.5 border-b border-[#161F2E] flex items-center justify-between gap-1`}
                 >
                   <div className="flex items-center gap-1 min-w-0">
                     <span className={`text-[10px] font-mono font-bold ${tr.accentText} w-4 shrink-0`}>
@@ -1011,7 +1011,7 @@ export function UnifiedStudioTimeline({
                         disabled={locked}
                         onClick={tr.onAdd}
                         title={tr.addTitle}
-                        className="w-4 h-4 rounded text-slate-400 hover:text-white hover:bg-[#1E1A3B] flex items-center justify-center cursor-pointer disabled:opacity-30"
+                        className="w-4 h-4 rounded text-slate-400 hover:text-white hover:bg-[#1D283A] flex items-center justify-center cursor-pointer disabled:opacity-30"
                       >
                         <Plus className="w-2.5 h-2.5" aria-hidden="true" />
                       </button>
@@ -1061,7 +1061,7 @@ export function UnifiedStudioTimeline({
                   onSeekTo(toProjectTimeFromClientX(e.clientX));
                   setDragOp({ kind: 'playhead' });
                 }}
-                className="relative h-6 border-b border-[#1D1A34] bg-[#0B0A18] cursor-ew-resize"
+                className="relative h-6 border-b border-[#1D283A] bg-[#111827] cursor-ew-resize"
               >
                 {timelineTicks.map((tk, i) => (
                   <div
@@ -1071,7 +1071,7 @@ export function UnifiedStudioTimeline({
                       i === timelineTicks.length - 1 ? '-translate-x-full items-end' : ''
                     }`}
                   >
-                    <span className="h-1.5 w-px bg-[#332E5A]" />
+                    <span className="h-1.5 w-px bg-[#2A364B]" />
                     <span className="text-[9px] font-mono tabular-nums text-slate-400 px-1 leading-none pb-0.5">
                       {tk.label}
                     </span>
@@ -1081,9 +1081,9 @@ export function UnifiedStudioTimeline({
                 {/* Playhead Cap */}
                 <div
                   style={{ left: `${playheadPct}%` }}
-                  className="absolute top-0 bottom-0 w-0.5 bg-violet-400 pointer-events-none z-30"
+                  className="absolute top-0 bottom-0 w-0.5 bg-[#1599D6] pointer-events-none z-30"
                 >
-                  <span className="absolute -top-0.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-sm bg-violet-400 rotate-45 shadow" />
+                  <span className="absolute -top-0.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-sm bg-[#1599D6] rotate-45 shadow" />
                 </div>
               </div>
 
@@ -1094,9 +1094,9 @@ export function UnifiedStudioTimeline({
                   onSeekTo(toProjectTimeFromClientX(e.clientX));
                   setDragOp({ kind: 'playhead' });
                 }}
-                className={`relative h-10 border-b border-[#1A1730] bg-black overflow-hidden cursor-pointer ${
+                className={`relative h-[44px] shrink-0 box-border border-b border-[#1D283A] bg-[#070A11] overflow-hidden cursor-pointer ${
                   trackVisibility.V1 ? 'opacity-100' : 'opacity-35'
-                } ${selectedElement === 'clip' ? 'ring-1 ring-inset ring-violet-400/50' : ''}`}
+                } ${selectedElement === 'clip' ? 'ring-1 ring-inset ring-[#1599D6]/60' : ''}`}
               >
                 <div className="grid grid-cols-8 h-full w-full opacity-80 pointer-events-none">
                   {Array.from({ length: project.thumbnailCount || 8 }).map((_, idx) => (
@@ -1121,7 +1121,7 @@ export function UnifiedStudioTimeline({
                   style={{ width: `${Math.max(0, 100 - endPct)}%` }}
                 />
                 <div
-                  className="absolute inset-y-0 border-y-2 border-violet-400 bg-violet-500/10 pointer-events-none"
+                  className="absolute inset-y-0 border-y-2 border-[#1599D6] bg-[#1599D6]/20 pointer-events-none"
                   style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
                 />
 
@@ -1142,7 +1142,7 @@ export function UnifiedStudioTimeline({
                       className={`absolute top-0 h-1.5 z-20 pointer-events-none ${
                         priority
                           ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]'
-                          : 'bg-violet-400'
+                          : 'bg-[#1599D6]'
                       }`}
                     />
                   );
@@ -1162,11 +1162,11 @@ export function UnifiedStudioTimeline({
                     setDragOp({ kind: 'clip-start' });
                   }}
                   style={{ left: `calc(${startPct}% - 5px)` }}
-                  className={`absolute inset-y-0 w-2.5 bg-violet-300 z-20 flex items-center justify-center rounded-l-sm ${
+                  className={`absolute inset-y-0 w-2.5 bg-sky-300 z-20 flex items-center justify-center rounded-l-sm ${
                     trackLocks.V1 ? 'opacity-45 cursor-not-allowed' : 'hover:bg-white cursor-ew-resize'
                   }`}
                 >
-                  <span className="w-0.5 h-4 bg-[#121024] rounded-full" />
+                  <span className="w-0.5 h-4 bg-[#161F2E] rounded-full" />
                 </div>
 
                 {/* Trim End Handle */}
@@ -1183,11 +1183,11 @@ export function UnifiedStudioTimeline({
                     setDragOp({ kind: 'clip-end' });
                   }}
                   style={{ left: `calc(${endPct}% - 5px)` }}
-                  className={`absolute inset-y-0 w-2.5 bg-violet-300 z-20 flex items-center justify-center rounded-r-sm ${
+                  className={`absolute inset-y-0 w-2.5 bg-sky-300 z-20 flex items-center justify-center rounded-r-sm ${
                     trackLocks.V1 ? 'opacity-45 cursor-not-allowed' : 'hover:bg-white cursor-ew-resize'
                   }`}
                 >
-                  <span className="w-0.5 h-4 bg-[#121024] rounded-full" />
+                  <span className="w-0.5 h-4 bg-[#161F2E] rounded-full" />
                 </div>
               </div>
 
@@ -1197,14 +1197,14 @@ export function UnifiedStudioTimeline({
                   onSelectElement('clip');
                   onSeekTo(toProjectTimeFromClientX(e.clientX));
                 }}
-                className={`relative h-7 border-b border-[#1A1730] bg-[#0B0918] overflow-hidden cursor-pointer ${
+                className={`relative h-[32px] shrink-0 box-border border-b border-[#1D283A] bg-[#111827] overflow-hidden cursor-pointer ${
                   trackVisibility.V2 ? 'opacity-100' : 'opacity-35'
                 }`}
               >
                 {clip.cropMode === 'split' && clip.splitSecondaryProjectId && (
                   <div
                     style={{ left: `${startPct}%`, width: `${Math.max(1.5, endPct - startPct)}%` }}
-                    className="absolute inset-y-1 rounded bg-indigo-900/35 border border-indigo-500/35 px-1.5 flex items-center text-[9px] text-indigo-200 truncate pointer-events-none"
+                    className="absolute inset-y-1 rounded bg-[#1599D6]/20 border border-[#1599D6]/50 px-1.5 flex items-center text-[9px] text-sky-300 truncate pointer-events-none"
                   >
                     Split B-Roll Feed
                   </div>
@@ -1239,9 +1239,9 @@ export function UnifiedStudioTimeline({
                       title={`${AI_EDIT_EVENT_LABELS[dec.type]}: ${dec.label}`}
                       className={`group absolute inset-y-1 rounded px-1.5 flex items-center text-[9px] font-medium truncate border cursor-grab active:cursor-grabbing ${
                         active
-                          ? 'bg-indigo-600/85 border-white text-white z-20'
+                          ? 'bg-[#1599D6] border-white text-white z-20'
                           : enabled
-                          ? 'bg-indigo-950/75 border-indigo-400/50 text-indigo-100 hover:border-indigo-300 z-10'
+                          ? 'bg-[#1D283A] border-[#1599D6]/50 text-sky-200 hover:border-[#1599D6] z-10'
                           : 'bg-slate-900/60 border-slate-700/50 text-slate-500 line-through z-10'
                       }`}
                     >
@@ -1287,7 +1287,7 @@ export function UnifiedStudioTimeline({
                   onSelectElement('caption');
                   onSeekTo(toProjectTimeFromClientX(e.clientX));
                 }}
-                className={`relative h-7 border-b border-[#1A1730] bg-[#0B0918] overflow-hidden cursor-pointer ${
+                className={`relative h-[32px] shrink-0 box-border border-b border-[#1D283A] bg-[#111827] overflow-hidden cursor-pointer ${
                   trackVisibility.T1 ? 'opacity-100' : 'opacity-35'
                 }`}
               >
@@ -1320,10 +1320,10 @@ export function UnifiedStudioTimeline({
                       title={`${beat.text} (${formatTimecode(beat.start, true)}–${formatTimecode(beat.end, true)})`}
                       className={`absolute inset-y-1 rounded px-1.5 flex items-center text-[9px] font-semibold truncate border cursor-grab active:cursor-grabbing ${
                         active
-                          ? 'bg-violet-600 border-white text-white z-20'
+                          ? 'bg-[#1599D6] border-white text-white z-20'
                           : isLiveNow
-                          ? 'bg-violet-700/80 border-violet-300 text-white z-15'
-                          : 'bg-violet-950/75 border-violet-500/45 text-violet-100 hover:border-violet-300 z-10'
+                          ? 'bg-[#1184BA] border-sky-300/60 text-white z-15'
+                          : 'bg-[#1D283A] border-[#1599D6]/50 text-sky-200 hover:border-[#1599D6] z-10'
                       }`}
                     >
                       <span
@@ -1368,7 +1368,7 @@ export function UnifiedStudioTimeline({
                   onSelectElement('overlay');
                   onSeekTo(toProjectTimeFromClientX(e.clientX));
                 }}
-                className={`relative h-7 border-b border-[#1A1730] bg-[#0B0918] overflow-hidden cursor-pointer ${
+                className={`relative h-[32px] shrink-0 box-border border-b border-[#1D283A] bg-[#111827] overflow-hidden cursor-pointer ${
                   trackVisibility.T2 ? 'opacity-100' : 'opacity-35'
                 }`}
               >
@@ -1465,7 +1465,7 @@ export function UnifiedStudioTimeline({
                   onSelectElement('audio');
                   onSeekTo(toProjectTimeFromClientX(e.clientX));
                 }}
-                className={`relative h-8 border-b border-[#1A1730] bg-[#0B0918] px-1 flex items-center gap-[2px] overflow-hidden cursor-pointer ${
+                className={`relative h-[36px] shrink-0 box-border border-b border-[#1D283A] bg-[#111827] px-1 flex items-center gap-[2px] overflow-hidden cursor-pointer ${
                   !isMuted && trackVisibility.A1 ? 'opacity-100' : 'opacity-35'
                 } ${selectedElement === 'audio' ? 'ring-1 ring-inset ring-emerald-400/45' : ''}`}
               >
@@ -1507,7 +1507,7 @@ export function UnifiedStudioTimeline({
                   onSelectElement('audio');
                   onSeekTo(toProjectTimeFromClientX(e.clientX));
                 }}
-                className={`relative h-6 border-b border-[#1A1730] bg-[#0B0918] overflow-hidden cursor-pointer ${
+                className={`relative h-[28px] shrink-0 box-border border-b border-[#1D283A] bg-[#111827] overflow-hidden cursor-pointer ${
                   trackVisibility.A2 ? 'opacity-100' : 'opacity-35'
                 }`}
               >
@@ -1534,7 +1534,7 @@ export function UnifiedStudioTimeline({
                   onSelectElement('audio');
                   onSeekTo(toProjectTimeFromClientX(e.clientX));
                 }}
-                className={`relative h-6 bg-[#0B0918] overflow-hidden cursor-pointer ${
+                className={`relative h-[28px] shrink-0 box-border bg-[#111827] overflow-hidden cursor-pointer ${
                   trackVisibility.A3 ? 'opacity-100' : 'opacity-35'
                 }`}
               >
@@ -1590,10 +1590,10 @@ export function UnifiedStudioTimeline({
       )}
 
       {/* Selected Item Inline Editor / Quick Subtitle Strip */}
-      <div className="px-2.5 py-1.5 border-t border-[#1E1A36] bg-[#100E20] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="px-2.5 py-1.5 border-t border-[#1D283A] bg-[#111827] flex flex-wrap items-center justify-between gap-2 text-[11px]">
         {singleCaptionBeat ? (
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-            <span className="text-[10px] font-mono font-bold text-violet-300 shrink-0">
+            <span className="text-[10px] font-mono font-bold text-sky-300 shrink-0">
               T1 CAPTION
             </span>
             <input
@@ -1609,7 +1609,7 @@ export function UnifiedStudioTimeline({
                   ),
                 })
               }
-              className="flex-1 min-w-[160px] h-7 rounded-md border border-[#2C2750] bg-[#090814] px-2 text-xs text-slate-100"
+              className="flex-1 min-w-[160px] h-7 rounded-md border border-[#2A364B] bg-[#111827] px-2 text-xs text-slate-100"
             />
             <input
               type="text"
@@ -1625,7 +1625,7 @@ export function UnifiedStudioTimeline({
                   ),
                 })
               }
-              className="w-28 h-7 rounded-md border border-[#2C2750] bg-[#090814] px-2 text-xs text-amber-200"
+              className="w-28 h-7 rounded-md border border-[#2A364B] bg-[#111827] px-2 text-xs text-amber-200"
             />
             <span className="text-[10px] font-mono tabular-nums text-slate-400">
               {formatTimecode(singleCaptionBeat.start, true)}–
@@ -1646,7 +1646,7 @@ export function UnifiedStudioTimeline({
                   ),
                 })
               }
-              className="flex-1 min-w-[160px] h-7 rounded-md border border-[#2C2750] bg-[#090814] px-2 text-xs text-slate-100"
+              className="flex-1 min-w-[160px] h-7 rounded-md border border-[#2A364B] bg-[#111827] px-2 text-xs text-slate-100"
             />
             <span className="text-[10px] font-mono tabular-nums text-slate-400">
               {formatTimecode(singleOverlayItem.start, true)}–
@@ -1655,7 +1655,7 @@ export function UnifiedStudioTimeline({
           </div>
         ) : singleDecisionItem ? (
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-            <span className="text-[10px] font-mono font-bold text-indigo-300 shrink-0">
+            <span className="text-[10px] font-mono font-bold text-sky-300 shrink-0">
               V2 AI CUT
             </span>
             <span className="text-xs font-medium text-slate-200 truncate">
@@ -1673,7 +1673,7 @@ export function UnifiedStudioTimeline({
                   ),
                 })
               }
-              className="h-6 px-2 rounded border border-[#2C2750] bg-[#16132B] text-[10px] text-slate-200 hover:text-white cursor-pointer"
+              className="h-6 px-2 rounded border border-[#2A364B] bg-[#161F2E] text-[10px] text-slate-200 hover:text-white cursor-pointer"
             >
               {singleDecisionItem.enabled === false ? 'Enable' : 'Disable'}
             </button>
@@ -1706,7 +1706,7 @@ export function UnifiedStudioTimeline({
           </div>
         ) : (
           <div className="flex items-center gap-2 text-slate-400 min-w-0">
-            <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <Sparkles className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
             <span className="truncate">
               {sortedCaptions.length} captions · {sortedOverlays.length} overlays ·{' '}
               {sortedDecisions.length} AI cuts · {sortedSfx.length} SFX cues (Shift+Click multi-select,
@@ -1720,7 +1720,7 @@ export function UnifiedStudioTimeline({
             <button
               type="button"
               onClick={onTriggerSubtitleUpload}
-              className="h-7 px-2 rounded-md border border-[#29254A] bg-[#16132B] hover:border-violet-400/50 text-slate-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="h-7 px-2 rounded-md border border-[#2A364B] bg-[#161F2E] hover:border-[#1599D6] text-slate-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-3 h-3" aria-hidden="true" />
               <span>Import SRT</span>
@@ -1730,7 +1730,7 @@ export function UnifiedStudioTimeline({
             type="button"
             disabled={isSyncingCaptions}
             onClick={onSyncCaptions}
-            className="h-7 px-2.5 rounded-md bg-violet-600/90 hover:bg-violet-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="h-7 px-2.5 rounded-md bg-[#1599D6] hover:bg-[#1184BA] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw
               className={`w-3 h-3 ${isSyncingCaptions ? 'animate-spin' : ''}`}

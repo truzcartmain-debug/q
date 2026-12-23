@@ -570,7 +570,7 @@ export function StudioRightInspector({
                     videoFlipV: false,
                   })
                 }
-                className="text-[10px] font-semibold text-violet-300 hover:text-white underline cursor-pointer"
+                className="text-[10px] font-semibold text-[#1599D6] hover:text-[#172033] underline cursor-pointer"
               >
                 Reset
               </button>
@@ -578,7 +578,7 @@ export function StudioRightInspector({
           }
         >
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-slate-300">Aspect Ratio</label>
+            <label className="block text-[11px] font-medium text-[#334155]">Aspect Ratio</label>
             <div className="grid grid-cols-3 gap-1.5">
               {aspectChoices.map((opt) => (
                 <button
@@ -587,8 +587,8 @@ export function StudioRightInspector({
                   onClick={() => onUpdateClip(activeClip.id, { aspectRatio: opt.id })}
                   className={`py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer border ${
                     activeClip.aspectRatio === opt.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                      : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
                   }`}
                 >
                   {opt.label}
@@ -597,8 +597,8 @@ export function StudioRightInspector({
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
-            <label className="block text-[11px] font-medium text-slate-300">Crop &amp; Reframe</label>
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
+            <label className="block text-[11px] font-medium text-[#334155]">Crop &amp; Reframe</label>
             <div className="grid grid-cols-4 gap-1.5">
               {cropChoices.map((opt) => {
                 const isSelected =
@@ -637,8 +637,8 @@ export function StudioRightInspector({
                     }}
                     className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                       isSelected
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
                     }`}
                   >
                     {opt.label}
@@ -666,8 +666,8 @@ export function StudioRightInspector({
                 }
                 className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                   activeClip.cropMode === 'split' && activeClip.splitDirection === 'circle'
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50 hover:text-white'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6] hover:text-[#172033]'
                 }`}
               >
                 Circle
@@ -676,7 +676,7 @@ export function StudioRightInspector({
           </div>
 
           {activeClip.cropMode !== 'split' && (
-            <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#262344]">
+            <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#E3EAF1]">
               <button
                 type="button"
                 onClick={() =>
@@ -689,8 +689,8 @@ export function StudioRightInspector({
                 }
                 className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
                   activeClip.cropMode === 'fit' && Math.abs(vidZoom - 1) <= 0.02
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                 }`}
               >
                 Blur Backdrop
@@ -707,8 +707,8 @@ export function StudioRightInspector({
                 }
                 className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
                   activeClip.cropMode === 'fill' && vidZoom <= 0.82
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] text-slate-300 border-[#312C56] hover:border-violet-400/50'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                 }`}
               >
                 Black Frame (0.8x)
@@ -728,7 +728,7 @@ export function StudioRightInspector({
             <>
               {/* Pan & Zoom Quick Presets */}
               <div className="space-y-1">
-                <span className="block text-[10px] font-medium text-slate-400">Pan &amp; Zoom Focus Presets</span>
+                <span className="block text-[10px] font-medium text-[#718096]">Pan &amp; Zoom Focus Presets</span>
                 <div className="grid grid-cols-4 gap-1 text-[10px]">
                   {[
                     { label: 'Center', patch: { focusX: 0.5, focusY: 0.5, videoZoom: 1 } },
@@ -740,7 +740,7 @@ export function StudioRightInspector({
                       key={pz.label}
                       type="button"
                       onClick={() => onUpdateClip(activeClip.id, pz.patch)}
-                      className="py-1 px-1 rounded border border-[#312C56] bg-[#1B1833] hover:border-violet-400/50 text-slate-200 cursor-pointer whitespace-nowrap"
+                      className="py-1 px-1 rounded border border-[#E3EAF1] bg-[#F0F5FA] hover:border-[#1599D6] text-[#172033] cursor-pointer whitespace-nowrap"
                     >
                       {pz.label}
                     </button>
@@ -748,9 +748,9 @@ export function StudioRightInspector({
                 </div>
               </div>
 
-              <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+              <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-300">Scale (Zoom)</span>
+                  <span className="font-medium text-[#334155]">Scale (Zoom)</span>
                   <CompactNumberInput
                     ariaLabel="Video scale zoom level"
                     value={vidZoom}
@@ -770,7 +770,7 @@ export function StudioRightInspector({
                   step={0.02}
                   value={vidZoom}
                   onChange={(e) => onUpdateClip(activeClip.id, { videoZoom: Number(e.target.value) })}
-                  className="w-full accent-violet-500 cursor-pointer"
+                  className="w-full accent-[#1599D6] cursor-pointer"
                 />
                 <div className="grid grid-cols-5 gap-1 text-[10px] font-mono">
                   {[0.8, 1, 1.25, 1.5, 2].map((zOpt) => (
@@ -780,8 +780,8 @@ export function StudioRightInspector({
                       onClick={() => onUpdateClip(activeClip.id, { videoZoom: zOpt })}
                       className={`py-1 rounded border cursor-pointer whitespace-nowrap ${
                         Math.abs(vidZoom - zOpt) < 0.015
-                          ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                          : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50'
+                          ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                          : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6]'
                       }`}
                     >
                       {zOpt === 0.8 ? 'Full' : zOpt === 1 ? '1.0x' : `${zOpt}x`}
@@ -790,10 +790,10 @@ export function StudioRightInspector({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#262344]">
+              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#E3EAF1]">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-300">Position X</span>
+                    <span className="text-[#334155]">Position X</span>
                     <CompactNumberInput
                       ariaLabel="Horizontal focus percentage"
                       value={activeClip.focusX}
@@ -814,13 +814,13 @@ export function StudioRightInspector({
                     step={0.01}
                     value={activeClip.focusX}
                     onChange={(e) => onUpdateClip(activeClip.id, { focusX: Number(e.target.value) })}
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-300">Position Y</span>
+                    <span className="text-[#334155]">Position Y</span>
                     <CompactNumberInput
                       ariaLabel="Vertical focus percentage"
                       value={focusY}
@@ -841,7 +841,7 @@ export function StudioRightInspector({
                     step={0.01}
                     value={focusY}
                     onChange={(e) => onUpdateClip(activeClip.id, { focusY: Number(e.target.value) })}
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
               </div>
@@ -849,9 +849,9 @@ export function StudioRightInspector({
           )}
 
           {/* Rotation */}
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">Rotation</span>
+              <span className="font-medium text-[#334155]">Rotation</span>
               <CompactNumberInput
                 ariaLabel="Video rotation in degrees"
                 value={vidRotation}
@@ -871,7 +871,7 @@ export function StudioRightInspector({
               step={1}
               value={vidRotation}
               onChange={(e) => onUpdateClip(activeClip.id, { videoRotation: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
             <div className="grid grid-cols-4 gap-1 text-[10px] font-mono">
               {[0, -90, 90, 180].map((deg) => (
@@ -881,8 +881,8 @@ export function StudioRightInspector({
                   onClick={() => onUpdateClip(activeClip.id, { videoRotation: deg })}
                   className={`py-1 rounded border cursor-pointer ${
                     Math.round(vidRotation) === deg
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                      : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6]'
                   }`}
                 >
                   {deg}°
@@ -896,8 +896,8 @@ export function StudioRightInspector({
                 onClick={() => onUpdateClip(activeClip.id, { videoFlipH: !vidFlipH })}
                 className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                   vidFlipH
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50 hover:text-white'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6] hover:text-[#172033]'
                 }`}
               >
                 <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -909,8 +909,8 @@ export function StudioRightInspector({
                 onClick={() => onUpdateClip(activeClip.id, { videoFlipV: !vidFlipV })}
                 className={`py-1.5 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                   vidFlipV
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50 hover:text-white'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6] hover:text-[#172033]'
                 }`}
               >
                 <FlipVertical2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -941,7 +941,7 @@ export function StudioRightInspector({
                 <button
                   type="button"
                   onClick={handleTurnOffSplitScreen}
-                  className="px-2 py-0.5 rounded border border-[#312C56] bg-[#1B1833] text-[10px] font-semibold text-slate-200 hover:text-white cursor-pointer"
+                  className="px-2 py-0.5 rounded border border-[#E3EAF1] bg-[#F0F5FA] text-[10px] font-semibold text-[#172033] hover:text-[#172033] cursor-pointer"
                 >
                   Turn Off
                 </button>
@@ -958,7 +958,7 @@ export function StudioRightInspector({
                       splitBottomCrop: bottomCrop,
                     })
                   }
-                  className="px-2 py-0.5 rounded bg-violet-600 text-white text-[10px] font-semibold cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-[#1599D6] text-white text-[10px] font-semibold cursor-pointer"
                 >
                   Enable
                 </button>
@@ -975,7 +975,7 @@ export function StudioRightInspector({
                 {detectingStudioFacecam ? (
                   <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
+                  <Sparkles className="w-3 h-3 text-[#1599D6]" aria-hidden="true" />
                 )}
                 <span>{detectingStudioFacecam ? 'Scanning...' : 'Auto Detect Cam'}</span>
               </button>
@@ -1011,7 +1011,7 @@ export function StudioRightInspector({
             {(studioFacecamError ||
               activeClip.facecamDetectionStatus === 'failed' ||
               activeClip.facecamDetectionStatus === 'uncertain') && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-950/35 px-2.5 py-1.5 text-[10px] text-amber-200">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[10px] text-amber-700">
                 {studioFacecamError ||
                   activeClip.facecamDetectionWarning ||
                   'Auto-detection uncertain. Use Draw Facecam to set the webcam box directly.'}
@@ -1019,7 +1019,7 @@ export function StudioRightInspector({
             )}
 
             <div className="space-y-1">
-              <span className="block text-[10px] text-slate-400">Layout / Position</span>
+              <span className="block text-[10px] text-[#718096]">Layout / Position</span>
               <div className="grid grid-cols-5 gap-1">
                 {(
                   [
@@ -1054,8 +1054,8 @@ export function StudioRightInspector({
                     }
                     className={`py-1 rounded text-[10px] font-semibold border cursor-pointer ${
                       (activeClip.splitDirection || 'top-bottom') === dir.id
-                        ? 'bg-violet-600 border-violet-500 text-white'
-                        : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+                        ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                        : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155]'
                     }`}
                   >
                     {dir.label}
@@ -1064,7 +1064,7 @@ export function StudioRightInspector({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+            <div className="flex items-center justify-between gap-2 text-[10px] text-[#718096]">
               <span>
                 Cam: {Math.round(topCrop.x * 100)}%, {Math.round(topCrop.y * 100)}% ({topCrop.zoom.toFixed(1)}x)
               </span>
@@ -1076,7 +1076,7 @@ export function StudioRightInspector({
                     splitBottomCrop: topCrop,
                   })
                 }
-                className="inline-flex items-center gap-1 text-violet-300 hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-1 text-[#1599D6] hover:text-[#172033] cursor-pointer"
               >
                 <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                 Swap
@@ -1104,8 +1104,8 @@ export function StudioRightInspector({
                   }
                   className={`py-1.5 px-2 rounded-md text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
                     (activeClip.splitSource || 'self') === srcOpt.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                      : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                   }`}
                 >
                   {srcOpt.label}
@@ -1120,7 +1120,7 @@ export function StudioRightInspector({
                 onChange={(e) =>
                   onUpdateClip(activeClip.id, { splitSecondaryProjectId: e.target.value })
                 }
-                className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
               >
                 {otherLibraryProjects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -1142,7 +1142,7 @@ export function StudioRightInspector({
                   key={p.label}
                   type="button"
                   onClick={() => onUpdateClip(activeClip.id, { cropMode: 'split', splitTopCrop: p.cfg })}
-                  className="px-2 py-1 rounded bg-[#1B1833] border border-[#312C56] hover:border-violet-400/50 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                  className="px-2 py-1 rounded bg-[#F0F5FA] border border-[#E3EAF1] hover:border-[#1599D6] text-[10px] text-[#334155] hover:text-[#172033] cursor-pointer"
                 >
                   {p.label}
                 </button>
@@ -1150,7 +1150,7 @@ export function StudioRightInspector({
             </div>
 
             {activeClip.splitDirection === 'circle' ? (
-              <div className="space-y-2.5 pt-1 border-t border-[#262344]">
+              <div className="space-y-2.5 pt-1 border-t border-[#E3EAF1]">
                 <div className="flex flex-wrap gap-1">
                   {[
                     { label: 'Top Center', x: 50, y: 18 },
@@ -1168,7 +1168,7 @@ export function StudioRightInspector({
                           facecamCircleY: pos.y,
                         })
                       }
-                      className="px-2 py-0.5 rounded bg-[#1B1833] border border-[#312C56] hover:border-violet-400/50 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-[#F0F5FA] border border-[#E3EAF1] hover:border-[#1599D6] text-[10px] text-[#334155] hover:text-[#172033] cursor-pointer"
                     >
                       {pos.label}
                     </button>
@@ -1178,8 +1178,8 @@ export function StudioRightInspector({
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-slate-300">Circle X</span>
-                      <span className="font-mono tabular-nums text-violet-300">
+                      <span className="text-[#334155]">Circle X</span>
+                      <span className="font-mono tabular-nums text-[#1599D6]">
                         {Math.round(activeClip.facecamCircleX ?? 50)}%
                       </span>
                     </div>
@@ -1193,13 +1193,13 @@ export function StudioRightInspector({
                       onChange={(e) =>
                         onUpdateClip(activeClip.id, { facecamCircleX: Number(e.target.value) })
                       }
-                      className="w-full accent-violet-500 cursor-pointer"
+                      className="w-full accent-[#1599D6] cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-slate-300">Circle Y</span>
-                      <span className="font-mono tabular-nums text-violet-300">
+                      <span className="text-[#334155]">Circle Y</span>
+                      <span className="font-mono tabular-nums text-[#1599D6]">
                         {Math.round(activeClip.facecamCircleY ?? 18)}%
                       </span>
                     </div>
@@ -1213,7 +1213,7 @@ export function StudioRightInspector({
                       onChange={(e) =>
                         onUpdateClip(activeClip.id, { facecamCircleY: Number(e.target.value) })
                       }
-                      className="w-full accent-violet-500 cursor-pointer"
+                      className="w-full accent-[#1599D6] cursor-pointer"
                     />
                   </div>
                 </div>
@@ -1221,8 +1221,8 @@ export function StudioRightInspector({
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-slate-300">Circle Size</span>
-                      <span className="font-mono tabular-nums text-violet-300">
+                      <span className="text-[#334155]">Circle Size</span>
+                      <span className="font-mono tabular-nums text-[#1599D6]">
                         {Math.round(activeClip.facecamCircleSize ?? 38)}%
                       </span>
                     </div>
@@ -1236,13 +1236,13 @@ export function StudioRightInspector({
                       onChange={(e) =>
                         onUpdateClip(activeClip.id, { facecamCircleSize: Number(e.target.value) })
                       }
-                      className="w-full accent-violet-500 cursor-pointer"
+                      className="w-full accent-[#1599D6] cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-slate-300">Stroke Width</span>
-                      <span className="font-mono tabular-nums text-violet-300">
+                      <span className="text-[#334155]">Stroke Width</span>
+                      <span className="font-mono tabular-nums text-[#1599D6]">
                         {Math.round(activeClip.facecamBorderWidth ?? 0)}px
                       </span>
                     </div>
@@ -1256,14 +1256,14 @@ export function StudioRightInspector({
                       onChange={(e) =>
                         onUpdateClip(activeClip.id, { facecamBorderWidth: Number(e.target.value) })
                       }
-                      className="w-full accent-violet-500 cursor-pointer"
+                      className="w-full accent-[#1599D6] cursor-pointer"
                     />
                   </div>
                 </div>
 
                 {(activeClip.facecamBorderWidth ?? 0) > 0 && (
                   <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span className="text-slate-300">Stroke Color</span>
+                    <span className="text-[#334155]">Stroke Color</span>
                     <div className="flex items-center gap-1">
                       {['#ffffff', '#facc15', '#22c55e', '#ef4444', '#3b82f6', '#8b5cf6'].map((hex) => (
                         <button
@@ -1276,7 +1276,7 @@ export function StudioRightInspector({
                           style={{ backgroundColor: hex }}
                           className={`w-4 h-4 rounded-full border cursor-pointer ${
                             (activeClip.facecamBorderColor || '#ffffff').toLowerCase() === hex
-                              ? 'ring-2 ring-violet-400 border-white'
+                              ? 'ring-2 ring-[#1599D6]/35 border-white'
                               : 'border-white/25'
                           }`}
                         />
@@ -1288,16 +1288,16 @@ export function StudioRightInspector({
                         onChange={(e) =>
                           onUpdateClip(activeClip.id, { facecamBorderColor: e.target.value })
                         }
-                        className="w-6 h-5 rounded border border-[#312C56] bg-transparent cursor-pointer"
+                        className="w-6 h-5 rounded border border-[#E3EAF1] bg-transparent cursor-pointer"
                       />
                     </div>
                   </div>
                 )}
               </div>
             ) : (
-            <div className="space-y-2 pt-1 border-t border-[#262344]">
+            <div className="space-y-2 pt-1 border-t border-[#E3EAF1]">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300">Split Ratio</span>
+                <span className="text-[#334155]">Split Ratio</span>
                 <CompactNumberInput
                   ariaLabel="Split ratio percentage"
                   value={splitRatio}
@@ -1317,14 +1317,14 @@ export function StudioRightInspector({
                 step={0.01}
                 value={splitRatio}
                 onChange={(e) => onUpdateClip(activeClip.id, { splitRatio: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-300">Facecam Size</span>
-                    <span className="font-mono tabular-nums text-violet-300">
+                    <span className="text-[#334155]">Facecam Size</span>
+                    <span className="font-mono tabular-nums text-[#1599D6]">
                       {Math.round((activeClip.facecamSize ?? 1) * 100)}%
                     </span>
                   </div>
@@ -1337,13 +1337,13 @@ export function StudioRightInspector({
                     onChange={(e) =>
                       onUpdateClip(activeClip.id, { facecamSize: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-300">Section Gap</span>
-                    <span className="font-mono tabular-nums text-violet-300">
+                    <span className="text-[#334155]">Section Gap</span>
+                    <span className="font-mono tabular-nums text-[#1599D6]">
                       {Math.round(activeClip.splitSpacing ?? 0)}px
                     </span>
                   </div>
@@ -1356,7 +1356,7 @@ export function StudioRightInspector({
                     onChange={(e) =>
                       onUpdateClip(activeClip.id, { splitSpacing: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
               </div>
@@ -1364,8 +1364,8 @@ export function StudioRightInspector({
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-300">Corner Radius</span>
-                    <span className="font-mono tabular-nums text-violet-300">
+                    <span className="text-[#334155]">Corner Radius</span>
+                    <span className="font-mono tabular-nums text-[#1599D6]">
                       {Math.round(activeClip.facecamCornerRadius ?? 0)}px
                     </span>
                   </div>
@@ -1378,13 +1378,13 @@ export function StudioRightInspector({
                     onChange={(e) =>
                       onUpdateClip(activeClip.id, { facecamCornerRadius: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-300">Cam Border</span>
-                    <span className="font-mono tabular-nums text-violet-300">
+                    <span className="text-[#334155]">Cam Border</span>
+                    <span className="font-mono tabular-nums text-[#1599D6]">
                       {Math.round(activeClip.facecamBorderWidth ?? 0)}px
                     </span>
                   </div>
@@ -1397,14 +1397,14 @@ export function StudioRightInspector({
                     onChange={(e) =>
                       onUpdateClip(activeClip.id, { facecamBorderWidth: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
               </div>
 
               {(activeClip.facecamBorderWidth ?? 0) > 0 && (
                 <div className="flex items-center justify-between gap-2 text-[10px]">
-                  <span className="text-slate-300">Border Color</span>
+                  <span className="text-[#334155]">Border Color</span>
                   <input
                     type="color"
                     aria-label="Facecam border color"
@@ -1412,13 +1412,13 @@ export function StudioRightInspector({
                     onChange={(e) =>
                       onUpdateClip(activeClip.id, { facecamBorderColor: e.target.value })
                     }
-                    className="w-7 h-5 rounded border border-[#312C56] bg-transparent cursor-pointer"
+                    className="w-7 h-5 rounded border border-[#E3EAF1] bg-transparent cursor-pointer"
                   />
                 </div>
               )}
 
               <div className="flex items-center justify-between">
-                <span className="text-[11px] text-slate-300">Divider Seam Line</span>
+                <span className="text-[11px] text-[#334155]">Divider Seam Line</span>
                 <button
                   type="button"
                   role="switch"
@@ -1428,7 +1428,7 @@ export function StudioRightInspector({
                   }
                   className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
                     activeClip.splitDivider !== false
-                      ? 'bg-violet-600 border-violet-500'
+                      ? 'bg-[#1599D6] border-[#1599D6]'
                       : 'bg-slate-700 border-slate-600'
                   }`}
                 >
@@ -1443,12 +1443,12 @@ export function StudioRightInspector({
             )}
 
             {/* Main Screen (Gameplay) Size, Fit, Position & Zoom */}
-            <div className="space-y-2 pt-2 border-t border-[#262344]">
+            <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold text-slate-300 uppercase tracking-wide">
+                <span className="text-[10px] font-semibold text-[#334155] uppercase tracking-wide">
                   Main Screen
                 </span>
-                <div className="inline-flex rounded border border-[#312C56] bg-[#141226] p-0.5 text-[10px]">
+                <div className="inline-flex rounded border border-[#E3EAF1] bg-[#FFFFFF] p-0.5 text-[10px]">
                   {(
                     [
                       { id: 'cover', label: 'Full' },
@@ -1466,8 +1466,8 @@ export function StudioRightInspector({
                       }
                       className={`px-2 py-0.5 rounded cursor-pointer font-semibold ${
                         (activeClip.mainScreenFit || 'cover') === opt.id
-                          ? 'bg-violet-600 text-white'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'bg-[#1599D6] text-white'
+                          : 'text-[#718096] hover:text-[#172033]'
                       }`}
                     >
                       {opt.label}
@@ -1479,8 +1479,8 @@ export function StudioRightInspector({
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-300">Main Size</span>
-                    <span className="font-mono tabular-nums text-violet-300">
+                    <span className="text-[#334155]">Main Size</span>
+                    <span className="font-mono tabular-nums text-[#1599D6]">
                       {Math.round((activeClip.mainScreenSize ?? 1) * 100)}%
                     </span>
                   </div>
@@ -1496,13 +1496,13 @@ export function StudioRightInspector({
                         mainScreenSize: Number(e.target.value) / 100,
                       })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-300">Main Zoom</span>
-                    <span className="font-mono tabular-nums text-violet-300">
+                    <span className="text-[#334155]">Main Zoom</span>
+                    <span className="font-mono tabular-nums text-[#1599D6]">
                       {(activeClip.splitBottomCrop?.zoom ?? 1).toFixed(1)}x
                     </span>
                   </div>
@@ -1521,7 +1521,7 @@ export function StudioRightInspector({
                         },
                       })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
               </div>
@@ -1529,8 +1529,8 @@ export function StudioRightInspector({
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-300">Main X</span>
-                    <span className="font-mono tabular-nums text-violet-300">
+                    <span className="text-[#334155]">Main X</span>
+                    <span className="font-mono tabular-nums text-[#1599D6]">
                       {Math.round((activeClip.splitBottomCrop?.x ?? 0.5) * 100)}%
                     </span>
                   </div>
@@ -1549,13 +1549,13 @@ export function StudioRightInspector({
                         },
                       })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-300">Main Y</span>
-                    <span className="font-mono tabular-nums text-violet-300">
+                    <span className="text-[#334155]">Main Y</span>
+                    <span className="font-mono tabular-nums text-[#1599D6]">
                       {Math.round(activeClip.mainScreenY ?? 50)}%
                     </span>
                   </div>
@@ -1571,7 +1571,7 @@ export function StudioRightInspector({
                         mainScreenY: Number(e.target.value),
                       })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
               </div>
@@ -1600,8 +1600,8 @@ export function StudioRightInspector({
         >
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">Preview Playback Speed</span>
-              <span className="font-mono text-[11px] text-violet-300 tabular-nums">{playbackRate}x</span>
+              <span className="font-medium text-[#334155]">Preview Playback Speed</span>
+              <span className="font-mono text-[11px] text-[#1599D6] tabular-nums">{playbackRate}x</span>
             </div>
             <div className="grid grid-cols-6 gap-1 text-[10px] font-mono">
               {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
@@ -1611,8 +1611,8 @@ export function StudioRightInspector({
                   onClick={() => onPlaybackRateChange(spd)}
                   className={`py-1 rounded border cursor-pointer ${
                     Math.abs(playbackRate - spd) < 0.02
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] border-[#312C56] text-slate-300 hover:border-violet-400/50'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                      : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6]'
                   }`}
                 >
                   {spd}x
@@ -1621,9 +1621,9 @@ export function StudioRightInspector({
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">Video Opacity</span>
+              <span className="font-medium text-[#334155]">Video Opacity</span>
               <CompactNumberInput
                 ariaLabel="Video opacity percentage"
                 value={vidOpacity}
@@ -1644,7 +1644,7 @@ export function StudioRightInspector({
               step={0.05}
               value={vidOpacity}
               onChange={(e) => onUpdateClip(activeClip.id, { videoOpacity: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
         </CollapsibleToolGroup>
@@ -1659,8 +1659,8 @@ export function StudioRightInspector({
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300">Start (In)</span>
-                <span className="font-mono text-slate-200 tabular-nums">
+                <span className="text-[#334155]">Start (In)</span>
+                <span className="font-mono text-[#172033] tabular-nums">
                   {formatTimecode(activeClip.startTime, true)}
                 </span>
               </div>
@@ -1672,7 +1672,7 @@ export function StudioRightInspector({
                     onUpdateClip(activeClip.id, { startTime: nextStart });
                     onSeekTo(nextStart);
                   }}
-                  className="flex-1 py-1 rounded border border-[#312C56] bg-[#1B1833] text-[10px] font-mono text-slate-200 cursor-pointer"
+                  className="flex-1 py-1 rounded border border-[#E3EAF1] bg-[#F0F5FA] text-[10px] font-mono text-[#172033] cursor-pointer"
                 >
                   -0.5s
                 </button>
@@ -1685,7 +1685,7 @@ export function StudioRightInspector({
                     onUpdateClip(activeClip.id, { startTime: nextStart });
                     onSeekTo(nextStart);
                   }}
-                  className="flex-1 py-1 rounded border border-[#312C56] bg-[#1B1833] text-[10px] font-mono text-slate-200 cursor-pointer"
+                  className="flex-1 py-1 rounded border border-[#E3EAF1] bg-[#F0F5FA] text-[10px] font-mono text-[#172033] cursor-pointer"
                 >
                   +0.5s
                 </button>
@@ -1694,8 +1694,8 @@ export function StudioRightInspector({
 
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300">End (Out)</span>
-                <span className="font-mono text-slate-200 tabular-nums">
+                <span className="text-[#334155]">End (Out)</span>
+                <span className="font-mono text-[#172033] tabular-nums">
                   {formatTimecode(activeClip.endTime, true)}
                 </span>
               </div>
@@ -1708,7 +1708,7 @@ export function StudioRightInspector({
                     );
                     onUpdateClip(activeClip.id, { endTime: nextEnd });
                   }}
-                  className="flex-1 py-1 rounded border border-[#312C56] bg-[#1B1833] text-[10px] font-mono text-slate-200 cursor-pointer"
+                  className="flex-1 py-1 rounded border border-[#E3EAF1] bg-[#F0F5FA] text-[10px] font-mono text-[#172033] cursor-pointer"
                 >
                   -0.5s
                 </button>
@@ -1720,7 +1720,7 @@ export function StudioRightInspector({
                     );
                     onUpdateClip(activeClip.id, { endTime: nextEnd });
                   }}
-                  className="flex-1 py-1 rounded border border-[#312C56] bg-[#1B1833] text-[10px] font-mono text-slate-200 cursor-pointer"
+                  className="flex-1 py-1 rounded border border-[#E3EAF1] bg-[#F0F5FA] text-[10px] font-mono text-[#172033] cursor-pointer"
                 >
                   +0.5s
                 </button>
@@ -1792,8 +1792,8 @@ export function StudioRightInspector({
               onClick={onToggleMute}
               className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
                 isMuted
-                  ? 'bg-red-600/80 text-white border-red-500'
-                  : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+                  ? 'bg-red-600/80 text-[#172033] border-red-500'
+                  : 'bg-[#F0F5FA] text-[#172033] border-[#E3EAF1]'
               }`}
             >
               {isMuted ? 'Unmute' : 'Mute'}
@@ -1802,7 +1802,7 @@ export function StudioRightInspector({
         >
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">Main Audio Volume</span>
+              <span className="font-medium text-[#334155]">Main Audio Volume</span>
               <CompactNumberInput
                 ariaLabel="Main clip audio volume"
                 value={clipVol}
@@ -1823,14 +1823,14 @@ export function StudioRightInspector({
               step={0.05}
               value={clipVol}
               onChange={(e) => onUpdateClip(activeClip.id, { clipVolume: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#262344]">
+          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#E3EAF1]">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300">Fade In</span>
+                <span className="text-[#334155]">Fade In</span>
                 <CompactNumberInput
                   ariaLabel="Audio fade in seconds"
                   value={fadeIn}
@@ -1852,13 +1852,13 @@ export function StudioRightInspector({
                 onChange={(e) =>
                   onUpdateClip(activeClip.id, { audioFadeInSec: Number(e.target.value) })
                 }
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
 
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300">Fade Out</span>
+                <span className="text-[#334155]">Fade Out</span>
                 <CompactNumberInput
                   ariaLabel="Audio fade out seconds"
                   value={fadeOut}
@@ -1880,13 +1880,13 @@ export function StudioRightInspector({
                 onChange={(e) =>
                   onUpdateClip(activeClip.id, { audioFadeOutSec: Number(e.target.value) })
                 }
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#262344]">
-            <span className="text-[11px] font-medium text-slate-300">Profanity Bleep Censor</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E3EAF1]">
+            <span className="text-[11px] font-medium text-[#334155]">Profanity Bleep Censor</span>
             <button
               type="button"
               onClick={() =>
@@ -1894,8 +1894,8 @@ export function StudioRightInspector({
               }
               className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
                 activeClip.censorProfanity
-                  ? 'bg-violet-600 text-white border-violet-500'
-                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               {activeClip.censorProfanity ? 'Censor: ON' : 'Censor: OFF'}
@@ -1916,8 +1916,8 @@ export function StudioRightInspector({
         >
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">Noise Reduction</span>
-              <span className="font-mono text-[11px] text-slate-200 tabular-nums">
+              <span className="font-medium text-[#334155]">Noise Reduction</span>
+              <span className="font-mono text-[11px] text-[#172033] tabular-nums">
                 {Math.round(noiseRed * 100)}%
               </span>
             </div>
@@ -1929,7 +1929,7 @@ export function StudioRightInspector({
               step={0.05}
               value={noiseRed}
               onChange={(e) => onUpdateClip(activeClip.id, { noiseReduction: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
@@ -1941,8 +1941,8 @@ export function StudioRightInspector({
               }
               className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer whitespace-nowrap ${
                 activeClip.voiceEnhance
-                  ? 'bg-violet-600 text-white border-violet-500'
-                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               Voice Enhance
@@ -1954,18 +1954,18 @@ export function StudioRightInspector({
               }
               className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer whitespace-nowrap ${
                 activeClip.autoLevelAudio
-                  ? 'bg-violet-600 text-white border-violet-500'
-                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               Audio Leveling
             </button>
           </div>
 
-          <div className="space-y-1 pt-2 border-t border-[#262344]">
+          <div className="space-y-1 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">Voice Ducking (BGM)</span>
-              <span className="font-mono text-[11px] text-slate-200 tabular-nums">
+              <span className="font-medium text-[#334155]">Voice Ducking (BGM)</span>
+              <span className="font-mono text-[11px] text-[#172033] tabular-nums">
                 {Math.round(voiceDuck * 100)}%
               </span>
             </div>
@@ -1977,12 +1977,12 @@ export function StudioRightInspector({
               step={0.05}
               value={voiceDuck}
               onChange={(e) => onUpdateClip(activeClip.id, { voiceDucking: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-[#262344]">
-            <span className="text-[11px] font-medium text-slate-300">Auto Beat Sync</span>
+          <div className="flex items-center justify-between pt-2 border-t border-[#E3EAF1]">
+            <span className="text-[11px] font-medium text-[#334155]">Auto Beat Sync</span>
             <button
               type="button"
               onClick={() =>
@@ -1990,8 +1990,8 @@ export function StudioRightInspector({
               }
               className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
                 activeClip.beatSyncEnabled
-                  ? 'bg-violet-600 text-white border-violet-500'
-                  : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               {activeClip.beatSyncEnabled ? 'Beat Sync: ON' : 'Beat Sync: OFF'}
@@ -2023,8 +2023,8 @@ export function StudioRightInspector({
               }
               className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
                 musicOn
-                  ? 'bg-violet-600 text-white border-violet-500'
-                  : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155]'
               }`}
             >
               {musicOn ? 'Music: ON' : 'Music: OFF'}
@@ -2033,19 +2033,19 @@ export function StudioRightInspector({
         >
           {musicOn && musicPlan && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-mono text-slate-200 bg-[#0F0E1E] border border-[#262344] rounded-md px-2.5 py-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[#172033] bg-[#F5F8FC] border border-[#E3EAF1] rounded-md px-2.5 py-1.5">
                 <span>
                   Slice: {formatMusicClock(musicPlan.effectiveStartSec)} →{' '}
                   {formatMusicClock(musicPlan.effectiveEndSec)}
                 </span>
-                <span className="text-slate-400">
+                <span className="text-[#718096]">
                   Drop: {formatMusicClock(musicPlan.hitTrackSec)}
                 </span>
               </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-slate-300">Music Volume</span>
-                  <span className="font-mono text-slate-100 tabular-nums">
+                  <span className="font-medium text-[#334155]">Music Volume</span>
+                  <span className="font-mono text-[#172033] tabular-nums">
                     {Math.round((activeClip.backgroundMusicVolume ?? 0.42) * 100)}%
                   </span>
                 </div>
@@ -2059,13 +2059,13 @@ export function StudioRightInspector({
                   onChange={(e) =>
                     onUpdateClip(activeClip.id, { backgroundMusicVolume: Number(e.target.value) })
                   }
-                  className="w-full accent-violet-500 cursor-pointer"
+                  className="w-full accent-[#1599D6] cursor-pointer"
                 />
               </div>
             </div>
           )}
           {activeClip.uploadedAudioName && (
-            <div className="flex items-center justify-between text-[11px] text-slate-300 bg-[#0F0E1E] border border-[#262344] rounded-md px-2.5 py-1.5">
+            <div className="flex items-center justify-between text-[11px] text-[#334155] bg-[#F5F8FC] border border-[#E3EAF1] rounded-md px-2.5 py-1.5">
               <span className="truncate">Custom Bed: {activeClip.uploadedAudioName}</span>
               <button
                 type="button"
@@ -2075,7 +2075,7 @@ export function StudioRightInspector({
                     uploadedAudioUrl: undefined,
                   })
                 }
-                className="text-slate-400 hover:text-red-400 cursor-pointer shrink-0 ml-2"
+                className="text-[#718096] hover:text-red-400 cursor-pointer shrink-0 ml-2"
               >
                 Remove
               </button>
@@ -2098,8 +2098,8 @@ export function StudioRightInspector({
               onClick={() => onUpdateClip(activeClip.id, { sfxEnabled: !activeClip.sfxEnabled })}
               className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
                 activeClip.sfxEnabled
-                  ? 'bg-violet-600 text-white border-violet-500'
-                  : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155]'
               }`}
             >
               {activeClip.sfxEnabled ? 'SFX: ON' : 'SFX: OFF'}
@@ -2120,8 +2120,8 @@ export function StudioRightInspector({
                 onClick={() => onSfxIntensityChange(mode.id)}
                 className={`py-1.5 px-2 rounded text-[11px] font-medium cursor-pointer border ${
                   sfxIntensity === mode.id
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155]'
                 }`}
               >
                 {mode.label}
@@ -2131,7 +2131,7 @@ export function StudioRightInspector({
 
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-slate-200">SFX Master Volume</span>
+              <span className="font-semibold text-[#172033]">SFX Master Volume</span>
               <CompactNumberInput
                 ariaLabel="Master SFX volume"
                 value={activeClip.sfxVolume ?? 1}
@@ -2152,7 +2152,7 @@ export function StudioRightInspector({
               step={0.05}
               value={activeClip.sfxVolume ?? 1}
               onChange={(e) => onUpdateClip(activeClip.id, { sfxVolume: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
@@ -2173,15 +2173,15 @@ export function StudioRightInspector({
           </button>
 
           {(activeClip.sfxCues?.length || 0) > 0 && (
-            <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+            <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-slate-200">
+                <span className="font-semibold text-[#172033]">
                   Placed SFX Cues ({activeClip.sfxCues?.length || 0})
                 </span>
                 <button
                   type="button"
                   onClick={() => onUpdateClip(activeClip.id, { sfxCues: [] })}
-                  className="text-slate-400 hover:text-red-400 cursor-pointer"
+                  className="text-[#718096] hover:text-red-400 cursor-pointer"
                 >
                   Clear All
                 </button>
@@ -2190,7 +2190,7 @@ export function StudioRightInspector({
                 {(activeClip.sfxCues || []).map((cue) => (
                   <div
                     key={cue.id}
-                    className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1.5"
+                    className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-2 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <select
@@ -2201,7 +2201,7 @@ export function StudioRightInspector({
                           previewSfx(nextId);
                           updateSfxCue(cue.id, { sfxId: nextId });
                         }}
-                        className="flex-1 min-w-0 rounded border border-[#312C56] bg-[#141226] px-1.5 py-1 text-[11px] font-semibold text-slate-100 focus:outline-none focus:border-violet-500"
+                        className="flex-1 min-w-0 rounded border border-[#E3EAF1] bg-[#FFFFFF] px-1.5 py-1 text-[11px] font-semibold text-[#172033] focus:outline-none focus:border-[#1599D6]"
                       >
                         {SFX_CATALOG.map((s) => (
                           <option key={s.id} value={s.id}>
@@ -2212,7 +2212,7 @@ export function StudioRightInspector({
                       <button
                         type="button"
                         onClick={() => onSeekTo(cue.time)}
-                        className="px-1.5 py-1 rounded bg-[#1B1833] border border-[#312C56] text-[10px] font-mono text-slate-200 tabular-nums cursor-pointer shrink-0"
+                        className="px-1.5 py-1 rounded bg-[#F0F5FA] border border-[#E3EAF1] text-[10px] font-mono text-[#172033] tabular-nums cursor-pointer shrink-0"
                       >
                         {formatTimecode(cue.time, true)}
                       </button>
@@ -2220,7 +2220,7 @@ export function StudioRightInspector({
                         type="button"
                         aria-label="Remove SFX cue"
                         onClick={() => removeSfxCue(cue.id)}
-                        className="p-1 text-slate-400 hover:text-red-400 cursor-pointer shrink-0"
+                        className="p-1 text-[#718096] hover:text-red-400 cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3 h-3" aria-hidden="true" />
                       </button>
@@ -2234,7 +2234,7 @@ export function StudioRightInspector({
                               time: Number(Math.max(activeClip.startTime, cue.time - 0.15).toFixed(2)),
                             })
                           }
-                          className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#312C56] font-mono text-slate-300 cursor-pointer"
+                          className="px-1.5 py-0.5 rounded bg-[#F0F5FA] border border-[#E3EAF1] font-mono text-[#334155] cursor-pointer"
                         >
                           -0.15s
                         </button>
@@ -2245,7 +2245,7 @@ export function StudioRightInspector({
                               time: Number(Math.min(activeClip.endTime - 0.1, cue.time + 0.15).toFixed(2)),
                             })
                           }
-                          className="px-1.5 py-0.5 rounded bg-[#1B1833] border border-[#312C56] font-mono text-slate-300 cursor-pointer"
+                          className="px-1.5 py-0.5 rounded bg-[#F0F5FA] border border-[#E3EAF1] font-mono text-[#334155] cursor-pointer"
                         >
                           +0.15s
                         </button>
@@ -2269,8 +2269,8 @@ export function StudioRightInspector({
                             onClick={() => updateSfxCue(cue.id, { flashColor: fc.id })}
                             className={`px-1 py-0.5 rounded text-[9px] font-semibold border cursor-pointer ${
                               (cue.flashColor || 'none') === fc.id
-                                ? 'bg-violet-600 text-white border-violet-500'
-                                : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                                ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                                : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                             }`}
                           >
                             {fc.label}
@@ -2285,31 +2285,31 @@ export function StudioRightInspector({
           )}
 
           {/* Quick Soundboard */}
-          <div className="space-y-2 pt-2 border-t border-[#262344]">
+          <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => addSfxAtPlayhead('ding', 'green')}
-                className="px-2 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 text-emerald-200 text-[11px] font-semibold cursor-pointer"
+                className="px-2 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold cursor-pointer"
               >
                 Green + Ding
               </button>
               <button
                 type="button"
                 onClick={() => addSfxAtPlayhead('boom', 'red')}
-                className="px-2 py-1.5 rounded-lg border border-red-500/35 bg-red-500/10 text-red-200 text-[11px] font-semibold cursor-pointer"
+                className="px-2 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-[11px] font-semibold cursor-pointer"
               >
                 Red + Boom
               </button>
             </div>
             <div className="relative">
-              <Search className="w-3 h-3 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <Search className="w-3 h-3 text-[#718096] absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
               <input
                 type="text"
                 value={sfxSearch}
                 onChange={(e) => onSfxSearchChange(e.target.value)}
                 placeholder="Filter SFX soundboard..."
-                className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] pl-7 pr-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] pl-7 pr-2.5 py-1 text-[11px] text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
               />
             </div>
             <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5">
@@ -2324,20 +2324,20 @@ export function StudioRightInspector({
               }).map((sfx) => (
                 <div
                   key={sfx.id}
-                  className="flex items-center rounded-lg border border-[#262344] bg-[#1B1833] overflow-hidden"
+                  className="flex items-center rounded-lg border border-[#E3EAF1] bg-[#F0F5FA] overflow-hidden"
                 >
                   <button
                     type="button"
                     aria-label={`Preview ${sfx.label}`}
                     onClick={() => previewSfx(sfx.id)}
-                    className="p-1.5 text-violet-300 hover:bg-violet-600 hover:text-white border-r border-[#262344] cursor-pointer shrink-0"
+                    className="p-1.5 text-[#1599D6] hover:bg-[#1184BA] hover:text-white border-r border-[#E3EAF1] cursor-pointer shrink-0"
                   >
                     <Play className="w-3 h-3" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     onClick={() => addSfxAtPlayhead(sfx.id)}
-                    className="flex-1 text-left px-2 py-1 text-[11px] text-slate-200 hover:bg-[#252145] truncate cursor-pointer"
+                    className="flex-1 text-left px-2 py-1 text-[11px] text-[#172033] hover:bg-[#F0F5FA] truncate cursor-pointer"
                   >
                     + {sfx.label}
                   </button>
@@ -2371,8 +2371,8 @@ export function StudioRightInspector({
               onClick={toggleCaptionsEnabled}
               className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
                 activeClip.captionStyle !== 'none'
-                  ? 'bg-violet-600 text-white border-violet-500'
-                  : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#718096]'
               }`}
             >
               {activeClip.captionStyle !== 'none' ? 'ON' : 'OFF'}
@@ -2400,8 +2400,8 @@ export function StudioRightInspector({
                 }}
                 className={`px-2 py-1 rounded text-[11px] font-medium cursor-pointer border ${
                   activeSubtitleLang === lang.id
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] border-[#262344] text-slate-300'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155]'
                 }`}
               >
                 {lang.label}
@@ -2456,7 +2456,7 @@ export function StudioRightInspector({
           {captionSyncError && (
             <div
               role="alert"
-              className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] text-red-200"
+              className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700"
             >
               {captionSyncError}
             </div>
@@ -2464,7 +2464,7 @@ export function StudioRightInspector({
           {captionSyncNotice && !captionSyncError && !isSyncingCaptions && (
             <div
               role="status"
-              className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-200"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-700"
             >
               {captionSyncNotice}
             </div>
@@ -2483,15 +2483,15 @@ export function StudioRightInspector({
             </button>
           )}
 
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={selectNewColorCombosMix}
                 className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer ${
                   isNewColorCombosActive
-                    ? 'bg-violet-600 text-white border-violet-500'
-                    : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                    : 'bg-[#F0F5FA] text-[#172033] border-[#E3EAF1]'
                 }`}
               >
                 5-Color Glow Subtitles
@@ -2511,8 +2511,8 @@ export function StudioRightInspector({
               onClick={selectCinematicGlowMixAll}
               className={`w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer ${
                 isCinematicGlowMixActive
-                  ? 'bg-violet-600 text-white border-violet-500'
-                  : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                  : 'bg-[#F0F5FA] text-[#172033] border-[#E3EAF1]'
               }`}
             >
               Mix 3 Cinematic Glow Subtitles
@@ -2525,8 +2525,8 @@ export function StudioRightInspector({
                   onClick={() => onUpdateClip(activeClip.id, { captionStyle: st.id })}
                   className={`py-1.5 px-2 rounded-lg text-xs font-medium text-left border cursor-pointer ${
                     activeClip.captionStyle === st.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                      : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                   }`}
                 >
                   {st.label}
@@ -2553,7 +2553,7 @@ export function StudioRightInspector({
               onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
             />
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-200">Text Size</label>
+              <label className="block text-xs font-semibold text-[#172033]">Text Size</label>
               <div className="grid grid-cols-3 gap-1">
                 {(['sm', 'md', 'lg'] as CaptionSize[]).map((sz) => (
                   <button
@@ -2562,8 +2562,8 @@ export function StudioRightInspector({
                     onClick={() => onUpdateClip(activeClip.id, { captionSize: sz })}
                     className={`py-1.5 rounded text-[11px] uppercase cursor-pointer border ${
                       activeClip.captionSize === sz
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                     }`}
                   >
                     {sz}
@@ -2572,9 +2572,9 @@ export function StudioRightInspector({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#262344] space-y-1.5">
+            <div className="pt-2 border-t border-[#E3EAF1] space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-slate-300">Caption Box Background</span>
+                <span className="text-[11px] font-medium text-[#334155]">Caption Box Background</span>
                 <button
                   type="button"
                   role="switch"
@@ -2586,7 +2586,7 @@ export function StudioRightInspector({
                     })
                   }
                   className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
-                    capBgOn ? 'bg-violet-600 border-violet-500' : 'bg-slate-700 border-slate-600'
+                    capBgOn ? 'bg-[#1599D6] border-[#1599D6]' : 'bg-slate-700 border-slate-600'
                   }`}
                 >
                   <span
@@ -2599,8 +2599,8 @@ export function StudioRightInspector({
               {capBgOn && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-slate-400">Backdrop Opacity</span>
-                    <span className="font-mono text-slate-200 tabular-nums">
+                    <span className="text-[#718096]">Backdrop Opacity</span>
+                    <span className="font-mono text-[#172033] tabular-nums">
                       {Math.round(capBgOp * 100)}%
                     </span>
                   </div>
@@ -2614,7 +2614,7 @@ export function StudioRightInspector({
                     onChange={(e) =>
                       onUpdateClip(activeClip.id, { captionBgOpacity: Number(e.target.value) })
                     }
-                    className="w-full accent-violet-500 cursor-pointer"
+                    className="w-full accent-[#1599D6] cursor-pointer"
                   />
                 </div>
               )}
@@ -2647,8 +2647,8 @@ export function StudioRightInspector({
                       : ''
                   } ${
                     isSel
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                      : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                   }`}
                 >
                   {anim.label}
@@ -2697,8 +2697,8 @@ export function StudioRightInspector({
                 }}
                 className={`py-1 px-1 rounded text-[11px] font-medium cursor-pointer border ${
                   subtitleUploadTiming === mode.id
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] border-[#262344] text-slate-300'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155]'
                 }`}
               >
                 {mode.label}
@@ -2724,10 +2724,10 @@ export function StudioRightInspector({
             </button>
           </div>
           {subtitleUploadStatus && (
-            <p className="text-[11px] text-emerald-400 font-medium">{subtitleUploadStatus}</p>
+            <p className="text-[11px] text-emerald-700 font-medium">{subtitleUploadStatus}</p>
           )}
           {subtitleUploadError && (
-            <p className="text-[11px] text-red-400 font-medium">{subtitleUploadError}</p>
+            <p className="text-[11px] text-red-700 font-medium">{subtitleUploadError}</p>
           )}
 
           {project.transcript.length > 0 && (
@@ -2788,9 +2788,9 @@ export function StudioRightInspector({
             </button>
           )}
 
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-200">Audio Sync Offset</span>
+              <span className="font-semibold text-[#172033]">Audio Sync Offset</span>
               <CompactNumberInput
                 ariaLabel="Audio sync offset in seconds"
                 value={activeClip.captionOffset || 0}
@@ -2810,7 +2810,7 @@ export function StudioRightInspector({
               step={0.05}
               value={Math.max(-10, Math.min(10, activeClip.captionOffset || 0))}
               onChange={(e) => onUpdateClip(activeClip.id, { captionOffset: Number(e.target.value) })}
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
             <div className="grid grid-cols-5 gap-1 text-[10px] font-mono">
               {[-0.5, -0.05, 0, 0.05, 0.5].map((d) => (
@@ -2825,7 +2825,7 @@ export function StudioRightInspector({
                           : Number(Math.max(-15, Math.min(15, (activeClip.captionOffset || 0) + d)).toFixed(2)),
                     })
                   }
-                  className="py-1 rounded bg-[#1B1833] border border-[#262344] text-slate-300 cursor-pointer"
+                  className="py-1 rounded bg-[#F0F5FA] border border-[#E3EAF1] text-[#334155] cursor-pointer"
                 >
                   {d === 0 ? 'Reset' : d > 0 ? `+${d}s` : `${d}s`}
                 </button>
@@ -2859,14 +2859,14 @@ export function StudioRightInspector({
                   <div
                     key={beat.id}
                     className={`rounded-lg border p-2 space-y-1.5 ${
-                      isCurrent ? 'border-violet-500/70 bg-violet-500/12' : 'border-[#262344] bg-[#0F0E1E]'
+                      isCurrent ? 'border-[#B9E0F4] bg-[#E5F4FC]' : 'border-[#E3EAF1] bg-[#F5F8FC]'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                    <div className="flex items-center justify-between text-[10px] font-mono text-[#718096] tabular-nums">
                       <button
                         type="button"
                         onClick={() => onSeekTo(beat.start)}
-                        className="hover:text-violet-300 cursor-pointer"
+                        className="hover:text-[#1184BA] cursor-pointer"
                       >
                         {formatTimecode(beat.start, true)} → {formatTimecode(beat.end, true)}
                       </button>
@@ -2880,7 +2880,7 @@ export function StudioRightInspector({
                               captions: activeClip.captions.filter((c) => c.id !== beat.id),
                             });
                           }}
-                          className="text-slate-500 hover:text-red-400 cursor-pointer"
+                          className="text-[#718096] hover:text-red-400 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" aria-hidden="true" />
                         </button>
@@ -2909,7 +2909,7 @@ export function StudioRightInspector({
                         });
                         onUpdateClip(activeClip.id, { captions: updated });
                       }}
-                      className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                      className="w-full bg-[#FFFFFF] border border-[#E3EAF1] rounded px-2 py-1 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
                     />
 
                     {split && (
@@ -2930,7 +2930,7 @@ export function StudioRightInspector({
                               ),
                             });
                           }}
-                          className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
+                          className="w-full bg-[#FFFFFF] border border-[#E3EAF1] rounded px-2 py-1 text-[11px] text-[#172033] focus:outline-none focus:border-[#1599D6]"
                         />
                         <input
                           type="text"
@@ -2948,13 +2948,13 @@ export function StudioRightInspector({
                               ),
                             });
                           }}
-                          className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-violet-500"
+                          className="w-full bg-[#FFFFFF] border border-[#E3EAF1] rounded px-2 py-1 text-[11px] text-[#172033] focus:outline-none focus:border-[#1599D6]"
                         />
                       </div>
                     )}
 
                     <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-                      <label className="flex items-center justify-between gap-1 bg-[#141226] border border-[#312C56] rounded px-1.5 py-0.5 text-slate-400">
+                      <label className="flex items-center justify-between gap-1 bg-[#FFFFFF] border border-[#E3EAF1] rounded px-1.5 py-0.5 text-[#718096]">
                         <span>In</span>
                         <input
                           type="number"
@@ -2978,10 +2978,10 @@ export function StudioRightInspector({
                             });
                             onUpdateClip(activeClip.id, { captions: updated });
                           }}
-                          className="w-10 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+                          className="w-10 bg-transparent text-right font-mono text-[#172033] tabular-nums focus:outline-none"
                         />
                       </label>
-                      <label className="flex items-center justify-between gap-1 bg-[#141226] border border-[#312C56] rounded px-1.5 py-0.5 text-slate-400">
+                      <label className="flex items-center justify-between gap-1 bg-[#FFFFFF] border border-[#E3EAF1] rounded px-1.5 py-0.5 text-[#718096]">
                         <span>Out</span>
                         <input
                           type="number"
@@ -3005,7 +3005,7 @@ export function StudioRightInspector({
                             });
                             onUpdateClip(activeClip.id, { captions: updated });
                           }}
-                          className="w-10 bg-transparent text-right font-mono text-slate-100 tabular-nums focus:outline-none"
+                          className="w-10 bg-transparent text-right font-mono text-[#172033] tabular-nums focus:outline-none"
                         />
                       </label>
                       <input
@@ -3019,7 +3019,7 @@ export function StudioRightInspector({
                             ),
                           })
                         }
-                        className="bg-[#141226] border border-[#312C56] rounded px-1.5 py-0.5 text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                        className="bg-[#FFFFFF] border border-[#E3EAF1] rounded px-1.5 py-0.5 text-[#172033] placeholder:text-[#8493A8] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -3079,7 +3079,7 @@ export function StudioRightInspector({
             }
             className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors ${
               activeClip.onScreenTextEnabled
-                ? 'bg-violet-600 border-violet-500'
+                ? 'bg-[#1599D6] border-[#1599D6]'
                 : 'bg-slate-700 border-slate-600'
             }`}
           >
@@ -3106,8 +3106,8 @@ export function StudioRightInspector({
               onClick={() => onOnScreenAiModeChange(m.id)}
               className={`py-1.5 px-2 rounded-md text-xs font-medium border cursor-pointer ${
                 onScreenAiMode === m.id
-                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                  : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               {m.label}
@@ -3124,14 +3124,14 @@ export function StudioRightInspector({
               ? 'Target audience or vibe (e.g. programmers, college life, candid humor)'
               : 'Topic / angle (e.g. Highlight the #1 mistake)'
           }
-          className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+          className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
         />
 
-        <div className="flex items-center gap-2 rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5">
-          <Globe className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-2 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5">
+          <Globe className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
           <label
             htmlFor={langSelectId}
-            className="text-[11px] font-medium text-slate-300 shrink-0"
+            className="text-[11px] font-medium text-[#334155] shrink-0"
           >
             Language
           </label>
@@ -3143,24 +3143,24 @@ export function StudioRightInspector({
               onSubtitleLangChange(nextLang);
               onUpdateClip(activeClip.id, { subtitleLanguage: nextLang });
             }}
-            className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
+            className="flex-1 min-w-0 bg-transparent text-xs font-medium text-[#172033] focus:outline-none cursor-pointer"
           >
-            <option value="auto" className="bg-[#141226]">Auto (Match Video)</option>
-            <option value="en" className="bg-[#141226]">English</option>
-            <option value="hinglish" className="bg-[#141226]">Hinglish (Roman Hindi)</option>
-            <option value="hi" className="bg-[#141226]">Hindi (हिन्दी)</option>
-            <option value="es" className="bg-[#141226]">Spanish (Español)</option>
-            <option value="fr" className="bg-[#141226]">French (Français)</option>
-            <option value="de" className="bg-[#141226]">German (Deutsch)</option>
+            <option value="auto" className="bg-[#FFFFFF]">Auto (Match Video)</option>
+            <option value="en" className="bg-[#FFFFFF]">English</option>
+            <option value="hinglish" className="bg-[#FFFFFF]">Hinglish (Roman Hindi)</option>
+            <option value="hi" className="bg-[#FFFFFF]">Hindi (हिन्दी)</option>
+            <option value="es" className="bg-[#FFFFFF]">Spanish (Español)</option>
+            <option value="fr" className="bg-[#FFFFFF]">French (Français)</option>
+            <option value="de" className="bg-[#FFFFFF]">German (Deutsch)</option>
           </select>
         </div>
 
-        <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+        <label className="flex items-center gap-2 text-[11px] text-[#334155] cursor-pointer select-none">
           <input
             type="checkbox"
             checked={alsoGenTitleDesc}
             onChange={(e) => setAlsoGenTitleDesc(e.target.checked)}
-            className="w-3.5 h-3.5 rounded border-[#312C56] bg-[#0F0E1E] accent-sky-500 cursor-pointer"
+            className="w-3.5 h-3.5 rounded border-[#E3EAF1] bg-[#F5F8FC] accent-sky-500 cursor-pointer"
           />
           <span>Also generate video title &amp; description</span>
         </label>
@@ -3241,8 +3241,8 @@ export function StudioRightInspector({
 
         {context !== 'ai' && (
           <>
-            <div className="space-y-1.5 pt-2 border-t border-[#262344]">
-              <label className="block text-xs font-semibold text-slate-200">Overlay Style</label>
+            <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
+              <label className="block text-xs font-semibold text-[#172033]">Overlay Style</label>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
@@ -3262,8 +3262,8 @@ export function StudioRightInspector({
                     onClick={() => onUpdateClip(activeClip.id, { onScreenTextStyle: st.id })}
                     className={`py-1.5 px-2 rounded-lg text-xs font-medium text-left border cursor-pointer ${
                       (activeClip.onScreenTextStyle || 'white-box') === st.id
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                     }`}
                   >
                     {st.label}
@@ -3272,8 +3272,8 @@ export function StudioRightInspector({
               </div>
             </div>
 
-            <div className="space-y-1.5 pt-2 border-t border-[#262344]">
-              <label className="block text-xs font-semibold text-slate-200">Overlay Motion</label>
+            <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
+              <label className="block text-xs font-semibold text-[#172033]">Overlay Motion</label>
               <div className="grid grid-cols-2 gap-1">
                 {onScreenAnimationChoices.map((anim) => (
                   <button
@@ -3282,8 +3282,8 @@ export function StudioRightInspector({
                     onClick={() => onUpdateClip(activeClip.id, { onScreenTextAnimation: anim.id })}
                     className={`py-1 px-2 rounded text-[10px] font-medium border cursor-pointer whitespace-nowrap ${
                       (activeClip.onScreenTextAnimation || 'none') === anim.id
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                     }`}
                   >
                     {anim.label}
@@ -3294,10 +3294,10 @@ export function StudioRightInspector({
           </>
         )}
 
-        <div className="space-y-2 pt-2 border-t border-[#262344]">
+        <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">Size</span>
+              <span className="font-medium text-[#334155]">Size</span>
               <CompactNumberInput
                 ariaLabel="On-screen text size percentage"
                 value={curSize}
@@ -3319,15 +3319,15 @@ export function StudioRightInspector({
               onChange={(e) =>
                 onUpdateClip(activeClip.id, { onScreenTextSize: Number(e.target.value) })
               }
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300">Box Width</span>
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="text-[#334155]">Box Width</span>
+                <span className="font-mono text-[10px] text-[#718096]">
                   {curBoxW > 0 ? `${curBoxW}%` : 'Auto'}
                 </span>
               </div>
@@ -3340,13 +3340,13 @@ export function StudioRightInspector({
                 onChange={(e) =>
                   onUpdateClip(activeClip.id, { onScreenTextBoxWidth: Number(e.target.value) })
                 }
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300">Box Height</span>
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="text-[#334155]">Box Height</span>
+                <span className="font-mono text-[10px] text-[#718096]">
                   {curBoxH > 0 ? `${curBoxH}%` : 'Auto'}
                 </span>
               </div>
@@ -3359,7 +3359,7 @@ export function StudioRightInspector({
                 onChange={(e) =>
                   onUpdateClip(activeClip.id, { onScreenTextBoxHeight: Number(e.target.value) })
                 }
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
           </div>
@@ -3384,8 +3384,8 @@ export function StudioRightInspector({
                 }
                 className={`py-1 px-1.5 rounded text-[11px] font-medium border cursor-pointer ${
                   activePos === pos.id
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                 }`}
               >
                 {pos.label}
@@ -3396,8 +3396,8 @@ export function StudioRightInspector({
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-slate-400">Pos X</span>
-                <span className="font-mono text-slate-200">{curX}%</span>
+                <span className="text-[#718096]">Pos X</span>
+                <span className="font-mono text-[#172033]">{curX}%</span>
               </div>
               <input
                 type="range"
@@ -3407,13 +3407,13 @@ export function StudioRightInspector({
                 onChange={(e) =>
                   onUpdateClip(activeClip.id, { onScreenTextX: Number(e.target.value) })
                 }
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-slate-400">Pos Y</span>
-                <span className="font-mono text-slate-200">{curY}%</span>
+                <span className="text-[#718096]">Pos Y</span>
+                <span className="font-mono text-[#172033]">{curY}%</span>
               </div>
               <input
                 type="range"
@@ -3423,14 +3423,14 @@ export function StudioRightInspector({
                 onChange={(e) =>
                   onUpdateClip(activeClip.id, { onScreenTextY: Number(e.target.value) })
                 }
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
           </div>
         </div>
 
         {(activeClip.onScreenTexts?.length || 0) > 0 && (
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -3445,10 +3445,10 @@ export function StudioRightInspector({
                   });
                   onSeekTo(first.start);
                 }}
-                className="ui-btn-secondary border w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-emerald-200 hover:text-white cursor-pointer"
+                className="ui-btn-secondary border w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-emerald-700 hover:text-[#172033] cursor-pointer"
                 title="Show the first overlay text on screen"
               >
-                <Type className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <Type className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                 <span className="truncate">Push to On-Screen</span>
               </button>
               <button
@@ -3465,20 +3465,20 @@ export function StudioRightInspector({
                     },
                   });
                 }}
-                className="ui-btn-secondary border w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-violet-200 hover:text-white cursor-pointer"
+                className="ui-btn-secondary border w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-[#1599D6] hover:text-[#172033] cursor-pointer"
                 title="Send the first overlay text into the Top Hook Banner"
               >
-                <Gamepad2 className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                <Gamepad2 className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
                 <span className="truncate">Push to Hook Banner</span>
               </button>
             </div>
             {(activeClip.onScreenTexts || []).map((item, idx) => (
-              <div key={item.id} className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1">
-                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+              <div key={item.id} className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-2 space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#718096]">
                   <button
                     type="button"
                     onClick={() => onSeekTo(item.start)}
-                    className="hover:text-violet-300 cursor-pointer tabular-nums"
+                    className="hover:text-[#1184BA] cursor-pointer tabular-nums"
                   >
                     #{idx + 1} · {formatTimecode(item.start, true)} → {formatTimecode(item.end, true)}
                   </button>
@@ -3496,7 +3496,7 @@ export function StudioRightInspector({
                         });
                         onSeekTo(item.start);
                       }}
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:text-[#172033] cursor-pointer"
                       title="Show this text in On-Screen Text overlay"
                     >
                       <Type className="w-2.5 h-2.5" aria-hidden="true" />
@@ -3518,7 +3518,7 @@ export function StudioRightInspector({
                           },
                         });
                       }}
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-300 hover:text-white cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#1599D6] hover:text-[#172033] cursor-pointer"
                       title="Push this overlay text to Hook Banner"
                     >
                       <Gamepad2 className="w-2.5 h-2.5" aria-hidden="true" />
@@ -3532,7 +3532,7 @@ export function StudioRightInspector({
                           onScreenTexts: (activeClip.onScreenTexts || []).filter((t) => t.id !== item.id),
                         })
                       }
-                      className="text-slate-500 hover:text-red-400 cursor-pointer"
+                      className="text-[#718096] hover:text-red-400 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -3549,7 +3549,7 @@ export function StudioRightInspector({
                       ),
                     })
                   }
-                  className="w-full bg-[#141226] border border-[#312C56] rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
+                  className="w-full bg-[#FFFFFF] border border-[#E3EAF1] rounded px-2 py-1 text-xs text-[#172033] focus:outline-none focus:border-[#1599D6]"
                 />
               </div>
             ))}
@@ -3602,8 +3602,8 @@ export function StudioRightInspector({
                 onClick={() => onUpdateClip(activeClip.id, HIGH_QUALITY_CC_PATCH)}
                 className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
                   activeClip.colorGrade === 'ultra-4k' && (activeClip.sharpnessEdge ?? 0) >= 50
-                    ? 'bg-violet-600 text-white border-violet-500'
-                    : 'bg-[#1B1833] text-slate-200 border-[#312C56]'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                    : 'bg-[#F0F5FA] text-[#172033] border-[#E3EAF1]'
                 }`}
               >
                 4K HQ CC
@@ -3622,7 +3622,7 @@ export function StudioRightInspector({
                     ccTint: 0,
                   })
                 }
-                className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                className="text-[10px] text-[#718096] hover:text-[#172033] cursor-pointer"
               >
                 Reset
               </button>
@@ -3637,8 +3637,8 @@ export function StudioRightInspector({
                 onClick={() => onUpdateClip(activeClip.id, { colorGrade: g.id })}
                 className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
                   (activeClip.colorGrade || 'none') === g.id
-                    ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                    : 'bg-[#1B1833] text-slate-300 border-[#262344] hover:border-violet-400/50'
+                    ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                    : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1] hover:border-[#1599D6]'
                 }`}
               >
                 {g.label}
@@ -3646,7 +3646,7 @@ export function StudioRightInspector({
             ))}
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-[#262344]">
+          <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
             {[
               { key: 'ccBrightness', label: 'Brightness', min: -40, max: 40, step: 2, val: activeClip.ccBrightness ?? 0 },
               { key: 'ccContrast', label: 'Contrast', min: -40, max: 40, step: 2, val: activeClip.ccContrast ?? 0 },
@@ -3656,7 +3656,7 @@ export function StudioRightInspector({
             ].map((ctrl) => (
               <div key={ctrl.key} className="space-y-0.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-slate-300">{ctrl.label}</span>
+                  <span className="font-medium text-[#334155]">{ctrl.label}</span>
                   <CompactNumberInput
                     ariaLabel={ctrl.label}
                     value={ctrl.val}
@@ -3675,7 +3675,7 @@ export function StudioRightInspector({
                   step={ctrl.step}
                   value={ctrl.val}
                   onChange={(e) => onUpdateClip(activeClip.id, { [ctrl.key]: Number(e.target.value) })}
-                  className="w-full accent-violet-500 cursor-pointer"
+                  className="w-full accent-[#1599D6] cursor-pointer"
                 />
               </div>
             ))}
@@ -3694,8 +3694,8 @@ export function StudioRightInspector({
           <div className="grid grid-cols-2 gap-2.5">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-slate-300">Sharpness</span>
-                <span className="font-mono text-slate-200 tabular-nums">{activeClip.sharpness ?? 0}%</span>
+                <span className="font-medium text-[#334155]">Sharpness</span>
+                <span className="font-mono text-[#172033] tabular-nums">{activeClip.sharpness ?? 0}%</span>
               </div>
               <input
                 type="range"
@@ -3705,14 +3705,14 @@ export function StudioRightInspector({
                 step={5}
                 value={activeClip.sharpness ?? 0}
                 onChange={(e) => onUpdateClip(activeClip.id, { sharpness: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
 
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-slate-300">Edge Sharpness</span>
-                <span className="font-mono text-slate-200 tabular-nums">{activeClip.sharpnessEdge ?? 0}%</span>
+                <span className="font-medium text-[#334155]">Edge Sharpness</span>
+                <span className="font-mono text-[#172033] tabular-nums">{activeClip.sharpnessEdge ?? 0}%</span>
               </div>
               <input
                 type="range"
@@ -3722,19 +3722,19 @@ export function StudioRightInspector({
                 step={5}
                 value={activeClip.sharpnessEdge ?? 0}
                 onChange={(e) => onUpdateClip(activeClip.id, { sharpnessEdge: Number(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[#1599D6] cursor-pointer"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#262344]">
+          <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#E3EAF1]">
             <button
               type="button"
               onClick={() => onUpdateClip(activeClip.id, { beatPulse: !activeClip.beatPulse })}
               className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
                 activeClip.beatPulse
-                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                  : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               Beat Zoom
@@ -3744,8 +3744,8 @@ export function StudioRightInspector({
               onClick={() => onUpdateClip(activeClip.id, { impactShake: !activeClip.impactShake })}
               className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
                 activeClip.impactShake
-                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                  : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               Impact Shake
@@ -3755,8 +3755,8 @@ export function StudioRightInspector({
               onClick={() => onUpdateClip(activeClip.id, { impactFlash: !activeClip.impactFlash })}
               className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
                 activeClip.impactFlash
-                  ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                  : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                  ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                  : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               Rage Flash
@@ -3788,8 +3788,8 @@ export function StudioRightInspector({
                   }
                   className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer whitespace-nowrap ${
                     (activeClip.impactFlashMode || 'auto') === fm.id
-                      ? 'bg-violet-600 text-white border-violet-500'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                      : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                   }`}
                 >
                   {fm.label}
@@ -3798,14 +3798,21 @@ export function StudioRightInspector({
             </div>
           )}
 
-          {/* Scene Transition Insertion at Playhead */}
-          <div className="pt-2 border-t border-[#262344] space-y-1.5">
-            <span className="block text-[11px] font-medium text-slate-300">Add Transition at Playhead</span>
+          {/* Scene Transition vs On-Clip Zoom Pop */}
+          <div className="pt-2 border-t border-[#E3EAF1] space-y-2">
+            <div>
+              <span className="block text-[11px] font-semibold text-[#172033]">
+                Add Transition (Between Cuts) &amp; Zoom Pop (On Clip)
+              </span>
+              <span className="block text-[10px] text-[#718096]">
+                Dark Flash &amp; Glitch bridge clip cuts cleanly. Zoom Pop punches in on the current moment.
+              </span>
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {[
-                { label: 'Flash Cut', color: 'white' as FlashColor },
-                { label: 'Zoom Pop', color: undefined },
-                { label: 'Glitch Hit', color: 'police' as FlashColor },
+                { label: 'Dark Flash', color: 'black' as FlashColor, isZoom: false },
+                { label: 'Zoom Pop', color: undefined, isZoom: true },
+                { label: 'Glitch Cut', color: 'police' as FlashColor, isZoom: false },
               ].map((tr) => (
                 <button
                   key={tr.label}
@@ -3819,20 +3826,26 @@ export function StudioRightInspector({
                     );
                     const nextDecision: import('../../types').AiEditDecision = {
                       id: `tr_${Date.now().toString(36)}`,
-                      type: 'transition',
+                      type: tr.isZoom ? 'zoom' : 'transition',
                       label: tr.label,
-                      reason: `Manual ${tr.label} added on Effects tab`,
+                      reason: tr.isZoom
+                        ? 'On-clip Zoom Pop added on Effects tab'
+                        : `Between-cuts ${tr.label} transition added on Effects tab`,
                       startTime: startT,
-                      endTime: Number(Math.min(activeClip.endTime, startT + 0.45).toFixed(2)),
+                      endTime: Number(Math.min(activeClip.endTime, startT + 0.4).toFixed(2)),
                       flashColor: tr.color === 'none' ? undefined : tr.color,
-                      zoomScale: tr.label === 'Zoom Pop' ? 1.18 : 1.08,
+                      zoomScale: tr.isZoom ? 1.16 : 1.04,
                       enabled: true,
                     };
                     onUpdateClip(activeClip.id, {
                       aiEditDecisions: [...(activeClip.aiEditDecisions || []), nextDecision],
                     });
                   }}
-                  className="py-1.5 px-1.5 rounded-lg border border-[#312C56] bg-[#1B1833] hover:border-violet-400/50 text-[10px] font-semibold text-slate-200 cursor-pointer whitespace-nowrap"
+                  className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                    tr.isZoom
+                      ? 'border-[#B9E0F4] bg-[#E5F4FC] text-[#1599D6] hover:bg-sky-500/25'
+                      : 'border-[#E3EAF1] bg-[#F0F5FA] text-[#172033] hover:border-sky-400/50'
+                  }`}
                 >
                   + {tr.label}
                 </button>
@@ -3840,16 +3853,16 @@ export function StudioRightInspector({
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
             <div className="flex items-center justify-between">
-              <label htmlFor="pinned-tag-input" className="text-[11px] font-medium text-slate-300">
+              <label htmlFor="pinned-tag-input" className="text-[11px] font-medium text-[#334155]">
                 Pinned Bottom Tag
               </label>
               {activeClip.pinnedTag && (
                 <button
                   type="button"
                   onClick={() => onUpdateClip(activeClip.id, { pinnedTag: '' })}
-                  className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                  className="text-[10px] text-[#718096] hover:text-[#172033] cursor-pointer"
                 >
                   Clear
                 </button>
@@ -3862,7 +3875,7 @@ export function StudioRightInspector({
               value={activeClip.pinnedTag || ''}
               onChange={(e) => onUpdateClip(activeClip.id, { pinnedTag: e.target.value })}
               placeholder="e.g. GTA 6, PODCAST, LIVE CLIP"
-              className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+              className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6]"
             />
           </div>
         </CollapsibleToolGroup>
@@ -3924,8 +3937,8 @@ export function StudioRightInspector({
             onUpdate={(patch) => onUpdateClip(activeClip.id, { gamingHookBanner: patch })}
           />
 
-          <div className="space-y-1.5 pt-2 border-t border-[#262344]">
-            <span className="block text-[11px] font-medium text-slate-300">Banner Entrance Motion</span>
+          <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
+            <span className="block text-[11px] font-medium text-[#334155]">Banner Entrance Motion</span>
             <div className="grid grid-cols-3 gap-1">
               {(
                 [
@@ -3947,8 +3960,8 @@ export function StudioRightInspector({
                   }
                   className={`py-1 px-1.5 rounded text-[10px] font-medium border cursor-pointer ${
                     resolvedBanner.animation === anim.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                      : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                   }`}
                 >
                   {anim.label}
@@ -3956,8 +3969,8 @@ export function StudioRightInspector({
               ))}
             </div>
             <div className="flex items-center justify-between text-[11px] pt-1">
-              <span className="text-slate-300">Entrance Duration</span>
-              <span className="font-mono text-slate-200 tabular-nums">
+              <span className="text-[#334155]">Entrance Duration</span>
+              <span className="font-mono text-[#172033] tabular-nums">
                 {resolvedBanner.animationDuration.toFixed(2)}s
               </span>
             </div>
@@ -3973,7 +3986,7 @@ export function StudioRightInspector({
                   gamingHookBanner: { ...resolvedBanner, animationDuration: Number(e.target.value) },
                 })
               }
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-[#1599D6] cursor-pointer"
             />
           </div>
         </CollapsibleToolGroup>
@@ -4002,8 +4015,8 @@ export function StudioRightInspector({
                   onClick={() => onUpdateClip(activeClip.id, { endingEffect: ef.id })}
                   className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium border cursor-pointer ${
                     (activeClip.endingEffect || 'none') === ef.id
-                      ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                      : 'bg-[#1B1833] text-slate-300 border-[#262344]'
+                      ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                      : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                   }`}
                 >
                   {ef.label}
@@ -4011,10 +4024,10 @@ export function StudioRightInspector({
               ))}
             </div>
             {activeClip.endingEffect && activeClip.endingEffect !== 'none' && (
-              <div className="space-y-2 pt-2 border-t border-[#262344]">
+              <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
                 {activeClip.endingEffect !== 'skull' ? (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">Stamp Emoji</span>
+                    <span className="text-[11px] text-[#718096]">Stamp Emoji</span>
                     <div className="flex items-center gap-1 flex-wrap justify-end">
                       <button
                         type="button"
@@ -4035,7 +4048,7 @@ export function StudioRightInspector({
                           onUpdateClip(activeClip.id, { endingEmoji: picked.emoji.unicode });
                         }}
                         title="Auto-pick emoji matching clip mood"
-                        className="px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border bg-violet-600/25 border-violet-500/60 text-violet-100 hover:bg-violet-600 hover:text-white"
+                        className="px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border bg-[#E5F4FC] border-[#B9E0F4] text-[#1599D6] hover:bg-[#1184BA] hover:text-white"
                       >
                         Auto
                       </button>
@@ -4046,8 +4059,8 @@ export function StudioRightInspector({
                           onClick={() => onUpdateClip(activeClip.id, { endingEmoji: em })}
                           className={`px-2 py-1 rounded text-xs border cursor-pointer ${
                             (activeClip.endingEmoji || '') === em
-                              ? 'bg-violet-600 border-violet-500 text-white font-semibold'
-                              : 'bg-[#1B1833] border-[#312C56] text-slate-300'
+                              ? 'bg-[#1599D6] border-[#1599D6] text-white font-semibold'
+                              : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155]'
                           }`}
                         >
                           {em || 'None'}
@@ -4076,9 +4089,9 @@ export function StudioRightInspector({
     return (
       <div className="space-y-3 animate-ui-enter">
         {aiMode === 'offline' && (
-          <div className="rounded-xl border border-[#262344] bg-[#141226] p-3 text-[11px] text-slate-300 flex items-center justify-between gap-2">
+          <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 text-[11px] text-[#334155] flex items-center justify-between gap-2">
             <span>
-              <strong className="text-white">Offline Mode:</strong> Local heuristic pipeline active.
+              <strong className="text-[#172033]">Offline Mode:</strong> Local heuristic pipeline active.
             </span>
             <button
               type="button"
@@ -4103,7 +4116,7 @@ export function StudioRightInspector({
               type="button"
               onClick={toggleAllAiLayers}
               className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                anyAiOn ? 'bg-violet-600 text-white border-violet-500' : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                anyAiOn ? 'bg-[#1599D6] text-white border-[#1599D6]' : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
               }`}
             >
               {anyAiOn ? 'All AI: ON' : 'All AI: OFF'}
@@ -4115,7 +4128,7 @@ export function StudioRightInspector({
               type="button"
               onClick={toggleCaptionsEnabled}
               className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                subsOn ? 'bg-violet-600 border-violet-500 text-white' : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+                subsOn ? 'bg-[#1599D6] border-[#1599D6] text-white' : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#718096]'
               }`}
             >
               Subtitles: {subsOn ? 'ON' : 'OFF'}
@@ -4124,7 +4137,7 @@ export function StudioRightInspector({
               type="button"
               onClick={() => onUpdateClip(activeClip.id, { onScreenTextEnabled: !hookOn })}
               className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                hookOn ? 'bg-violet-600 border-violet-500 text-white' : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+                hookOn ? 'bg-[#1599D6] border-[#1599D6] text-white' : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#718096]'
               }`}
             >
               Overlay: {hookOn ? 'ON' : 'OFF'}
@@ -4133,7 +4146,7 @@ export function StudioRightInspector({
               type="button"
               onClick={() => onUpdateClip(activeClip.id, { sfxEnabled: !sfxOn })}
               className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
-                sfxOn ? 'bg-violet-600 border-violet-500 text-white' : 'bg-[#1B1833] border-[#312C56] text-slate-400'
+                sfxOn ? 'bg-[#1599D6] border-[#1599D6] text-white' : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#718096]'
               }`}
             >
               SFX: {sfxOn ? 'ON' : 'OFF'}
@@ -4199,17 +4212,17 @@ export function StudioRightInspector({
                     }}
                     className={`w-full text-left rounded-lg border p-2 cursor-pointer transition-all ${
                       active
-                        ? 'bg-violet-600 border-violet-500 text-white'
-                        : 'bg-[#1B1833] border-[#312C56] text-slate-200 hover:border-violet-400/50'
+                        ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                        : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#172033] hover:border-[#1599D6]'
                     }`}
                   >
                     <div className="flex items-center justify-between text-xs font-semibold">
                       <span>{styleMeta.label}</span>
                       {activeClip.aiEditStyle === styleMeta.id && (
-                        <span className="text-[10px] font-mono text-emerald-300">Applied</span>
+                        <span className="text-[10px] font-mono text-emerald-700">Applied</span>
                       )}
                     </div>
-                    <p className={`text-[10px] mt-0.5 ${active ? 'text-violet-100' : 'text-slate-400'}`}>
+                    <p className={`text-[10px] mt-0.5 ${active ? 'text-[#1599D6]' : 'text-[#718096]'}`}>
                       {styleMeta.summary}
                     </p>
                   </button>
@@ -4250,8 +4263,8 @@ export function StudioRightInspector({
                       }}
                       className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
                         (activeClip.skullFraming || 'auto') === fr.id
-                          ? 'bg-violet-600 text-white border-violet-500'
-                          : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                          ? 'bg-[#1599D6] text-white border-[#1599D6]'
+                          : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                       }`}
                     >
                       {fr.label}
@@ -4271,7 +4284,7 @@ export function StudioRightInspector({
               {isRunningAutoEdit ? 'Building AI Auto-Edit...' : 'Run AI Auto-Edit'}
             </button>
             {autoEditStatusNote && (
-              <p className="text-[11px] text-slate-200 bg-[#0F0E1E] border border-[#262344] rounded-lg p-2">
+              <p className="text-[11px] text-[#172033] bg-[#F5F8FC] border border-[#E3EAF1] rounded-lg p-2">
                 {autoEditStatusNote}
               </p>
             )}
@@ -4300,26 +4313,26 @@ export function StudioRightInspector({
                 <p className={`text-xs font-semibold ${activeHookTone.textClass}`}>
                   {activeHookTone.label} · {activeClip.hookType || activeClip.hookAnalysis?.hookType || 'Unscanned'}
                 </p>
-                <p className="text-[10px] font-mono text-slate-400 tabular-nums mt-0.5">
+                <p className="text-[10px] font-mono text-[#718096] tabular-nums mt-0.5">
                   Window: {formatTimecode(activeHookWindow.hookTimestampStart, true)} –{' '}
                   {formatTimecode(activeHookWindow.hookTimestampEnd, true)}
                 </p>
               </div>
               <div className="text-right shrink-0">
                 <div className={`text-xl font-mono font-bold tabular-nums ${activeHookTone.textClass}`}>
-                  {activeHookScore}<span className="text-[11px] text-slate-500">/100</span>
+                  {activeHookScore}<span className="text-[11px] text-[#718096]">/100</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => onSeekTo(activeHookWindow.hookTimestampStart)}
-                  className="text-[10px] font-semibold text-violet-300 hover:text-white cursor-pointer"
+                  className="text-[10px] font-semibold text-[#1599D6] hover:text-[#172033] cursor-pointer"
                 >
                   Play 2s Hook
                 </button>
               </div>
             </div>
 
-            <div className="h-1.5 rounded-full bg-[#1B1833] overflow-hidden">
+            <div className="h-1.5 rounded-full bg-[#F0F5FA] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all ${activeHookTone.barClass}`}
                 style={{ width: `${activeHookScore}%` }}
@@ -4363,21 +4376,21 @@ export function StudioRightInspector({
             )}
 
             {hookDetectorError && (
-              <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
                 {hookDetectorError}
               </p>
             )}
             {hookDetectorNote && !hookDetectorError && (
-              <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-200">
+              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-700">
                 {hookDetectorNote}
               </p>
             )}
 
             {/* Virality Score Breakdown */}
-            <div className="pt-2 border-t border-[#262344] space-y-2">
+            <div className="pt-2 border-t border-[#E3EAF1] space-y-2">
               <div className="flex items-baseline justify-between text-xs">
                 <span className={`font-semibold ${scoreTone.textClass}`}>Virality: {scoreTone.label}</span>
-                <span className="font-mono font-bold text-white tabular-nums">{activeClip.viralityScore}/100</span>
+                <span className="font-mono font-bold text-[#172033] tabular-nums">{activeClip.viralityScore}/100</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {(
@@ -4390,11 +4403,11 @@ export function StudioRightInspector({
                 ).map((m) => (
                   <div key={m.label} className="space-y-0.5">
                     <div className="flex justify-between text-[10px]">
-                      <span className="text-slate-400">{m.label}</span>
-                      <span className="font-mono text-slate-200">{m.val}</span>
+                      <span className="text-[#718096]">{m.label}</span>
+                      <span className="font-mono text-[#172033]">{m.val}</span>
                     </div>
-                    <div className="h-1 rounded-full bg-[#1B1833] overflow-hidden">
-                      <div className="h-full bg-violet-500 rounded-full" style={{ width: `${m.val}%` }} />
+                    <div className="h-1 rounded-full bg-[#F0F5FA] overflow-hidden">
+                      <div className="h-full bg-[#1599D6] rounded-full" style={{ width: `${m.val}%` }} />
                     </div>
                   </div>
                 ))}
@@ -4402,8 +4415,8 @@ export function StudioRightInspector({
             </div>
 
             {activeClip.hook && (
-              <div className="pt-2 border-t border-[#262344] space-y-1.5">
-                <p className="text-[11px] text-slate-200 bg-[#0F0E1E] border border-[#262344] rounded p-2">
+              <div className="pt-2 border-t border-[#E3EAF1] space-y-1.5">
+                <p className="text-[11px] text-[#172033] bg-[#F5F8FC] border border-[#E3EAF1] rounded p-2">
                   “{activeClip.hook}”
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -4484,16 +4497,16 @@ export function StudioRightInspector({
             >
               Viral Reaction Split (HDR + Pop + Busted)
             </button>
-            {aiTrimNote && <p className="text-[11px] text-slate-300 bg-[#0F0E1E] p-2 rounded">{aiTrimNote}</p>}
-            {aiEditNote && <p className="text-[11px] text-slate-100 bg-[#0F0E1E] border border-violet-500/40 p-2 rounded">{aiEditNote}</p>}
+            {aiTrimNote && <p className="text-[11px] text-[#334155] bg-[#F5F8FC] p-2 rounded">{aiTrimNote}</p>}
+            {aiEditNote && <p className="text-[11px] text-[#172033] bg-[#F5F8FC] border border-[#B9E0F4] p-2 rounded">{aiEditNote}</p>}
 
-            <div className="pt-2 border-t border-[#262344] space-y-2">
+            <div className="pt-2 border-t border-[#E3EAF1] space-y-2">
               <textarea
                 rows={2}
                 value={aiEditPrompt}
                 onChange={(e) => onAiEditPromptChange(e.target.value)}
                 placeholder="Ask AI to edit this clip (e.g. square 1:1 with amber captions)"
-                className="w-full rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500 resize-none"
+                className="w-full rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-[#1599D6] resize-none"
               />
               <button
                 type="button"
@@ -4505,7 +4518,7 @@ export function StudioRightInspector({
               </button>
             </div>
 
-            <div className="pt-2 border-t border-[#262344] space-y-2">
+            <div className="pt-2 border-t border-[#E3EAF1] space-y-2">
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
                 {(
                   [
@@ -4522,19 +4535,19 @@ export function StudioRightInspector({
                     onClick={() => onAiRewriteToneChange(t.id)}
                     className={`py-1 px-1 rounded text-[10px] font-medium border cursor-pointer ${
                       aiRewriteTone === t.id
-                        ? 'bg-violet-600 text-white border-violet-500 font-semibold'
-                        : 'bg-[#1B1833] text-slate-300 border-[#312C56]'
+                        ? 'bg-[#1599D6] text-white border-[#1599D6] font-semibold'
+                        : 'bg-[#F0F5FA] text-[#334155] border-[#E3EAF1]'
                     }`}
                   >
                     {t.label}
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-2 rounded-lg border border-[#312C56] bg-[#0F0E1E] px-2.5 py-1.5">
-                <Globe className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+              <div className="flex items-center gap-2 rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] px-2.5 py-1.5">
+                <Globe className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
                 <label
                   htmlFor="ai-rewriter-language-select"
-                  className="text-[10px] font-medium text-slate-300 shrink-0"
+                  className="text-[10px] font-medium text-[#334155] shrink-0"
                 >
                   Language
                 </label>
@@ -4546,15 +4559,15 @@ export function StudioRightInspector({
                     onSubtitleLangChange(nextLang);
                     onUpdateClip(activeClip.id, { subtitleLanguage: nextLang });
                   }}
-                  className="flex-1 min-w-0 bg-transparent text-[11px] font-medium text-slate-100 focus:outline-none cursor-pointer"
+                  className="flex-1 min-w-0 bg-transparent text-[11px] font-medium text-[#172033] focus:outline-none cursor-pointer"
                 >
-                  <option value="auto" className="bg-[#141226]">Auto (Match Video)</option>
-                  <option value="en" className="bg-[#141226]">English</option>
-                  <option value="hinglish" className="bg-[#141226]">Hinglish</option>
-                  <option value="hi" className="bg-[#141226]">Hindi (हिन्दी)</option>
-                  <option value="es" className="bg-[#141226]">Spanish (Español)</option>
-                  <option value="fr" className="bg-[#141226]">French (Français)</option>
-                  <option value="de" className="bg-[#141226]">German (Deutsch)</option>
+                  <option value="auto" className="bg-[#FFFFFF]">Auto (Match Video)</option>
+                  <option value="en" className="bg-[#FFFFFF]">English</option>
+                  <option value="hinglish" className="bg-[#FFFFFF]">Hinglish</option>
+                  <option value="hi" className="bg-[#FFFFFF]">Hindi (हिन्दी)</option>
+                  <option value="es" className="bg-[#FFFFFF]">Spanish (Español)</option>
+                  <option value="fr" className="bg-[#FFFFFF]">French (Français)</option>
+                  <option value="de" className="bg-[#FFFFFF]">German (Deutsch)</option>
                 </select>
               </div>
               <button
@@ -4568,9 +4581,9 @@ export function StudioRightInspector({
               {aiRewriteOptions.map((opt, idx) => {
                 const effectiveOnScreen = pickFullOnScreenText(opt.onScreenBanner, opt.title, opt.hook);
                 return (
-                  <div key={idx} className="rounded-lg border border-[#262344] bg-[#0F0E1E] p-2 space-y-1.5">
-                    <p className="text-xs font-semibold text-white">{opt.title}</p>
-                    <p className="text-[11px] text-slate-300">{effectiveOnScreen}</p>
+                  <div key={idx} className="rounded-lg border border-[#E3EAF1] bg-[#F5F8FC] p-2 space-y-1.5">
+                    <p className="text-xs font-semibold text-[#172033]">{opt.title}</p>
+                    <p className="text-[11px] text-[#334155]">{effectiveOnScreen}</p>
                     <div className="grid grid-cols-3 gap-1">
                       <button
                         type="button"
@@ -4614,7 +4627,7 @@ export function StudioRightInspector({
                             },
                           });
                         }}
-                        className="ui-btn-secondary border py-1 px-1.5 rounded text-[10px] font-semibold text-violet-200 hover:text-white cursor-pointer"
+                        className="ui-btn-secondary border py-1 px-1.5 rounded text-[10px] font-semibold text-[#1599D6] hover:text-[#172033] cursor-pointer"
                       >
                         + Hook Bar
                       </button>
@@ -4632,13 +4645,13 @@ export function StudioRightInspector({
   return (
     <aside
       aria-label="Property inspector"
-      className="border-t lg:border-t-0 lg:border-l border-[#1E1A36] bg-[#0D0B1B] flex flex-col lg:h-full lg:min-h-0"
+      className="border-t lg:border-t-0 lg:border-l border-[#E3EAF1] bg-[#F5F8FC] flex flex-col lg:h-full lg:min-h-0"
     >
       {/* Contextual Header */}
-      <div className="px-3 py-2 border-b border-[#1E1A36] bg-[#110F22] flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3 py-2 border-b border-[#E3EAF1] bg-[#F5F8FC] flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold text-white truncate">{selectedContextLabel}</p>
-          <p className="text-[10px] text-slate-400 truncate">
+          <p className="text-[11px] font-semibold text-[#172033] truncate">{selectedContextLabel}</p>
+          <p className="text-[10px] text-[#718096] truncate">
             {activeClip.title} · <span className="font-mono tabular-nums">{formatDurationLabel(clipDur)}</span>
           </p>
         </div>
@@ -4648,7 +4661,7 @@ export function StudioRightInspector({
             onClick={onClearSelectedElement}
             title="Clear timeline selection"
             aria-label="Clear timeline selection"
-            className="p-1 rounded-md border border-[#2B274B] bg-[#17142D] text-slate-300 hover:text-white cursor-pointer shrink-0"
+            className="p-1 rounded-md border border-[#E3EAF1] bg-[#FFFFFF] text-[#334155] hover:text-[#172033] cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -4659,7 +4672,7 @@ export function StudioRightInspector({
       <div
         role="tablist"
         aria-label="Inspector sections"
-        className="px-2 py-1.5 border-b border-[#1E1A36] bg-[#0B0A16] grid grid-cols-5 gap-1 shrink-0"
+        className="px-2 py-1.5 border-b border-[#E3EAF1] bg-[#F5F8FC] grid grid-cols-5 gap-1 shrink-0"
       >
         {RIGHT_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -4677,8 +4690,8 @@ export function StudioRightInspector({
               }}
               className={`py-1.5 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-all whitespace-nowrap cursor-pointer border ${
                 active
-                  ? 'bg-gradient-to-br from-violet-600 to-purple-600 border-violet-400/60 text-white font-semibold shadow-sm shadow-violet-950/60'
-                  : 'bg-[#131124] border-[#242042] text-slate-400 hover:text-white hover:border-violet-400/40'
+                  ? 'bg-gradient-to-br from-[#1599D6] to-[#1184BA] border-[#B9E0F4] text-white font-semibold shadow-sm shadow-slate-200/60'
+                  : 'bg-[#FFFFFF] border-[#E3EAF1] text-[#718096] hover:text-[#172033] hover:border-[#1599D6]'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -4691,7 +4704,7 @@ export function StudioRightInspector({
       {/* Active Tab Panel */}
       <div
         ref={scrollContainerRef}
-        className="lg:flex-1 lg:overflow-y-auto p-3 bg-[#0B0A17]"
+        className="lg:flex-1 lg:overflow-y-auto p-3 bg-[#F5F8FC]"
       >
         {activeTab === 'video' && renderVideoTab()}
         {activeTab === 'audio' && renderAudioTab()}
