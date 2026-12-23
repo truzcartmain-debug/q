@@ -14,6 +14,8 @@ import {
   addFeedbackRecord,
   getAiHuntSettings,
   getAiHuntStore,
+  getExecutionReportById,
+  getExecutionReports,
   getRemainingBenchmarkBudgetUsd,
   isAiHuntStoreHealthy,
   searchAiHuntMemory,
@@ -23,6 +25,15 @@ import {
   planTasksForVideoCategory,
   recommendModelForTask,
 } from "./aiHuntOrchestrator.ts";
+import {
+  buildLeaderboard,
+  captureRankingSnapshot,
+  isValidRankingCategory,
+  type LeaderboardSortField,
+} from "./aiHuntLeaderboard.ts";
+import {
+  getRankingSnapshots,
+} from "./aiHuntMemory.ts";
 import {
   getCapabilityRegistryCounts,
   searchRegistryModels,
@@ -88,6 +99,8 @@ export function registerAiHuntRoutes(app: Express, opts?: AiHuntRouteOptions): v
       recentJobs: store.jobs.slice(0, 12),
       recentDecisions: store.decisionMemory.slice(0, 12),
       recentBenchmarks: store.benchmarkRuns.slice(0, 10),
+      recentExecutions: getExecutionReports({ userId: getSafeUserId(_req, opts), limit: 10 }),
+      executionReportsCount: (store.executionReports || []).length,
       lastDiscoveryReport: lastReport,
       lastSuccessfulDiscoveryAt: store.lastSuccessfulDiscoveryAt,
       lastSuccessfulVerificationAt: store.lastSuccessfulVerificationAt,
@@ -145,6 +158,11 @@ export function registerAiHuntRoutes(app: Express, opts?: AiHuntRouteOptions): v
       const report = await runAiHuntDiscovery({
         providers: requestedProviders && requestedProviders.length ? requestedProviders : undefined,
       });
+      try {
+        captureRankingSnapshot("Discovery scan completed");
+      } catch {
+        // Non-fatal: discovery succeeded even if snapshot failed
+      }
       res.json({ ok: true, report, counts: getCapabilityRegistryCounts() });
     } catch (err) {
       res.status(500).json({
@@ -247,6 +265,101 @@ export function registerAiHuntRoutes(app: Express, opts?: AiHuntRouteOptions): v
     });
   });
 
+  // Full multi-category AI Leaderboard across all discovered models
+  app.get("/api/ai-hunt/leaderboard", (req: Request, res: Response) => {
+    const category = isValidRankingCategory(req.query.category)
+      ? req.query.category
+      : "global";
+    const pricingRaw = req.query.pricing;
+    const pricing =
+      pricingRaw === "free" || pricingRaw === "paid" || pricingRaw === "unknown"
+        ? pricingRaw
+        : "all";
+    const statusRaw = req.query.status;
+    const status =
+      statusRaw === "approved" ||
+      statusRaw === "benchmarked" ||
+      statusRaw === "verified" ||
+      statusRaw === "accessible" ||
+      statusRaw === "discovered" ||
+      statusRaw === "deprecated" ||
+      statusRaw === "failed"
+        ? statusRaw
+        : "all";
+    const sortByRaw = req.query.sortBy;
+    const sortBy: LeaderboardSortField =
+      sortByRaw === "rank" ||
+      sortByRaw === "score" ||
+      sortByRaw === "quality" ||
+      sortByRaw === "speed" ||
+      sortByRaw === "cost" ||
+      sortByRaw === "reliability" ||
+      sortByRaw === "name"
+        ? sortByRaw
+        : "rank";
+    const sortDir =
+      req.query.sortDir === "asc" || req.query.sortDir === "desc"
+        ? req.query.sortDir
+        : undefined;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const pageSize = Math.max(10, Math.min(200, Number(req.query.pageSize) || 50));
+
+    const data = buildLeaderboard({
+      category,
+      q: typeof req.query.q === "string" ? req.query.q : undefined,
+      provider: parseProvider(req.query.provider) || "",
+      pricing,
+      status,
+      includeDeprecated: req.query.includeDeprecated === "true",
+      includeAliases: req.query.includeAliases === "true",
+      sortBy,
+      sortDir,
+      page,
+      pageSize,
+    });
+
+    res.json({ ok: true, ...data });
+  });
+
+  app.get("/api/ai-hunt/leaderboard/snapshots", (req: Request, res: Response) => {
+    const limit = Math.max(1, Math.min(30, Number(req.query.limit) || 20));
+    const snaps = getRankingSnapshots(limit).map((s) => ({
+      id: s.id,
+      createdAt: s.createdAt,
+      reason: s.reason,
+      totalModels: s.totalModels,
+      categoriesTracked: Object.keys(s.ranksByCategory || {}).length,
+    }));
+    res.json({ ok: true, snapshots: snaps });
+  });
+
+  app.post("/api/ai-hunt/leaderboard/snapshot", (req: Request, res: Response) => {
+    const reason = sanitizeUntrustedText(
+      typeof req.body?.reason === "string" && req.body.reason.trim()
+        ? req.body.reason
+        : "Manual snapshot from AI Rankings",
+      120
+    );
+    try {
+      const snap = captureRankingSnapshot(reason);
+      res.json({
+        ok: true,
+        snapshot: {
+          id: snap.id,
+          createdAt: snap.createdAt,
+          reason: snap.reason,
+          totalModels: snap.totalModels,
+          categoriesTracked: Object.keys(snap.ranksByCategory || {}).length,
+        },
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to save ranking snapshot.",
+      });
+    }
+  });
+
   // Task recommendation & video category planning
   app.post("/api/ai-hunt/recommend", async (req: Request, res: Response) => {
     const task: AiHuntTaskType = isValidAiHuntTask(req.body?.task)
@@ -320,6 +433,11 @@ export function registerAiHuntRoutes(app: Express, opts?: AiHuntRouteOptions): v
         ownerUserId: getSafeUserId(req, opts),
       });
       const evolutionResult = evaluatePromotionFromRun(run);
+      try {
+        captureRankingSnapshot(`Benchmark completed: ${req.body.task}`);
+      } catch {
+        // Non-fatal: benchmark succeeded even if snapshot failed
+      }
       res.json({ ok: true, run, evolution: evolutionResult });
     } catch (err) {
       res.status(400).json({
@@ -509,5 +627,27 @@ export function registerAiHuntRoutes(app: Express, opts?: AiHuntRouteOptions): v
 
   app.get("/api/ai-hunt/jobs", (_req: Request, res: Response) => {
     res.json({ ok: true, jobs: getAiHuntStore().jobs.slice(0, 40) });
+  });
+
+  // Permanent AI Hunt Execution Reports (per-user isolated)
+  app.get("/api/ai-hunt/executions", (req: Request, res: Response) => {
+    const userId = getSafeUserId(req, opts);
+    const reports = getExecutionReports({
+      userId,
+      projectId: typeof req.query.projectId === "string" && req.query.projectId ? req.query.projectId : undefined,
+      aiMode: typeof req.query.aiMode === "string" && req.query.aiMode ? req.query.aiMode : undefined,
+      status: typeof req.query.status === "string" && req.query.status ? req.query.status : undefined,
+      limit: Math.max(1, Math.min(150, Number(req.query.limit) || 50)),
+    });
+    res.json({ ok: true, reports, total: reports.length });
+  });
+
+  app.get("/api/ai-hunt/executions/:id", (req: Request, res: Response) => {
+    const userId = getSafeUserId(req, opts);
+    const report = getExecutionReportById(req.params.id, userId);
+    if (!report) {
+      return res.status(404).json({ ok: false, error: "Execution report not found." });
+    }
+    res.json({ ok: true, report });
   });
 }

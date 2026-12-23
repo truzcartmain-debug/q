@@ -153,6 +153,8 @@ export interface AiHuntOverviewResponse {
     rationale: string;
   }>;
   recentBenchmarks: AiHuntBenchmarkRun[];
+  recentExecutions: AiHuntExecutionReport[];
+  executionReportsCount: number;
   lastDiscoveryReport: {
     id: string;
     completedAt: string;
@@ -246,6 +248,80 @@ export interface AiHuntEvolutionEvent {
   reason: string;
   actor: string;
   qualityDelta: number | null;
+}
+
+export interface AiHuntExecutionAttempt {
+  model: string;
+  provider: string;
+  ok: boolean;
+  status?: number;
+  errorKind?: string;
+  error?: string;
+}
+
+export interface AiHuntExecutionTaskEntry {
+  task: string;
+  selectedModel: string | null;
+  providerUsed: string | null;
+  selectionReason: string;
+  status: 'succeeded' | 'failed' | 'skipped';
+  durationMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  actualCostUsd: number | null;
+  costSource: 'provider_reported' | 'openrouter_catalog' | 'free_verified' | 'unreported';
+  fallbackUsed: boolean;
+  retriesCount: number;
+  failedAttempts: AiHuntExecutionAttempt[];
+  attempts: AiHuntExecutionAttempt[];
+  error?: string | null;
+  cached?: boolean;
+  deduped?: boolean;
+}
+
+export interface AiHuntNonAiToolStep {
+  tool: 'FFmpeg' | 'FFprobe' | 'Local Speech DSP' | 'MediaPipe' | 'Local Cache';
+  operation: string;
+  durationMs: number;
+  status: 'succeeded' | 'failed' | 'skipped';
+  details?: string;
+}
+
+export interface AiHuntExecutionReport {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  ownerUserId?: string | null;
+  aiMode: string;
+  videoMode: string;
+  videoDurationSec: number | null;
+  status: 'completed' | 'partial' | 'failed';
+  startedAt: string;
+  completedAt: string;
+  totalDurationMs: number;
+  discoveryNote: string | null;
+  orchestratorDecisions: Array<{
+    task: string;
+    recommendedModelKey: string | null;
+    reason: string;
+    orchestratorUsed: string;
+  }>;
+  tasks: AiHuntExecutionTaskEntry[];
+  nonAiTools: AiHuntNonAiToolStep[];
+  totals: {
+    totalAiCalls: number;
+    totalSucceeded: number;
+    totalFailed: number;
+    totalFallbacks: number;
+    totalRetries: number;
+    totalInputTokens: number;
+    totalOutputTokens: number;
+    totalActualCostUsd: number | null;
+    costIsComplete: boolean;
+    uniqueModelsUsed: string[];
+  };
+  learningUpdates: number;
+  error?: string | null;
 }
 
 export const aiHuntApi = {
@@ -442,4 +518,179 @@ export const aiHuntApi = {
 
   pause: () => requestJson<{ ok: boolean; settings: AiHuntSettings }>('/api/ai-hunt/pause', { method: 'POST' }),
   resume: () => requestJson<{ ok: boolean; settings: AiHuntSettings }>('/api/ai-hunt/resume', { method: 'POST' }),
+
+  getExecutions: (params?: { projectId?: string; aiMode?: string; status?: string; limit?: number }) => {
+    const search = new URLSearchParams();
+    if (params?.projectId) search.set('projectId', params.projectId);
+    if (params?.aiMode) search.set('aiMode', params.aiMode);
+    if (params?.status) search.set('status', params.status);
+    if (params?.limit) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return requestJson<{ ok: boolean; reports: AiHuntExecutionReport[]; total: number }>(
+      `/api/ai-hunt/executions${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  getExecutionById: (id: string) =>
+    requestJson<{ ok: boolean; report: AiHuntExecutionReport }>(
+      `/api/ai-hunt/executions/${encodeURIComponent(id)}`
+    ),
+
+  getLeaderboard: (params: AiHuntLeaderboardQuery = {}) => {
+    const search = new URLSearchParams();
+    if (params.category) search.set('category', params.category);
+    if (params.q) search.set('q', params.q);
+    if (params.provider) search.set('provider', params.provider);
+    if (params.pricing && params.pricing !== 'all') search.set('pricing', params.pricing);
+    if (params.status && params.status !== 'all') search.set('status', params.status);
+    if (params.includeDeprecated) search.set('includeDeprecated', 'true');
+    if (params.includeAliases) search.set('includeAliases', 'true');
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (params.page) search.set('page', String(params.page));
+    if (params.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return requestJson<AiHuntLeaderboardResponse>(
+      `/api/ai-hunt/leaderboard${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  getLeaderboardSnapshots: (limit = 20) =>
+    requestJson<{ ok: boolean; snapshots: AiHuntRankingSnapshotSummary[] }>(
+      `/api/ai-hunt/leaderboard/snapshots?limit=${limit}`
+    ),
+
+  captureLeaderboardSnapshot: (reason = 'Manual snapshot from AI Rankings') =>
+    requestJson<{ ok: boolean; snapshot: AiHuntRankingSnapshotSummary }>(
+      '/api/ai-hunt/leaderboard/snapshot',
+      { method: 'POST', body: JSON.stringify({ reason }) }
+    ),
 };
+
+export type AiHuntRankingCategory =
+  | 'global'
+  | 'overall_general'
+  | 'video_understanding'
+  | 'image_understanding'
+  | 'image_generation'
+  | 'audio_understanding'
+  | 'transcription'
+  | 'reasoning'
+  | 'coding'
+  | 'multimodal'
+  | 'video_generation'
+  | 'tts'
+  | 'embeddings'
+  | 'other';
+
+export type AiHuntLeaderboardSortField =
+  | 'rank'
+  | 'score'
+  | 'quality'
+  | 'speed'
+  | 'cost'
+  | 'reliability'
+  | 'name';
+
+export interface AiHuntLeaderboardQuery {
+  category?: AiHuntRankingCategory;
+  q?: string;
+  provider?: AiHuntProvider | '';
+  pricing?: 'all' | 'free' | 'paid' | 'unknown';
+  status?: 'all' | 'approved' | 'benchmarked' | 'verified' | 'accessible' | 'discovered' | 'deprecated' | 'failed';
+  includeDeprecated?: boolean;
+  includeAliases?: boolean;
+  sortBy?: AiHuntLeaderboardSortField;
+  sortDir?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AiHuntRankingCategoryMeta {
+  id: AiHuntRankingCategory;
+  label: string;
+  shortLabel: string;
+  description: string;
+  comparable: boolean;
+  mappedTasks: string[];
+}
+
+export interface AiHuntLeaderboardEntry {
+  rank: number | null;
+  previousRank: number | null;
+  rankDelta: number | null;
+  isNewEntry: boolean;
+  modelKey: string;
+  provider: AiHuntProvider;
+  providerLabel: string;
+  modelId: string;
+  displayName: string;
+  description: string;
+  serviceCategory: string;
+  lifecycleStatus: 'discovered' | 'accessible' | 'verified' | 'benchmarked' | 'approved' | 'deprecated' | 'failed';
+  accessibleWithKey: boolean;
+  verifiedCallable: boolean;
+  isAliasOrDuplicateOf: string | null;
+  rankingSource: 'benchmarked' | 'provisional_research' | 'not_comparable';
+  isComparableInView: boolean;
+  comparableGroup: string;
+  overallScore: number | null;
+  qualityScore: number | null;
+  provisionalQualityScore: number | null;
+  latencyMs: number | null;
+  speedScore: number | null;
+  costPerTaskUsd: number | null;
+  costEfficiencyScore: number | null;
+  reliabilityScore: number | null;
+  failureRate: number | null;
+  sampleCount: number;
+  confidence: number;
+  researchConfidence: number;
+  isFree: boolean | null;
+  promptPricePerMillionUsd: number | null;
+  completionPricePerMillionUsd: number | null;
+  contextLength: number | null;
+  releaseDate: string | null;
+  discoveredAt: string;
+  lastVerifiedAt: string | null;
+  lastBenchmarkedAt: string | null;
+  isChampion: boolean;
+  championTasks: string[];
+  isManualOverride: boolean;
+  categories: AiHuntRankingCategory[];
+  capabilitiesSummary: string[];
+}
+
+export interface AiHuntRankingSnapshotSummary {
+  id: string;
+  createdAt: string;
+  reason: string;
+  totalModels: number;
+  categoriesTracked?: number;
+}
+
+export interface AiHuntLeaderboardResponse {
+  ok: boolean;
+  category: AiHuntRankingCategory;
+  categoryMeta: AiHuntRankingCategoryMeta;
+  categories: AiHuntRankingCategoryMeta[];
+  isComparableView: boolean;
+  comparabilityNotice: string | null;
+  hasBenchmarkedModels: boolean;
+  podium: AiHuntLeaderboardEntry[];
+  items: AiHuntLeaderboardEntry[];
+  total: number;
+  totalAllDiscovered: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  categoryCounts: Record<string, number>;
+  providerCounts: Record<string, number>;
+  statusCounts: Record<string, number>;
+  pricingCounts: { free: number; paid: number; unknown: number };
+  lastSnapshotAt: string | null;
+  previousSnapshotAt: string | null;
+  snapshotsCount: number;
+  lastDiscoveryAt: string | null;
+  recentSnapshots: AiHuntRankingSnapshotSummary[];
+}

@@ -19,6 +19,7 @@ import {
   Scissors,
   SlidersHorizontal,
   Sparkles,
+  Trophy,
   UploadCloud,
   Volume2,
   VolumeX,
@@ -53,6 +54,7 @@ interface HomeLandingPageProps {
   onSelectTemplate: (selection: LandingTemplateSelection) => void;
   onOpenAuth: () => void;
   onSignOut: () => void;
+  onOpenRankings?: () => void;
 }
 
 interface DemoBeat {
@@ -192,6 +194,7 @@ export function HomeLandingPage({
   onSelectTemplate,
   onOpenAuth,
   onSignOut,
+  onOpenRankings,
 }: HomeLandingPageProps) {
   const allPresets = listAllAvailablePresets(savedPresets);
   const activeHomePreset = allPresets.find((p) => p.id === selectedUploadPresetId) || null;
@@ -374,8 +377,20 @@ export function HomeLandingPage({
           })}
         </nav>
 
-        {/* Right Actions: Sign In + Upgrade */}
+        {/* Right Actions: AI Rankings + Sign In + Upgrade */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          {onOpenRankings && (
+            <button
+              type="button"
+              onClick={onOpenRankings}
+              title="Open AI Model Rankings Leaderboard"
+              className="rankings-glow-btn inline-flex items-center gap-1.5 rounded-full border border-violet-400/45 px-3 sm:px-3.5 py-2 text-xs sm:text-[13px] font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            >
+              <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">AI Rankings</span>
+              <span className="sm:hidden">Rankings</span>
+            </button>
+          )}
           {user ? (
             <div className="relative" ref={accountMenuRef}>
               <button
@@ -476,6 +491,19 @@ export function HomeLandingPage({
               </button>
             );
           })}
+          {onOpenRankings && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenRankings();
+              }}
+              className="col-span-2 rankings-glow-btn flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-violet-400/45 text-xs font-semibold text-white cursor-pointer"
+            >
+              <Trophy className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              <span>AI Rankings Leaderboard</span>
+            </button>
+          )}
         </div>
       )}
 

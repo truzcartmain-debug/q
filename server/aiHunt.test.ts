@@ -8,12 +8,23 @@ import {
   addFeedbackRecord,
   flushAiHuntStoreNow,
   getAllRegistryModels,
+  getExecutionReportById,
+  getExecutionReports,
   getTaskAssignment,
   initAiHuntStore,
   searchAiHuntMemory,
   updateAiHuntSettings,
   upsertRegistryModel,
 } from "./aiHuntMemory.ts";
+import {
+  recordNonAiToolInSession,
+  runWithAiHuntSession,
+} from "./aiHuntSession.ts";
+import {
+  runTaskWithFallback,
+  setAiHuntPriorityProvider,
+  setAiHuntTaskExecutionListener,
+} from "./aiRouter.ts";
 import {
   createDefaultCapabilities,
   getCapabilityRegistryCounts,
@@ -36,6 +47,11 @@ import {
   promoteModel,
   rollbackTaskModel,
 } from "./aiHuntEvolution.ts";
+import {
+  buildLeaderboard,
+  captureRankingSnapshot,
+  classifyModelCategories,
+} from "./aiHuntLeaderboard.ts";
 import {
   isSafePublicHttpsUrl,
   makeModelCanonicalKey,
@@ -119,6 +135,8 @@ describe("AI Hunt end-to-end intelligence suite", () => {
   });
 
   afterEach(() => {
+    setAiHuntTaskExecutionListener(null);
+    setAiHuntPriorityProvider(null);
     for (const [k, v] of Object.entries(origEnv)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
@@ -518,5 +536,354 @@ describe("AI Hunt end-to-end intelligence suite", () => {
     if (verifyRes.model) {
       assert.equal(verifyRes.verified, false);
     }
+  });
+
+  it("8. ranks models dynamically in ai_hunt execution mode", () => {
+    const fastFree = makeTestModel({
+      provider: "openrouter",
+      modelId: "hunt-fast:free",
+      displayName: "Hunt Fast Free",
+      compatibleTasks: ["hook_detection"],
+    });
+    const slowFree = makeTestModel({
+      provider: "openrouter",
+      modelId: "hunt-slow:free",
+      displayName: "Hunt Slow Free",
+      compatibleTasks: ["hook_detection"],
+    });
+    upsertRegistryModel(fastFree);
+    upsertRegistryModel(slowFree);
+
+    const priority = getPriorityOrderForRouter("hook_detection", "ai_hunt");
+    assert.ok(priority.includes("hunt-fast:free"));
+    assert.ok(priority.includes("hunt-slow:free"));
+    assert.ok(priority.length <= 12);
+  });
+
+  it("9. records permanent AI Hunt execution reports with honest unreported costs, non-AI tools, learning updates, and per-user isolation", async () => {
+    const primary = makeTestModel({
+      provider: "gemini",
+      modelId: "gemini-helium",
+      compatibleTasks: ["video_analysis", "hook_detection"],
+    });
+    const fallback = makeTestModel({
+      provider: "openrouter",
+      modelId: "hunt-fb:free",
+      compatibleTasks: ["video_analysis", "hook_detection"],
+    });
+    upsertRegistryModel(primary);
+    upsertRegistryModel(fallback);
+
+    const { report } = await runWithAiHuntSession(
+      {
+        projectId: "proj-1",
+        projectTitle: "Streamer Highlights",
+        ownerUserId: "alice",
+        aiMode: "ai_hunt",
+        videoMode: "gaming-hook",
+        videoDurationSec: 120,
+      },
+      async (session) => {
+        session.setDiscoveryNote("Registry fresh (<6h old).");
+        session.recordDecision({
+          task: "video_analysis",
+          recommendedModelKey: primary.canonicalKey,
+          reason: "Highest compatibility score for gaming video analysis.",
+          orchestratorUsed: "ai_hunt_ranker",
+        });
+
+        recordNonAiToolInSession({
+          tool: "FFmpeg",
+          operation: "Extract keyframes",
+          durationMs: 320,
+          status: "succeeded",
+          details: "16 keyframes extracted",
+        });
+        recordNonAiToolInSession({
+          tool: "Local Speech DSP",
+          operation: "detectSpeechIntervals",
+          durationMs: 85,
+          status: "succeeded",
+          details: "12 speech segments",
+        });
+
+        // Unreported cost + fallback + retry
+        session.recordTaskOutcome({
+          task: "video_analysis",
+          mode: "ai_hunt",
+          modelUsed: "hunt-fb:free",
+          providerUsed: "openrouter",
+          status: "succeeded",
+          durationMs: 1450,
+          inputTokens: 1200,
+          outputTokens: 450,
+          fallbackUsed: true,
+          attempts: [
+            { model: "gemini-helium", provider: "gemini", ok: false, status: 429, errorKind: "rate_limit", error: "Quota hit" },
+            { model: "hunt-fb:free", provider: "openrouter", ok: true },
+          ],
+        });
+        return { ok: true };
+      }
+    );
+
+    assert.equal(report.status, "completed");
+    assert.equal(report.totals.totalAiCalls, 1);
+    assert.equal(report.totals.totalSucceeded, 1);
+    assert.equal(report.totals.totalFallbacks, 1);
+    assert.equal(report.totals.totalRetries, 1);
+    assert.equal(report.totals.totalInputTokens, 1200);
+    assert.equal(report.totals.totalOutputTokens, 450);
+    assert.equal(report.totals.totalActualCostUsd, null, "Unreported cost must remain null, never fake $0");
+    assert.equal(report.totals.costIsComplete, false);
+    assert.equal(report.tasks[0].costSource, "unreported");
+    assert.equal(report.nonAiTools.length, 2);
+    assert.equal(report.learningUpdates, 1);
+
+    // Verify persistence across simulated restart + per-user isolation
+    flushAiHuntStoreNow();
+    _resetAiHuntStoreForTests();
+    initAiHuntStore(tmpDir);
+
+    assert.equal(getExecutionReports({ userId: "alice" }).length, 1);
+    assert.equal(getExecutionReportById(report.id, "alice")?.id, report.id);
+    assert.equal(getExecutionReports({ userId: "bob" }).length, 0);
+    assert.equal(getExecutionReportById(report.id, "bob"), null);
+
+    // Verify performance memory learned from real execution
+    const mem = searchAiHuntMemory({ task: "video_analysis", userId: "alice" });
+    assert.ok(mem.performance.some((p) => p.modelKey === fallback.canonicalKey && p.sampleCount >= 1));
+  });
+
+  it("10. captures runTaskWithFallback executions via setAiHuntTaskExecutionListener using customExecutor", async () => {
+    const model = makeTestModel({
+      provider: "gemini",
+      modelId: "gemini-helium",
+      compatibleTasks: ["text_generation"],
+    });
+    upsertRegistryModel(model);
+
+    const { recordTaskExecutionInActiveSession } = await import("./aiHuntSession.ts");
+    setAiHuntPriorityProvider((task, mode) => getPriorityOrderForRouter(task, mode));
+    setAiHuntTaskExecutionListener((outcome) => {
+      recordTaskExecutionInActiveSession(outcome);
+    });
+
+    const { result, report } = await runWithAiHuntSession(
+      {
+        projectId: "proj-router",
+        projectTitle: "Router Integration Test",
+        ownerUserId: "alice",
+        aiMode: "ai_hunt",
+        videoMode: "podcast",
+        videoDurationSec: 60,
+      },
+      async () => {
+        return runTaskWithFallback({
+          task: "text_generation",
+          mode: "ai_hunt",
+          contents: [{ text: "Test prompt" }],
+          maxPasses: 1,
+          retryDelayMsOverride: 1,
+          customExecutor: async () => ({ text: "ok-response" }),
+        });
+      }
+    );
+
+    assert.equal(result.text, "ok-response");
+    assert.equal(report.status, "completed");
+    assert.equal(report.totals.totalAiCalls, 1);
+    assert.equal(report.totals.totalSucceeded, 1);
+    assert.ok(report.tasks[0].selectedModel);
+  });
+
+  it("11. classifies all leaderboard categories accurately and avoids misleading universal scores in Global view", () => {
+    const codingModel = makeTestModel({
+      provider: "openrouter",
+      modelId: "qwen/qwen3-coder",
+      displayName: "Qwen3 Coder",
+      serviceCategory: "chat_reasoning",
+      capabilities: {
+        ...createDefaultCapabilities(),
+        supportsText: true,
+        supportsVision: false,
+        supportsVideoNative: false,
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+      },
+    });
+    const reasoningModel = makeTestModel({
+      provider: "openai",
+      modelId: "o3-mini",
+      displayName: "o3 Mini",
+      serviceCategory: "chat_reasoning",
+      capabilities: {
+        ...createDefaultCapabilities(),
+        supportsText: true,
+        supportsReasoning: true,
+        supportsVision: false,
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+      },
+    });
+    const ttsModel = makeTestModel({
+      provider: "openai",
+      modelId: "gpt-4o-mini-tts",
+      displayName: "GPT TTS",
+      serviceCategory: "tts",
+      capabilities: {
+        ...createDefaultCapabilities(),
+        supportsText: false,
+        supportsTts: true,
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+      },
+    });
+    const imageGenModel = makeTestModel({
+      provider: "openai",
+      modelId: "gpt-image-1",
+      displayName: "GPT Image 1",
+      serviceCategory: "image_generation",
+      capabilities: {
+        ...createDefaultCapabilities(),
+        supportsText: false,
+        supportsImageGeneration: true,
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+      },
+    });
+    const embedModel = makeTestModel({
+      provider: "gemini",
+      modelId: "text-embedding-004",
+      displayName: "Text Embedding 004",
+      serviceCategory: "embeddings",
+      capabilities: {
+        ...createDefaultCapabilities(),
+        supportsText: false,
+        supportsEmbeddings: true,
+        inputModalities: ["text"],
+        outputModalities: ["embedding"],
+      },
+    });
+    const videoModel = makeTestModel({
+      provider: "gemini",
+      modelId: "gemini-video-pro",
+      displayName: "Gemini Video Pro",
+      serviceCategory: "video_understanding",
+      capabilities: {
+        ...createDefaultCapabilities(),
+        supportsText: true,
+        supportsVision: true,
+        supportsVideoNative: true,
+        supportsAudioInput: true,
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["text"],
+      },
+    });
+
+    assert.ok(classifyModelCategories(codingModel).includes("coding"));
+    assert.ok(classifyModelCategories(reasoningModel).includes("reasoning"));
+    assert.ok(classifyModelCategories(ttsModel).includes("tts"));
+    assert.ok(classifyModelCategories(imageGenModel).includes("image_generation"));
+    assert.ok(classifyModelCategories(embedModel).includes("embeddings"));
+    const vCats = classifyModelCategories(videoModel);
+    assert.ok(vCats.includes("video_understanding"));
+    assert.ok(vCats.includes("multimodal"));
+    assert.ok(vCats.includes("audio_understanding"));
+
+    for (const m of [codingModel, reasoningModel, ttsModel, imageGenModel, embedModel, videoModel]) {
+      upsertRegistryModel(m);
+    }
+
+    const globalBoard = buildLeaderboard({ category: "global", pageSize: 50 });
+    assert.equal(globalBoard.totalAllDiscovered, 6);
+    assert.ok(globalBoard.comparabilityNotice);
+
+    const ttsEntry = globalBoard.items.find((i) => i.modelKey === ttsModel.canonicalKey);
+    const imgEntry = globalBoard.items.find((i) => i.modelKey === imageGenModel.canonicalKey);
+    const embEntry = globalBoard.items.find((i) => i.modelKey === embedModel.canonicalKey);
+    assert.equal(ttsEntry?.overallScore, null);
+    assert.equal(ttsEntry?.rank, null);
+    assert.equal(imgEntry?.overallScore, null);
+    assert.equal(embEntry?.overallScore, null);
+
+    // Within specialized TTS view, TTS models ARE comparable
+    const ttsBoard = buildLeaderboard({ category: "tts", pageSize: 25 });
+    assert.equal(ttsBoard.total, 1);
+    assert.equal(ttsBoard.items[0].rank, 1);
+  });
+
+  it("12. returns full inventory with pagination (no top-10 cap), ranks benchmarked ahead of provisional, and computes real snapshot rank deltas", async () => {
+    for (let i = 1; i <= 15; i++) {
+      upsertRegistryModel(
+        makeTestModel({
+          provider: i % 2 === 0 ? "gemini" : "openrouter",
+          modelId: `bulk-model-${String(i).padStart(2, "0")}`,
+          displayName: `Bulk Model ${String(i).padStart(2, "0")}`,
+          compatibleTasks: ["hook_detection", "video_analysis"],
+          pricing: {
+            isFree: i % 3 === 0,
+            promptPricePerMillionUsd: i % 3 === 0 ? 0 : 1,
+            completionPricePerMillionUsd: i % 3 === 0 ? 0 : 2,
+            requestPriceUsd: 0,
+            source: "test",
+            verifiedAt: new Date().toISOString(),
+          },
+        })
+      );
+    }
+
+    // No snapshots yet => rankDelta must be null
+    const initial = buildLeaderboard({ category: "overall_general", page: 1, pageSize: 10 });
+    assert.equal(initial.total, 15, "Must include all 15 discovered models, not cap at 10");
+    assert.equal(initial.totalPages, 2);
+    assert.equal(initial.items.length, 10);
+    assert.equal(initial.items[0].rankDelta, null);
+    assert.equal(initial.items[0].rankingSource, "provisional_research");
+
+    const page2 = buildLeaderboard({ category: "overall_general", page: 2, pageSize: 10 });
+    assert.equal(page2.items.length, 5);
+
+    const freeOnly = buildLeaderboard({ category: "overall_general", pricing: "free", pageSize: 50 });
+    assert.equal(freeOnly.total, 5);
+
+    // Take baseline snapshot before benchmarking #15
+    captureRankingSnapshot("Baseline snapshot");
+    const targetKey = "openrouter::bulk-model-15";
+
+    await runAiHuntBenchmark({
+      task: "hook_detection",
+      candidateModelKey: targetKey,
+      maxCases: 2,
+      skipAccessibilityCheck: true,
+      executor: async () => ({
+        metrics: {
+          qualityScore: 95,
+          accuracyScore: 95,
+          structuredOutputValid: true,
+          latencyMs: 300,
+          inputTokens: 150,
+          outputTokens: 80,
+          estimatedCostUsd: 0,
+          failed: false,
+          rateLimited: false,
+        },
+      }),
+    });
+
+    captureRankingSnapshot("After benchmark");
+    flushAiHuntStoreNow();
+    _resetAiHuntStoreForTests();
+    initAiHuntStore(tmpDir);
+
+    const after = buildLeaderboard({ category: "overall_general", page: 1, pageSize: 25 });
+    assert.equal(after.hasBenchmarkedModels, true);
+    assert.equal(after.items[0].modelKey, targetKey, "Benchmarked model must outrank provisional models");
+    assert.equal(after.items[0].rankingSource, "benchmarked");
+    assert.equal(after.items[0].rank, 1);
+    assert.ok(
+      typeof after.items[0].previousRank === "number" && after.items[0].rankDelta !== null,
+      "Must report genuine previousRank and rankDelta from persisted snapshots"
+    );
   });
 });

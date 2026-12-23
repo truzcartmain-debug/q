@@ -47,7 +47,8 @@ export type AiExecutionMode =
   | "free_only"
   | "cheapest"
   | "fastest"
-  | "best_quality";
+  | "best_quality"
+  | "ai_hunt";
 
 export type AiModelLiveStatus =
   | "available"
@@ -427,11 +428,36 @@ export function getAllKnownModelSpecs(): ModelSpec[] {
 }
 
 let aiHuntPriorityProvider: ((task: AiTaskType, mode: AiExecutionMode) => string[]) | null = null;
+let aiHuntTaskExecutionListener:
+  | ((outcome: {
+      task: string;
+      mode: string;
+      modelUsed: string | null;
+      providerUsed: string | null;
+      status: "succeeded" | "failed" | "skipped";
+      durationMs: number;
+      inputTokens: number;
+      outputTokens: number;
+      actualCostUsd?: number;
+      isFree?: boolean;
+      fallbackUsed: boolean;
+      attempts: AiAttemptRecord[];
+      error?: string | null;
+      cached?: boolean;
+      deduped?: boolean;
+    }) => void)
+  | null = null;
 
 export function setAiHuntPriorityProvider(
   provider: ((task: AiTaskType, mode: AiExecutionMode) => string[]) | null
 ): void {
   aiHuntPriorityProvider = provider;
+}
+
+export function setAiHuntTaskExecutionListener(
+  listener: typeof aiHuntTaskExecutionListener
+): void {
+  aiHuntTaskExecutionListener = listener;
 }
 
 export function getTaskPriorityListForMode(task: AiTaskType, mode: AiExecutionMode): string[] {
@@ -2161,6 +2187,11 @@ export interface TaskRunResult {
   fallbackUsed?: boolean;
   cached?: boolean;
   deduped?: boolean;
+  inputTokens?: number;
+  outputTokens?: number;
+  actualCostUsd?: number;
+  isFree?: boolean;
+  durationMs?: number;
 }
 
 export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRunResult> {
@@ -2471,6 +2502,11 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
               providerUsed: spec.provider,
               attempts,
               fallbackUsed,
+              inputTokens: execOut.inputTokens,
+              outputTokens: execOut.outputTokens,
+              actualCostUsd: resolvedCostUsd,
+              isFree,
+              durationMs: execOut.durationMs,
             };
           } catch (err) {
             lastErr = err;
@@ -2686,45 +2722,109 @@ export async function runTaskWithFallback(opts: RunTaskOptions): Promise<TaskRun
   };
 
   if (effectiveCacheKey) {
-    const out = await runWithDedupAndCache(effectiveCacheKey, effectiveTtlMs, runCore);
-    if (!out.cached && !out.deduped) {
-      recordAiUsageOutcome({
-        action: mapTaskToCreditAction(opts.task),
-        estimatedTokens: lastMeta.inputTokens + lastMeta.outputTokens,
-        inputTokens: lastMeta.inputTokens,
-        outputTokens: lastMeta.outputTokens,
-        actualCostUsd: lastMeta.actualCostUsd,
-        isFree: lastMeta.isFree,
-        durationMs: lastMeta.durationMs,
-        ok: true,
-        fallbackUsed: Boolean(out.value.fallbackUsed),
-        fallbackFrom: lastMeta.fallbackFrom,
+    try {
+      const out = await runWithDedupAndCache(effectiveCacheKey, effectiveTtlMs, runCore);
+      if (!out.cached && !out.deduped) {
+        recordAiUsageOutcome({
+          action: mapTaskToCreditAction(opts.task),
+          estimatedTokens: lastMeta.inputTokens + lastMeta.outputTokens,
+          inputTokens: lastMeta.inputTokens,
+          outputTokens: lastMeta.outputTokens,
+          actualCostUsd: lastMeta.actualCostUsd,
+          isFree: lastMeta.isFree,
+          durationMs: lastMeta.durationMs,
+          ok: true,
+          fallbackUsed: Boolean(out.value.fallbackUsed),
+          fallbackFrom: lastMeta.fallbackFrom,
+          modelUsed: out.value.modelUsed,
+          providerUsed: out.value.providerUsed,
+        });
+      }
+      aiHuntTaskExecutionListener?.({
+        task: opts.task,
+        mode,
         modelUsed: out.value.modelUsed,
         providerUsed: out.value.providerUsed,
+        status: "succeeded",
+        durationMs: out.cached ? 0 : out.value.durationMs ?? lastMeta.durationMs,
+        inputTokens: out.cached ? 0 : out.value.inputTokens ?? lastMeta.inputTokens,
+        outputTokens: out.cached ? 0 : out.value.outputTokens ?? lastMeta.outputTokens,
+        actualCostUsd: out.cached ? 0 : out.value.actualCostUsd ?? lastMeta.actualCostUsd,
+        isFree: out.cached ? true : out.value.isFree ?? lastMeta.isFree,
+        fallbackUsed: Boolean(out.value.fallbackUsed),
+        attempts: out.value.attempts,
+        cached: out.cached,
+        deduped: out.deduped,
       });
+      return {
+        ...out.value,
+        cached: out.cached,
+        deduped: out.deduped,
+      };
+    } catch (err) {
+      aiHuntTaskExecutionListener?.({
+        task: opts.task,
+        mode,
+        modelUsed: null,
+        providerUsed: null,
+        status: "failed",
+        durationMs: lastMeta.durationMs,
+        inputTokens: 0,
+        outputTokens: 0,
+        fallbackUsed: false,
+        attempts: err instanceof AiAllModelsFailedError ? err.attempts : [],
+        error: err instanceof Error ? err.message.slice(0, 240) : String(err).slice(0, 240),
+      });
+      throw err;
     }
-    return {
-      ...out.value,
-      cached: out.cached,
-      deduped: out.deduped,
-    };
   }
-  const directRes = await runCore();
-  recordAiUsageOutcome({
-    action: mapTaskToCreditAction(opts.task),
-    estimatedTokens: lastMeta.inputTokens + lastMeta.outputTokens,
-    inputTokens: lastMeta.inputTokens,
-    outputTokens: lastMeta.outputTokens,
-    actualCostUsd: lastMeta.actualCostUsd,
-    isFree: lastMeta.isFree,
-    durationMs: lastMeta.durationMs,
-    ok: true,
-    fallbackUsed: Boolean(directRes.fallbackUsed),
-    fallbackFrom: lastMeta.fallbackFrom,
-    modelUsed: directRes.modelUsed,
-    providerUsed: directRes.providerUsed,
-  });
-  return directRes;
+  try {
+    const directRes = await runCore();
+    recordAiUsageOutcome({
+      action: mapTaskToCreditAction(opts.task),
+      estimatedTokens: lastMeta.inputTokens + lastMeta.outputTokens,
+      inputTokens: lastMeta.inputTokens,
+      outputTokens: lastMeta.outputTokens,
+      actualCostUsd: lastMeta.actualCostUsd,
+      isFree: lastMeta.isFree,
+      durationMs: lastMeta.durationMs,
+      ok: true,
+      fallbackUsed: Boolean(directRes.fallbackUsed),
+      fallbackFrom: lastMeta.fallbackFrom,
+      modelUsed: directRes.modelUsed,
+      providerUsed: directRes.providerUsed,
+    });
+    aiHuntTaskExecutionListener?.({
+      task: opts.task,
+      mode,
+      modelUsed: directRes.modelUsed,
+      providerUsed: directRes.providerUsed,
+      status: "succeeded",
+      durationMs: directRes.durationMs ?? lastMeta.durationMs,
+      inputTokens: directRes.inputTokens ?? lastMeta.inputTokens,
+      outputTokens: directRes.outputTokens ?? lastMeta.outputTokens,
+      actualCostUsd: directRes.actualCostUsd ?? lastMeta.actualCostUsd,
+      isFree: directRes.isFree ?? lastMeta.isFree,
+      fallbackUsed: Boolean(directRes.fallbackUsed),
+      attempts: directRes.attempts,
+    });
+    return directRes;
+  } catch (err) {
+    aiHuntTaskExecutionListener?.({
+      task: opts.task,
+      mode,
+      modelUsed: null,
+      providerUsed: null,
+      status: "failed",
+      durationMs: lastMeta.durationMs,
+      inputTokens: 0,
+      outputTokens: 0,
+      fallbackUsed: false,
+      attempts: err instanceof AiAllModelsFailedError ? err.attempts : [],
+      error: err instanceof Error ? err.message.slice(0, 240) : String(err).slice(0, 240),
+    });
+    throw err;
+  }
 }
 
 export async function runTtsWithFallback(script: string): Promise<{

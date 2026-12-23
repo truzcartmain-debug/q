@@ -15,6 +15,7 @@ import { ExportsView } from './components/ExportsView';
 import { AuthModal } from './components/AuthModal';
 import { AiUsageDashboardModal } from './components/AiUsageDashboardModal';
 import { AiHuntDashboard } from './components/AiHuntDashboard';
+import { AiRankingsPage } from './components/AiRankingsPage';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -226,9 +227,19 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.replace(/^#/, '');
-      if (hash === 'library' || hash === 'quick-edit' || hash === 'podcast' || hash === 'exports') {
+      const pathname = window.location.pathname;
+      if (
+        hash === 'library' ||
+        hash === 'quick-edit' ||
+        hash === 'podcast' ||
+        hash === 'exports' ||
+        hash === 'ai-hunt' ||
+        hash === 'ai-rankings'
+      ) {
         return hash;
       }
+      if (pathname === '/ai-rankings') return 'ai-rankings';
+      if (pathname === '/ai-hunt') return 'ai-hunt';
     }
     return 'home';
   });
@@ -407,6 +418,12 @@ export default function App() {
         }
       }
       setActiveTab(tab);
+      if (typeof window !== 'undefined') {
+        const nextHash = tab === 'home' ? '' : `#${tab}`;
+        if (window.location.hash !== nextHash) {
+          window.history.replaceState(null, '', nextHash || window.location.pathname);
+        }
+      }
     },
     [quickEditProject, selectedClipId]
   );
@@ -521,6 +538,7 @@ export default function App() {
         'cheapest',
         'fastest',
         'best_quality',
+        'ai_hunt',
       ];
       const cleaned: AiExecutionMode = validModes.includes(nextMode) ? nextMode : 'normal';
       setSelectedAiModeHeader(cleaned);
@@ -769,7 +787,8 @@ export default function App() {
                 rawMode === 'free_only' ||
                 rawMode === 'cheapest' ||
                 rawMode === 'fastest' ||
-                rawMode === 'best_quality'
+                rawMode === 'best_quality' ||
+                rawMode === 'ai_hunt'
               ) {
                 localModePref = rawMode;
               }
@@ -851,7 +870,8 @@ export default function App() {
                 rawUm === 'free_only' ||
                 rawUm === 'cheapest' ||
                 rawUm === 'fastest' ||
-                rawUm === 'best_quality'
+                rawUm === 'best_quality' ||
+                rawUm === 'ai_hunt'
                   ? rawUm
                   : 'normal';
               setSelectedAiModelHeader(userModel);
@@ -3438,6 +3458,15 @@ export default function App() {
                   Free Models Only
                 </button>
               )}
+              {(settings.aiMode || 'normal') !== 'ai_hunt' && (
+                <button
+                  type="button"
+                  onClick={() => handleAiModeChange('ai_hunt')}
+                  className="ui-btn-secondary px-2.5 py-1 rounded-md border border-violet-500/50 text-violet-200 font-semibold cursor-pointer"
+                >
+                  Use AI Hunt Mode
+                </button>
+              )}
               {(settings.aiMode || 'normal') !== 'resilient' && (
                 <button
                   type="button"
@@ -3504,6 +3533,7 @@ export default function App() {
             onSelectTemplate={handleSelectLandingTemplate}
             onOpenAuth={() => setAuthModalOpen(true)}
             onSignOut={handleSignOut}
+            onOpenRankings={() => handleNavigateTab('ai-rankings')}
           />
         )}
 
@@ -3859,6 +3889,13 @@ export default function App() {
         )}
 
         {activeTab === 'ai-hunt' && <AiHuntDashboard />}
+
+        {activeTab === 'ai-rankings' && (
+          <AiRankingsPage
+            onBackHome={() => handleNavigateTab('home')}
+            onOpenAiHunt={() => handleNavigateTab('ai-hunt')}
+          />
+        )}
 
         {activeTab === 'exports' && (
           <ExportsView

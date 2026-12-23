@@ -8,11 +8,13 @@ import {
   type AiHuntDecisionRecord,
   type AiHuntDiscoveryScanReport,
   type AiHuntEvolutionEvent,
+  type AiHuntExecutionReport,
   type AiHuntFeedbackRecord,
   type AiHuntJobStatus,
   type AiHuntModelRecord,
   type AiHuntPerformanceMemory,
   type AiHuntProvider,
+  type AiHuntRankingSnapshot,
   type AiHuntResearchEntry,
   type AiHuntSettings,
   type AiHuntStoreData,
@@ -28,6 +30,8 @@ const MAX_DECISIONS = 400;
 const MAX_FEEDBACK = 500;
 const MAX_EVOLUTION_EVENTS = 300;
 const MAX_DISCOVERY_REPORTS = 50;
+const MAX_EXECUTION_REPORTS = 150;
+const MAX_RANKING_SNAPSHOTS = 30;
 const MAX_JOBS = 80;
 
 let storeFilePath: string | null = null;
@@ -53,6 +57,8 @@ function createEmptyStore(): AiHuntStoreData {
     evolutionHistory: [],
     taskAssignments: {},
     discoveryReports: [],
+    executionReports: [],
+    rankingSnapshots: [],
     jobs: [],
     userOverridesByUser: {},
     lastSuccessfulDiscoveryAt: null,
@@ -90,6 +96,8 @@ function migrateStore(raw: unknown): AiHuntStoreData {
     taskAssignments:
       obj.taskAssignments && typeof obj.taskAssignments === "object" ? obj.taskAssignments : {},
     discoveryReports: Array.isArray(obj.discoveryReports) ? obj.discoveryReports : [],
+    executionReports: Array.isArray(obj.executionReports) ? obj.executionReports : [],
+    rankingSnapshots: Array.isArray(obj.rankingSnapshots) ? obj.rankingSnapshots : [],
     jobs: Array.isArray(obj.jobs)
       ? obj.jobs.map((j) =>
           j.status === "running"
@@ -415,6 +423,72 @@ export function addDiscoveryReport(report: AiHuntDiscoveryScanReport): void {
     s.lastSuccessfulDiscoveryAt = report.completedAt;
   }
   scheduleAiHuntPersist();
+}
+
+export function addExecutionReport(report: AiHuntExecutionReport): AiHuntExecutionReport {
+  const s = getAiHuntStore();
+  if (!Array.isArray(s.executionReports)) s.executionReports = [];
+  const idx = s.executionReports.findIndex((r) => r.id === report.id);
+  if (idx >= 0) {
+    s.executionReports[idx] = report;
+  } else {
+    s.executionReports.unshift(report);
+    if (s.executionReports.length > MAX_EXECUTION_REPORTS) {
+      s.executionReports = s.executionReports.slice(0, MAX_EXECUTION_REPORTS);
+    }
+  }
+  scheduleAiHuntPersist();
+  return report;
+}
+
+export function getExecutionReports(filter?: {
+  userId?: string | null;
+  projectId?: string;
+  aiMode?: string;
+  status?: string;
+  limit?: number;
+}): AiHuntExecutionReport[] {
+  const s = getAiHuntStore();
+  const list = Array.isArray(s.executionReports) ? s.executionReports : [];
+  const limit = Math.max(1, Math.min(150, filter?.limit ?? 50));
+  return list
+    .filter((r) => {
+      if (r.ownerUserId && filter?.userId && r.ownerUserId !== filter.userId) return false;
+      if (filter?.projectId && r.projectId !== filter.projectId) return false;
+      if (filter?.aiMode && r.aiMode !== filter.aiMode) return false;
+      if (filter?.status && r.status !== filter.status) return false;
+      return true;
+    })
+    .slice(0, limit);
+}
+
+export function getExecutionReportById(
+  id: string,
+  userId?: string | null
+): AiHuntExecutionReport | null {
+  const s = getAiHuntStore();
+  const list = Array.isArray(s.executionReports) ? s.executionReports : [];
+  const found = list.find((r) => r.id === id);
+  if (!found) return null;
+  if (found.ownerUserId && userId && found.ownerUserId !== userId) return null;
+  return found;
+}
+
+export function addRankingSnapshot(snapshot: AiHuntRankingSnapshot): AiHuntRankingSnapshot {
+  const s = getAiHuntStore();
+  if (!Array.isArray(s.rankingSnapshots)) s.rankingSnapshots = [];
+  s.rankingSnapshots.unshift(snapshot);
+  if (s.rankingSnapshots.length > MAX_RANKING_SNAPSHOTS) {
+    s.rankingSnapshots = s.rankingSnapshots.slice(0, MAX_RANKING_SNAPSHOTS);
+  }
+  scheduleAiHuntPersist();
+  return snapshot;
+}
+
+export function getRankingSnapshots(limit = 20): AiHuntRankingSnapshot[] {
+  const s = getAiHuntStore();
+  const list = Array.isArray(s.rankingSnapshots) ? s.rankingSnapshots : [];
+  return list.slice(0, Math.max(1, Math.min(MAX_RANKING_SNAPSHOTS, limit)));
 }
 
 export function markVerificationSucceeded(): void {

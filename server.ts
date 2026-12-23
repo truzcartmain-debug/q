@@ -21,6 +21,7 @@ import {
   getDetailedAiUsageSnapshot,
   initAiRouterStore,
   setAiHuntPriorityProvider,
+  setAiHuntTaskExecutionListener,
   resetAiCooldowns,
   probeModelsHealth,
   getProviderKeys,
@@ -40,11 +41,19 @@ import {
   refreshOpenRouterCatalog,
   testOpenRouterConnection,
 } from "./server/openRouterCatalog.ts";
-import { initAiHuntStore } from "./server/aiHuntMemory.ts";
+import { initAiHuntStore, getAiHuntStore } from "./server/aiHuntMemory.ts";
 import { seedRegistryFromExistingRouter } from "./server/aiHuntRegistry.ts";
 import { getPriorityOrderForRouter } from "./server/aiHuntEvolution.ts";
+import { runAiHuntDiscovery } from "./server/aiHuntDiscovery.ts";
+import { recommendModelForTask } from "./server/aiHuntOrchestrator.ts";
 import { registerAiHuntRoutes } from "./server/aiHuntRoutes.ts";
 import { startAiHuntScheduler } from "./server/aiHuntScheduler.ts";
+import {
+  recordNonAiToolInSession,
+  recordTaskExecutionInActiveSession,
+  runWithAiHuntSession,
+} from "./server/aiHuntSession.ts";
+import type { AiHuntExecutionReport } from "./server/aiHuntTypes.ts";
 import {
   EmergencySpendCapError,
   enforceAiCreditAndSpendGuard,
@@ -523,6 +532,7 @@ initUsagePolicyStore(WORK_ROOT);
 initAiHuntStore(WORK_ROOT);
 seedRegistryFromExistingRouter();
 setAiHuntPriorityProvider((task, mode) => getPriorityOrderForRouter(task, mode));
+setAiHuntTaskExecutionListener((outcome) => recordTaskExecutionInActiveSession(outcome));
 startAiHuntScheduler();
 
 function resolveSessionSecret(): string {
@@ -1617,6 +1627,7 @@ function sanitizeAiMode(raw: unknown): AiExecutionMode {
   if (raw === "cheapest") return "cheapest";
   if (raw === "fastest") return "fastest";
   if (raw === "best_quality") return "best_quality";
+  if (raw === "ai_hunt") return "ai_hunt";
   return "normal";
 }
 
@@ -6385,14 +6396,26 @@ async function analyzeVideoOffline(
 
     const clipId = `clip_${crypto.randomBytes(4).toString("hex")}`;
     const thumbPath = path.join(projWorkDir, `${clipId}.jpg`);
+    const thumbStartMs = Date.now();
     try {
       await generateClipThumbnail(
         project.filePath,
         thumbPath,
         Math.min(clipEndNum - 0.15, clipStartNum + Math.min(1.5, (clipEndNum - clipStartNum) * 0.25))
       );
+      recordNonAiToolInSession({
+        tool: "FFmpeg",
+        operation: `Generate thumbnail for offline segment ${i + 1}`,
+        durationMs: Date.now() - thumbStartMs,
+        status: "succeeded",
+      });
     } catch {
-      // fallback thumbnail
+      recordNonAiToolInSession({
+        tool: "FFmpeg",
+        operation: `Generate thumbnail for offline segment ${i + 1}`,
+        durationMs: Date.now() - thumbStartMs,
+        status: "failed",
+      });
     }
 
     const title = `${baseName} · Part ${i + 1}`;
@@ -6519,32 +6542,105 @@ async function analyzeWithGemini(
   onStage?: (stage: string) => void
 ) {
   const effectiveMode = getActiveAiMode(settings.aiMode);
-  if (effectiveMode === "offline") {
-    return await analyzeVideoOffline(project, settings, onStage);
-  }
   const effectiveModel = sanitizeAiModel(settings.aiModel || aiModelContext.getStore() || activeAiModel);
-  return aiModeContext.run(effectiveMode, async () => {
-    return aiModelContext.run(effectiveModel, async () => {
-      if (effectiveMode === "resilient") {
-        try {
-          return await analyzeWithGeminiInner(project, { ...settings, aiMode: effectiveMode }, onStage);
-        } catch (resilientErr) {
-          console.warn(
-            "[Smart Hybrid Mode] AI providers busy/limited during analysis; switching to local speech segmentation:",
-            resilientErr instanceof Error ? resilientErr.message.slice(0, 160) : resilientErr
+  const activeOwnerId = getActiveUsageContext()?.userId || null;
+
+  const { result, report } = await runWithAiHuntSession(
+    {
+      projectId: project.id,
+      projectTitle: project.originalName || project.id,
+      ownerUserId: activeOwnerId,
+      aiMode: effectiveMode,
+      videoMode: settings.videoMode || "standard",
+      videoDurationSec: Number.isFinite(project.duration) ? Number(project.duration.toFixed(2)) : null,
+    },
+    async (session) => {
+      if (effectiveMode === "offline") {
+        session.setDiscoveryNote("Offline mode — no AI discovery or model calls performed.");
+        return await analyzeVideoOffline(project, settings, onStage);
+      }
+
+      if (effectiveMode === "ai_hunt") {
+        onStage?.("AI Hunt: checking latest model registry & researching best models...");
+        const huntStore = getAiHuntStore();
+        const lastDiscMs = huntStore.lastSuccessfulDiscoveryAt
+          ? Date.parse(huntStore.lastSuccessfulDiscoveryAt)
+          : 0;
+        const staleMs = 6 * 60 * 60 * 1000;
+        if (!lastDiscMs || Date.now() - lastDiscMs > staleMs) {
+          try {
+            const discReport = await runAiHuntDiscovery({ timeoutMs: 8000 });
+            session.setDiscoveryNote(
+              `Refreshed registry: ${discReport.totalDiscovered} models scanned (${discReport.totalNew} new).`
+            );
+          } catch (discErr) {
+            session.setDiscoveryNote(
+              `Used persisted registry (${Object.keys(huntStore.registry).length} models); live refresh skipped: ${
+                discErr instanceof Error ? discErr.message.slice(0, 120) : "unavailable"
+              }.`
+            );
+          }
+        } else {
+          session.setDiscoveryNote(
+            `Used current persisted registry (${Object.keys(huntStore.registry).length} models, last scanned ${new Date(lastDiscMs).toLocaleString()}).`
           );
-          onStage?.("Smart Hybrid: AI providers busy — segmenting clips locally...");
-          const offlineRes = await analyzeVideoOffline(project, settings, onStage);
-          return {
-            ...offlineRes,
-            summary:
-              "Smart Hybrid Mode: AI providers experienced a temporary demand spike, so clips were segmented locally via speech detection. Re-run anytime when AI demand clears.",
-          };
+        }
+
+        const plannedCategory =
+          settings.videoMode === "gaming-hook" || settings.videoMode === "streamer"
+            ? "gaming"
+            : "mixed";
+        const plannedTasks: Array<"audio_transcription" | "video_analysis" | "gaming_analysis"> =
+          plannedCategory === "gaming"
+            ? ["audio_transcription", "gaming_analysis", "video_analysis"]
+            : ["audio_transcription", "video_analysis"];
+
+        for (const t of plannedTasks) {
+          try {
+            const rec = await recommendModelForTask({
+              task: t,
+              videoCategory: plannedCategory,
+              userId: activeOwnerId,
+              useLiveReasoning: false,
+            });
+            session.recordDecision({
+              task: t,
+              recommendedModelKey: rec.selectedModel?.canonicalKey ?? null,
+              reason: rec.decision.rationale,
+              orchestratorUsed: rec.orchestratorUsed,
+            });
+          } catch {
+            // Keep going cleanly; aiRouter fallback handles execution
+          }
         }
       }
-      return await analyzeWithGeminiInner(project, { ...settings, aiMode: effectiveMode }, onStage);
-    });
-  });
+
+      return aiModeContext.run(effectiveMode, async () => {
+        return aiModelContext.run(effectiveModel, async () => {
+          if (effectiveMode === "resilient") {
+            try {
+              return await analyzeWithGeminiInner(project, { ...settings, aiMode: effectiveMode }, onStage);
+            } catch (resilientErr) {
+              console.warn(
+                "[Smart Hybrid Mode] AI providers busy/limited during analysis; switching to local speech segmentation:",
+                resilientErr instanceof Error ? resilientErr.message.slice(0, 160) : resilientErr
+              );
+              onStage?.("Smart Hybrid: AI providers busy — segmenting clips locally...");
+              const offlineRes = await analyzeVideoOffline(project, settings, onStage);
+              return {
+                ...offlineRes,
+                summary:
+                  "Smart Hybrid Mode: AI providers experienced a temporary demand spike, so clips were segmented locally via speech detection. Re-run anytime when AI demand clears.",
+              };
+            }
+          }
+          return await analyzeWithGeminiInner(project, { ...settings, aiMode: effectiveMode }, onStage);
+        });
+      });
+    }
+  );
+
+  return { ...result, aiHuntReportId: report.id, aiHuntReport: report };
 }
 
 async function analyzeWithGeminiInner(
@@ -6615,6 +6711,7 @@ async function analyzeWithGeminiInner(
     });
 
     const extractFramesPromise = (async () => {
+      const framesStartMs = Date.now();
       const extracted = new Array<{ inlineData: { mimeType: string; data: string } } | null>(
         frameTimestamps.length
       ).fill(null);
@@ -6659,10 +6756,27 @@ async function analyzeWithGeminiInner(
       for (const item of extracted) {
         if (item) frameParts.push(item);
       }
+      recordNonAiToolInSession({
+        tool: "FFmpeg",
+        operation: "Extract keyframe images for multimodal analysis",
+        durationMs: Date.now() - framesStartMs,
+        status: frameParts.length > 0 ? "succeeded" : "failed",
+        details: `${frameParts.length}/${frameTimestamps.length} frames extracted`,
+      });
     })();
 
     const extractAudioPromise = (async () => {
-      if (!project.hasAudio) return;
+      if (!project.hasAudio) {
+        recordNonAiToolInSession({
+          tool: "FFmpeg",
+          operation: "Extract audio track",
+          durationMs: 0,
+          status: "skipped",
+          details: "Source video has no audio stream",
+        });
+        return;
+      }
+      const audioStartMs = Date.now();
       const audioPath = path.join(projWorkDir, "analysis_audio.mp3");
       await execFileAsync(FFMPEG_BIN, [
         "-y",
@@ -6678,6 +6792,13 @@ async function analyzeWithGeminiInner(
         audioPath,
       ]);
       const audioStat = fs.statSync(audioPath);
+      recordNonAiToolInSession({
+        tool: "FFmpeg",
+        operation: "Extract mono 16kHz MP3 audio track",
+        durationMs: Date.now() - audioStartMs,
+        status: "succeeded",
+        details: `${(audioStat.size / 1024).toFixed(0)} KB`,
+      });
 
       if (audioStat.size > 0 && audioStat.size <= 12 * 1024 * 1024) {
         fullAudioPart = {
@@ -6702,10 +6823,24 @@ async function analyzeWithGeminiInner(
         }
       }
 
+      const dspStartMs = Date.now();
       try {
         analysisSpeechWindows = await detectSpeechIntervals(audioPath, project.duration);
+        recordNonAiToolInSession({
+          tool: "Local Speech DSP",
+          operation: "Detect speech activity intervals",
+          durationMs: Date.now() - dspStartMs,
+          status: "succeeded",
+          details: `${analysisSpeechWindows.length} speech window(s)`,
+        });
       } catch {
         analysisSpeechWindows = [];
+        recordNonAiToolInSession({
+          tool: "Local Speech DSP",
+          operation: "Detect speech activity intervals",
+          durationMs: Date.now() - dspStartMs,
+          status: "failed",
+        });
       }
 
       if (fullAudioPart) {
@@ -7091,14 +7226,26 @@ Instructions:
       const thumbName = `${clipId}.jpg`;
       const thumbPath = path.join(projWorkDir, thumbName);
 
+      const thumbStartMs = Date.now();
       try {
         await generateClipThumbnail(
           project.filePath,
           thumbPath,
           Math.min(endTime - 0.2, startTime + Math.min(1.5, (endTime - startTime) * 0.25))
         );
+        recordNonAiToolInSession({
+          tool: "FFmpeg",
+          operation: `Generate thumbnail for clip ${i + 1}`,
+          durationMs: Date.now() - thumbStartMs,
+          status: "succeeded",
+        });
       } catch {
-        // Fallback silently to project thumbnail
+        recordNonAiToolInSession({
+          tool: "FFmpeg",
+          operation: `Generate thumbnail for clip ${i + 1}`,
+          durationMs: Date.now() - thumbStartMs,
+          status: "failed",
+        });
       }
 
       const captions: CaptionBeat[] = (c.captions ?? [])
@@ -11563,6 +11710,8 @@ Return JSON matching the schema with status ("passed" | "warning" | "failed") an
     error?: string;
     attempts?: AiAttemptRecord[];
     httpStatus?: number;
+    aiHuntReportId?: string;
+    aiHuntReport?: AiHuntExecutionReport;
   }
 
   const pendingUploads = new Map<string, PendingUpload>();
@@ -12906,6 +13055,8 @@ CRITICAL ACCURACY RULES:
       stage:
         aiMode === "offline"
           ? "Preparing offline local clip segmentation..."
+          : aiMode === "ai_hunt"
+          ? "AI Hunt: evaluating latest model registry & benchmarks..."
           : aiMode === "pro"
           ? "Starting Pro AI video analysis..."
           : "Auto-detecting best available AI model...",
@@ -12928,7 +13079,12 @@ CRITICAL ACCURACY RULES:
           project.analyzedAt = new Date().toISOString();
           project.analysisSettings = settings;
           saveProjects();
-          analysisJobs.set(project.id, { status: "done", stage: "Analysis complete" });
+          analysisJobs.set(project.id, {
+            status: "done",
+            stage: "Analysis complete",
+            aiHuntReportId: result.aiHuntReportId,
+            aiHuntReport: result.aiHuntReport,
+          });
         })
         .catch((err) => {
           console.error("Analysis error:", err instanceof AiAllModelsFailedError ? err.message : err);
@@ -12967,6 +13123,8 @@ CRITICAL ACCURACY RULES:
       error: job.error,
       attempts: job.attempts,
       httpStatus: job.httpStatus,
+      aiHuntReportId: job.aiHuntReportId,
+      aiHuntReport: job.aiHuntReport,
       project: job.status === "done" ? toPublicProject(project) : undefined,
     });
   });

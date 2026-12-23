@@ -348,6 +348,21 @@ export function getPriorityOrderForRouter(task: string, mode: string): string[] 
       out.push(model.modelId);
     }
   }
+
+  // In explicit AI Hunt execution mode, independently order remaining accessible
+  // candidates using AI Hunt's persistent memory, registry, and configured policy.
+  if (mode === "ai_hunt") {
+    const ranked = getTaskRankings(huntTask, {
+      policy: settings.selectionPolicy,
+      limit: 12,
+      includeInaccessible: false,
+    });
+    for (const r of ranked) {
+      if (!out.includes(r.modelId)) {
+        out.push(r.modelId);
+      }
+    }
+  }
   return out;
 }
 

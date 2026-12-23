@@ -735,7 +735,8 @@ export type AiExecutionMode =
   | 'free_only'
   | 'cheapest'
   | 'fastest'
-  | 'best_quality';
+  | 'best_quality'
+  | 'ai_hunt';
 
 export type AiModelLiveStatus =
   | 'available'

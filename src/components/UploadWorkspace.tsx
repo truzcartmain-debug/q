@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowRight,
   BarChart3,
+  Brain,
   Captions,
   ChevronDown,
   ChevronUp,
@@ -357,6 +358,10 @@ export function UploadWorkspace({
   const activeAiModeLabel =
     aiMode === 'offline'
       ? 'Offline'
+      : aiMode === 'ai_hunt'
+      ? 'AI Hunt'
+      : aiMode === 'free_only'
+      ? 'Free Only'
       : aiMode === 'pro'
       ? 'Pro'
       : aiMode === 'resilient'
@@ -1598,7 +1603,7 @@ export function UploadWorkspace({
                       </div>
 
                       {onAiModeChange && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                           {(
                             [
                               {
@@ -1606,6 +1611,12 @@ export function UploadWorkspace({
                                 title: 'AUTO – Best',
                                 desc: 'Best healthy compatible model',
                                 icon: Cpu,
+                              },
+                              {
+                                id: 'ai_hunt',
+                                title: 'AI Hunt',
+                                desc: 'Researches & ranks best model',
+                                icon: Brain,
                               },
                               {
                                 id: 'free_only',
@@ -1679,7 +1690,9 @@ export function UploadWorkspace({
                           <div className="flex items-center justify-between gap-2 rounded-lg border border-[#262344] bg-[#0B0A16] px-2.5 py-1.5">
                             <div className="min-w-0 text-[11px]">
                               <span className="text-slate-400">
-                                {aiMode === 'pro'
+                                {aiMode === 'ai_hunt'
+                                  ? 'AI Hunt pick: '
+                                  : aiMode === 'pro'
                                   ? 'Pro target: '
                                   : aiMode === 'resilient'
                                   ? 'Hybrid target: '
@@ -1770,7 +1783,9 @@ export function UploadWorkspace({
                               className="w-full rounded-lg border border-[#312C56] bg-[#1B1833] px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500 cursor-pointer"
                             >
                               <option value="auto">
-                                {aiMode === 'pro' || aiMode === 'best_quality'
+                                {aiMode === 'ai_hunt'
+                                  ? 'Auto (AI Hunt — Researched & Learned Best Models)'
+                                  : aiMode === 'pro' || aiMode === 'best_quality'
                                   ? 'Auto (Best Quality Compatible Models First)'
                                   : aiMode === 'free_only'
                                   ? 'Auto (Free Models Only — Rate Limits Apply)'

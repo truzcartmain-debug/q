@@ -4,10 +4,13 @@ import {
   Award,
   Brain,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   ExternalLink,
   FlaskConical,
   GitBranch,
+  History,
   Loader2,
   Pause,
   Play,
@@ -19,12 +22,14 @@ import {
   ShieldAlert,
   Sparkles,
   Trophy,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import {
   aiHuntApi,
   type AiHuntBenchmarkRun,
   type AiHuntEvolutionEvent,
+  type AiHuntExecutionReport,
   type AiHuntModelRecord,
   type AiHuntOverviewResponse,
   type AiHuntProvider,
@@ -37,6 +42,7 @@ import {
 
 type SectionId =
   | 'overview'
+  | 'executions'
   | 'research'
   | 'rankings'
   | 'benchmarks'
@@ -46,6 +52,7 @@ type SectionId =
 
 const SECTIONS: Array<{ id: SectionId; label: string; icon: typeof Activity }> = [
   { id: 'overview', label: 'Overview', icon: Radar },
+  { id: 'executions', label: 'Execution History', icon: History },
   { id: 'research', label: 'Model Research', icon: Search },
   { id: 'rankings', label: 'Model Rankings', icon: Trophy },
   { id: 'benchmarks', label: 'Benchmark Center', icon: FlaskConical },
@@ -102,8 +109,35 @@ function statusTone(status: string): string {
     case 'deprecated':
     case 'rejected':
       return 'text-rose-300 border-rose-500/30 bg-rose-500/10';
+    case 'partial':
+      return 'text-amber-300 border-amber-500/30 bg-amber-500/10';
     default:
       return 'text-slate-300 border-white/10 bg-white/[0.04]';
+  }
+}
+
+function formatDurationMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '0ms';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`;
+}
+
+function formatActualCost(costUsd: number | null, isComplete = true): string {
+  if (costUsd === null) return 'Unreported';
+  const base = `$${costUsd.toFixed(5)}`;
+  return isComplete ? base : `${base} (partial)`;
+}
+
+function formatCostSourceLabel(source: AiHuntExecutionReport['tasks'][number]['costSource']): string {
+  switch (source) {
+    case 'free_verified':
+      return 'Verified $0';
+    case 'openrouter_catalog':
+      return 'OpenRouter catalog';
+    case 'provider_reported':
+      return 'Provider reported';
+    default:
+      return 'Unreported';
   }
 }
 
@@ -164,6 +198,13 @@ export function AiHuntDashboard() {
   // Evolution state
   const [evoAssignments, setEvoAssignments] = useState<AiHuntTaskAssignment[]>([]);
   const [evoHistory, setEvoHistory] = useState<AiHuntEvolutionEvent[]>([]);
+
+  // Execution history state
+  const [executions, setExecutions] = useState<AiHuntExecutionReport[]>([]);
+  const [execLoading, setExecLoading] = useState(false);
+  const [execModeFilter, setExecModeFilter] = useState('');
+  const [execStatusFilter, setExecStatusFilter] = useState('');
+  const [expandedExecId, setExpandedExecId] = useState<string | null>(null);
 
   // Settings draft
   const [settingsDraft, setSettingsDraft] = useState<AiHuntSettings | null>(null);
@@ -251,17 +292,37 @@ export function AiHuntDashboard() {
     }
   }, []);
 
+  const loadExecutions = useCallback(async () => {
+    setExecLoading(true);
+    try {
+      const res = await aiHuntApi.getExecutions({
+        aiMode: execModeFilter || undefined,
+        status: execStatusFilter || undefined,
+        limit: 50,
+      });
+      setExecutions(res.reports);
+      setExpandedExecId((prev) =>
+        prev && res.reports.some((r) => r.id === prev) ? prev : res.reports[0]?.id ?? null
+      );
+    } catch (err) {
+      showMessage('error', err instanceof Error ? err.message : 'Failed to load execution history.');
+    } finally {
+      setExecLoading(false);
+    }
+  }, [execModeFilter, execStatusFilter]);
+
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
 
   useEffect(() => {
+    if (section === 'executions') void loadExecutions();
     if (section === 'research' || section === 'benchmarks') void loadRegistryAndResearch();
     if (section === 'rankings') void loadRankings();
     if (section === 'benchmarks') void loadBenchmarks();
     if (section === 'memory') void loadMemory();
     if (section === 'evolution') void loadEvolution();
-  }, [section, loadRegistryAndResearch, loadRankings, loadBenchmarks, loadMemory, loadEvolution]);
+  }, [section, loadExecutions, loadRegistryAndResearch, loadRankings, loadBenchmarks, loadMemory, loadEvolution]);
 
   const handleRunDiscovery = async () => {
     setBusyAction('discover');
@@ -490,7 +551,7 @@ export function AiHuntDashboard() {
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-[#1E1A38] pb-5">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-700 flex items-center justify-center text-white shadow-[0_6px_18px_-4px_rgba(124,58,237,0.6)]">
+            <span className="w-9 h-9 shrink-0 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-700 flex items-center justify-center text-white shadow-[0_6px_18px_-4px_rgba(124,58,237,0.6)]">
               <Brain className="w-5 h-5" />
             </span>
             <div>
@@ -751,6 +812,414 @@ export function AiHuntDashboard() {
               )}
             </div>
           </div>
+
+          {/* Recent Execution Reports Summary */}
+          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-white">
+                  Saved Execution Reports ({overview.executionReportsCount ?? 0})
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Real session reports tracking models used, fallbacks, token usage, actual cost, and non-AI tools
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSection('executions')}
+                className="px-3 py-1.5 rounded-xl border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/30 text-xs font-semibold text-violet-100 cursor-pointer"
+              >
+                Open Execution History
+              </button>
+            </div>
+            {(overview.recentExecutions || []).length === 0 ? (
+              <p className="text-xs text-slate-400">
+                No video-processing execution reports recorded yet. Run a video analysis with AI Hunt (or any mode) to save your first report here.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {overview.recentExecutions.slice(0, 3).map((rep) => (
+                  <button
+                    key={rep.id}
+                    type="button"
+                    onClick={() => {
+                      setExpandedExecId(rep.id);
+                      setSection('executions');
+                    }}
+                    className="text-left rounded-xl border border-[#1E1A38] bg-[#0B0918] hover:border-violet-500/40 p-3 text-xs space-y-1.5 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-white truncate">{rep.projectTitle || rep.projectId}</span>
+                      <span className={`inline-flex px-1.5 py-0.5 rounded border text-[10px] font-semibold capitalize shrink-0 ${statusTone(rep.status)}`}>
+                        {rep.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Mode: {formatTaskLabel(rep.aiMode)}</span>
+                      <span className="font-mono">{formatDurationMs(rep.totalDurationMs)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>{rep.totals.totalAiCalls} AI call{rep.totals.totalAiCalls === 1 ? '' : 's'} · {rep.nonAiTools.length} local tool{rep.nonAiTools.length === 1 ? '' : 's'}</span>
+                      <span className="font-mono text-emerald-300">
+                        {formatActualCost(rep.totals.totalActualCostUsd, rep.totals.costIsComplete)}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SECTION: EXECUTION HISTORY */}
+      {section === 'executions' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label="Filter executions by AI mode"
+                value={execModeFilter}
+                onChange={(e) => setExecModeFilter(e.target.value)}
+                className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white"
+              >
+                <option value="">All AI Modes</option>
+                <option value="ai_hunt">AI Hunt</option>
+                <option value="normal">AUTO – Best</option>
+                <option value="free_only">Free Only</option>
+                <option value="pro">Pro Mode</option>
+                <option value="resilient">Resilient Auto</option>
+                <option value="offline">Offline</option>
+              </select>
+              <select
+                aria-label="Filter executions by status"
+                value={execStatusFilter}
+                onChange={(e) => setExecStatusFilter(e.target.value)}
+                className="rounded-xl border border-[#2C274E] bg-[#0B0918] px-3 py-2 text-xs text-white"
+              >
+                <option value="">All Statuses</option>
+                <option value="completed">Completed</option>
+                <option value="partial">Partial</option>
+                <option value="failed">Failed</option>
+              </select>
+              <span className="text-xs text-slate-400">
+                {executions.length} report{executions.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={execLoading}
+              onClick={loadExecutions}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-violet-500/40 bg-violet-600/20 hover:bg-violet-600/30 text-xs font-semibold text-violet-100 cursor-pointer disabled:opacity-50"
+            >
+              {execLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>Refresh Reports</span>
+            </button>
+          </div>
+
+          {execLoading && executions.length === 0 ? (
+            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-10 flex items-center justify-center gap-2 text-xs text-slate-300">
+              <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+              <span>Loading execution history…</span>
+            </div>
+          ) : executions.length === 0 ? (
+            <div className="rounded-2xl border border-[#1E1A38] bg-[#121024] p-8 text-center space-y-2">
+              <History className="w-8 h-8 text-slate-500 mx-auto" />
+              <h3 className="text-sm font-semibold text-white">No execution reports yet</h3>
+              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                Every video-processing session permanently records the real AI models used, task rationale, retries, fallbacks, token usage, actual API cost (or Unreported when providers omit cost), and non-AI tools such as FFmpeg and Local Speech DSP.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {executions.map((report) => {
+                const isExpanded = expandedExecId === report.id;
+                return (
+                  <div
+                    key={report.id}
+                    className="rounded-2xl border border-[#1E1A38] bg-[#121024] overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => setExpandedExecId(isExpanded ? null : report.id)}
+                      className="w-full px-5 py-4 text-left flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 hover:bg-white/[0.02] transition-colors cursor-pointer"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-white truncate">
+                            {report.projectTitle || report.projectId}
+                          </span>
+                          <span className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-semibold capitalize ${statusTone(report.status)}`}>
+                            {report.status}
+                          </span>
+                          <span className="inline-flex px-2 py-0.5 rounded-md border border-violet-500/30 bg-violet-500/10 text-[10px] font-semibold text-violet-200">
+                            {formatTaskLabel(report.aiMode)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                          <span>{new Date(report.completedAt).toLocaleString()}</span>
+                          <span>Video: {formatTaskLabel(report.videoMode)}</span>
+                          {report.videoDurationSec !== null && (
+                            <span>{Math.round(report.videoDurationSec)}s source</span>
+                          )}
+                          <span>Models: {report.totals.uniqueModelsUsed.length}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 text-xs shrink-0">
+                        <div className="text-right">
+                          <p className="text-[10px] uppercase tracking-wider text-slate-500">Duration</p>
+                          <p className="font-mono text-slate-200">{formatDurationMs(report.totalDurationMs)}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] uppercase tracking-wider text-slate-500">Calls</p>
+                          <p className="font-mono text-slate-200">
+                            {report.totals.totalSucceeded}/{report.totals.totalAiCalls}
+                            {report.totals.totalFallbacks > 0 ? ` · ${report.totals.totalFallbacks} fb` : ''}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] uppercase tracking-wider text-slate-500">Tokens</p>
+                          <p className="font-mono text-slate-200">
+                            {(report.totals.totalInputTokens + report.totals.totalOutputTokens).toLocaleString()}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] uppercase tracking-wider text-slate-500">Actual Cost</p>
+                          <p className={`font-mono ${report.totals.totalActualCostUsd === null ? 'text-amber-300' : 'text-emerald-300'}`}>
+                            {formatActualCost(report.totals.totalActualCostUsd, report.totals.costIsComplete)}
+                          </p>
+                        </div>
+                        <span className="text-slate-400">
+                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        </span>
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="border-t border-[#1E1A38] bg-[#0B0918] p-5 space-y-5">
+                        {/* Session totals grid */}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
+                            <p className="text-[10px] uppercase text-slate-500">Succeeded</p>
+                            <p className="font-mono text-emerald-300 font-semibold">{report.totals.totalSucceeded}</p>
+                          </div>
+                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
+                            <p className="text-[10px] uppercase text-slate-500">Failed</p>
+                            <p className="font-mono text-rose-300 font-semibold">{report.totals.totalFailed}</p>
+                          </div>
+                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
+                            <p className="text-[10px] uppercase text-slate-500">Fallbacks</p>
+                            <p className="font-mono text-amber-300 font-semibold">{report.totals.totalFallbacks}</p>
+                          </div>
+                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
+                            <p className="text-[10px] uppercase text-slate-500">Retries</p>
+                            <p className="font-mono text-slate-200 font-semibold">{report.totals.totalRetries}</p>
+                          </div>
+                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
+                            <p className="text-[10px] uppercase text-slate-500">In / Out Tokens</p>
+                            <p className="font-mono text-slate-200 font-semibold">
+                              {report.totals.totalInputTokens.toLocaleString()} / {report.totals.totalOutputTokens.toLocaleString()}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3">
+                            <p className="text-[10px] uppercase text-slate-500">Learning Updates</p>
+                            <p className="font-mono text-violet-300 font-semibold">{report.learningUpdates}</p>
+                          </div>
+                        </div>
+
+                        {report.error && (
+                          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200 flex items-start gap-2">
+                            <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span className="break-words">{report.error}</span>
+                          </div>
+                        )}
+
+                        {report.discoveryNote && (
+                          <div className="rounded-xl border border-violet-500/25 bg-violet-500/10 p-3 text-xs text-violet-100">
+                            <span className="font-semibold">Discovery Check: </span>
+                            {report.discoveryNote}
+                          </div>
+                        )}
+
+                        {/* Planned Orchestrator Decisions */}
+                        {report.orchestratorDecisions.length > 0 && (
+                          <div className="space-y-2">
+                            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                              Pre-Execution Model Decisions
+                            </h4>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                              {report.orchestratorDecisions.map((d, idx) => (
+                                <div
+                                  key={`${report.id}-dec-${idx}`}
+                                  className="rounded-xl border border-[#1E1A38] bg-[#121024] p-3 text-xs space-y-1"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-violet-200">{formatTaskLabel(d.task)}</span>
+                                    <span className="text-[10px] text-slate-500">{d.orchestratorUsed}</span>
+                                  </div>
+                                  <p className="font-mono text-[11px] text-white break-all">
+                                    {d.recommendedModelKey || 'No compatible model'}
+                                  </p>
+                                  <p className="text-[11px] text-slate-400 leading-relaxed">{d.reason}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* AI Tasks Table */}
+                        <div className="space-y-2">
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            AI Model Executions ({report.tasks.length})
+                          </h4>
+                          {report.tasks.length === 0 ? (
+                            <p className="text-xs text-slate-400">
+                              No external AI model calls were executed during this session.
+                            </p>
+                          ) : (
+                            <div className="rounded-xl border border-[#1E1A38] bg-[#121024] overflow-x-auto">
+                              <table className="w-full text-left text-xs">
+                                <thead className="bg-[#0E0C1D] text-slate-400 border-b border-[#1E1A38]">
+                                  <tr>
+                                    <th className="px-3 py-2.5 font-medium">Task</th>
+                                    <th className="px-3 py-2.5 font-medium">Model / Provider</th>
+                                    <th className="px-3 py-2.5 font-medium">Why Selected</th>
+                                    <th className="px-3 py-2.5 font-medium">Status</th>
+                                    <th className="px-3 py-2.5 font-medium">Time</th>
+                                    <th className="px-3 py-2.5 font-medium">Tokens</th>
+                                    <th className="px-3 py-2.5 font-medium">Actual Cost</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#1E1A38]">
+                                  {report.tasks.map((task, idx) => (
+                                    <tr key={`${report.id}-task-${idx}`} className="align-top">
+                                      <td className="px-3 py-2.5 font-medium text-white whitespace-nowrap">
+                                        {formatTaskLabel(task.task)}
+                                        {(task.cached || task.deduped) && (
+                                          <div className="text-[10px] text-slate-400 font-normal">
+                                            {task.cached ? 'Cached' : 'Deduped'}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2.5">
+                                        <div className="font-mono text-[11px] text-white break-all">
+                                          {task.selectedModel || '—'}
+                                        </div>
+                                        <div className="text-[10px] text-slate-400">
+                                          {task.providerUsed || 'none'}
+                                          {task.fallbackUsed ? ' · fallback' : ''}
+                                          {task.retriesCount > 0 ? ` · ${task.retriesCount} retr${task.retriesCount === 1 ? 'y' : 'ies'}` : ''}
+                                        </div>
+                                      </td>
+                                      <td className="px-3 py-2.5 max-w-xs space-y-1">
+                                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                                          {task.selectionReason}
+                                        </p>
+                                        {task.failedAttempts.length > 0 && (
+                                          <div className="space-y-0.5 pt-1">
+                                            {task.failedAttempts.map((fa, fIdx) => (
+                                              <p
+                                                key={`${report.id}-fa-${idx}-${fIdx}`}
+                                                className="text-[10px] text-amber-300/90 break-words"
+                                              >
+                                                Failed: {fa.provider}/{fa.model}
+                                                {fa.status ? ` (HTTP ${fa.status})` : ''}
+                                                {fa.error ? ` — ${fa.error}` : ''}
+                                              </p>
+                                            ))}
+                                          </div>
+                                        )}
+                                        {task.error && (
+                                          <p className="text-[10px] text-rose-300 break-words">
+                                            Error: {task.error}
+                                          </p>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2.5">
+                                        <span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-semibold capitalize ${statusTone(task.status)}`}>
+                                          {task.status}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">
+                                        {formatDurationMs(task.durationMs)}
+                                      </td>
+                                      <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">
+                                        {task.inputTokens.toLocaleString()} / {task.outputTokens.toLocaleString()}
+                                      </td>
+                                      <td className="px-3 py-2.5 whitespace-nowrap">
+                                        <div className={`font-mono ${task.actualCostUsd === null ? 'text-amber-300' : 'text-emerald-300'}`}>
+                                          {formatActualCost(task.actualCostUsd)}
+                                        </div>
+                                        <div className="text-[10px] text-slate-500">
+                                          {formatCostSourceLabel(task.costSource)}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Non-AI Tools Table */}
+                        <div className="space-y-2">
+                          <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            <Wrench className="w-3.5 h-3.5" />
+                            <span>Non-AI Local Tools ({report.nonAiTools.length})</span>
+                          </h4>
+                          {report.nonAiTools.length === 0 ? (
+                            <p className="text-xs text-slate-400">No non-AI tool steps logged for this session.</p>
+                          ) : (
+                            <div className="rounded-xl border border-[#1E1A38] bg-[#121024] overflow-x-auto">
+                              <table className="w-full text-left text-xs">
+                                <thead className="bg-[#0E0C1D] text-slate-400 border-b border-[#1E1A38]">
+                                  <tr>
+                                    <th className="px-3 py-2 font-medium">Tool</th>
+                                    <th className="px-3 py-2 font-medium">Operation</th>
+                                    <th className="px-3 py-2 font-medium">Duration</th>
+                                    <th className="px-3 py-2 font-medium">Status</th>
+                                    <th className="px-3 py-2 font-medium">Details</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#1E1A38]">
+                                  {report.nonAiTools.map((step, idx) => (
+                                    <tr key={`${report.id}-tool-${idx}`}>
+                                      <td className="px-3 py-2 font-semibold text-white whitespace-nowrap">
+                                        {step.tool}
+                                      </td>
+                                      <td className="px-3 py-2 text-slate-200">{step.operation}</td>
+                                      <td className="px-3 py-2 font-mono text-slate-300 whitespace-nowrap">
+                                        {formatDurationMs(step.durationMs)}
+                                      </td>
+                                      <td className="px-3 py-2">
+                                        <span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-semibold capitalize ${statusTone(step.status)}`}>
+                                          {step.status}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2 text-[11px] text-slate-400">
+                                        {step.details || '—'}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

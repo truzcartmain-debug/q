@@ -13,6 +13,7 @@ import {
   Play,
   Scissors,
   Sparkles,
+  Trophy,
   Upload,
 } from 'lucide-react';
 import { AuthUser } from '../types';
@@ -25,6 +26,7 @@ export type WorkspaceTab =
   | 'podcast'
   | 'transcript'
   | 'ai-hunt'
+  | 'ai-rankings'
   | 'exports';
 
 interface TopBarProps {
@@ -154,6 +156,14 @@ export function TopBar({
       title: 'Model discovery, research, benchmarking, rankings, and persistent learning',
       icon: Brain,
       onClick: () => onTabChange('ai-hunt'),
+    },
+    {
+      id: 'ai-rankings',
+      label: 'AI Rankings',
+      shortLabel: 'Rankings',
+      title: 'Global and category leaderboard of all discovered AI models',
+      icon: Trophy,
+      onClick: () => onTabChange('ai-rankings'),
     },
     {
       id: 'exports',

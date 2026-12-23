@@ -471,6 +471,82 @@ export interface AiHuntSettings {
   extraApiKeysStatusNote?: string;
 }
 
+export interface AiHuntExecutionAttempt {
+  model: string;
+  provider: string;
+  ok: boolean;
+  status?: number;
+  errorKind?: string;
+  error?: string;
+}
+
+export interface AiHuntExecutionTaskEntry {
+  task: string;
+  selectedModel: string | null;
+  providerUsed: string | null;
+  selectionReason: string;
+  status: "succeeded" | "failed" | "skipped";
+  durationMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Exact cost in USD when reported by provider or verified catalog; null if unreported */
+  actualCostUsd: number | null;
+  costSource: "provider_reported" | "openrouter_catalog" | "free_verified" | "unreported";
+  fallbackUsed: boolean;
+  retriesCount: number;
+  failedAttempts: AiHuntExecutionAttempt[];
+  attempts: AiHuntExecutionAttempt[];
+  error?: string | null;
+  cached?: boolean;
+  deduped?: boolean;
+}
+
+export interface AiHuntNonAiToolStep {
+  tool: "FFmpeg" | "FFprobe" | "Local Speech DSP" | "MediaPipe" | "Local Cache";
+  operation: string;
+  durationMs: number;
+  status: "succeeded" | "failed" | "skipped";
+  details?: string;
+}
+
+export interface AiHuntExecutionReport {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  ownerUserId?: string | null;
+  aiMode: string;
+  videoMode: string;
+  videoDurationSec: number | null;
+  status: "completed" | "partial" | "failed";
+  startedAt: string;
+  completedAt: string;
+  totalDurationMs: number;
+  discoveryNote: string | null;
+  orchestratorDecisions: Array<{
+    task: string;
+    recommendedModelKey: string | null;
+    reason: string;
+    orchestratorUsed: string;
+  }>;
+  tasks: AiHuntExecutionTaskEntry[];
+  nonAiTools: AiHuntNonAiToolStep[];
+  totals: {
+    totalAiCalls: number;
+    totalSucceeded: number;
+    totalFailed: number;
+    totalFallbacks: number;
+    totalRetries: number;
+    totalInputTokens: number;
+    totalOutputTokens: number;
+    /** Sum of known real costs; null if no call reported cost */
+    totalActualCostUsd: number | null;
+    costIsComplete: boolean;
+    uniqueModelsUsed: string[];
+  };
+  learningUpdates: number;
+  error?: string | null;
+}
+
 export interface AiHuntStoreData {
   version: number;
   savedAt: string;
@@ -484,10 +560,82 @@ export interface AiHuntStoreData {
   evolutionHistory: AiHuntEvolutionEvent[];
   taskAssignments: Record<string, AiHuntTaskAssignment>;
   discoveryReports: AiHuntDiscoveryScanReport[];
+  executionReports: AiHuntExecutionReport[];
+  rankingSnapshots: AiHuntRankingSnapshot[];
   jobs: AiHuntJobStatus[];
   userOverridesByUser: Record<string, Record<string, string>>;
   lastSuccessfulDiscoveryAt: string | null;
   lastSuccessfulVerificationAt: string | null;
+}
+
+export type AiHuntRankingCategory =
+  | "global"
+  | "overall_general"
+  | "video_understanding"
+  | "image_understanding"
+  | "image_generation"
+  | "audio_understanding"
+  | "transcription"
+  | "reasoning"
+  | "coding"
+  | "multimodal"
+  | "video_generation"
+  | "tts"
+  | "embeddings"
+  | "other";
+
+export interface AiHuntLeaderboardEntry {
+  rank: number | null;
+  previousRank: number | null;
+  rankDelta: number | null;
+  isNewEntry: boolean;
+  modelKey: string;
+  provider: AiHuntProvider;
+  providerLabel: string;
+  modelId: string;
+  displayName: string;
+  description: string;
+  serviceCategory: AiHuntServiceCategory;
+  lifecycleStatus: AiHuntLifecycleStatus;
+  accessibleWithKey: boolean;
+  verifiedCallable: boolean;
+  isAliasOrDuplicateOf: string | null;
+  rankingSource: "benchmarked" | "provisional_research" | "not_comparable";
+  isComparableInView: boolean;
+  comparableGroup: string;
+  overallScore: number | null;
+  qualityScore: number | null;
+  provisionalQualityScore: number | null;
+  latencyMs: number | null;
+  speedScore: number | null;
+  costPerTaskUsd: number | null;
+  costEfficiencyScore: number | null;
+  reliabilityScore: number | null;
+  failureRate: number | null;
+  sampleCount: number;
+  confidence: number;
+  researchConfidence: number;
+  isFree: boolean | null;
+  promptPricePerMillionUsd: number | null;
+  completionPricePerMillionUsd: number | null;
+  contextLength: number | null;
+  releaseDate: string | null;
+  discoveredAt: string;
+  lastVerifiedAt: string | null;
+  lastBenchmarkedAt: string | null;
+  isChampion: boolean;
+  championTasks: string[];
+  isManualOverride: boolean;
+  categories: AiHuntRankingCategory[];
+  capabilitiesSummary: string[];
+}
+
+export interface AiHuntRankingSnapshot {
+  id: string;
+  createdAt: string;
+  reason: string;
+  totalModels: number;
+  ranksByCategory: Record<string, Record<string, number>>;
 }
 
 export const DEFAULT_AI_HUNT_SETTINGS: AiHuntSettings = {

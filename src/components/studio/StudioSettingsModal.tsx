@@ -45,6 +45,7 @@ interface StudioSettingsModalProps {
 
 const AI_MODES: Array<{ id: AiExecutionMode; label: string; desc: string }> = [
   { id: 'normal', label: 'AUTO – Best Model', desc: 'Best healthy compatible model by capability, cost & latency' },
+  { id: 'ai_hunt', label: 'AI Hunt', desc: 'Researches registry, learns from past runs & logs execution report' },
   { id: 'free_only', label: 'Free Models Only', desc: 'Verified $0 OpenRouter models only; rate limits apply' },
   { id: 'cheapest', label: 'Cheapest Compatible', desc: 'Lowest-cost compatible model from live pricing metadata' },
   { id: 'fastest', label: 'Fastest Compatible', desc: 'Lowest-latency model for quick clip turnarounds' },
@@ -324,7 +325,9 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   className="w-full h-9 rounded-lg border border-[#2B264E] bg-[#0F0D1D] px-3 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
                 >
                   <option value="auto">
-                    {aiMode === 'free_only'
+                    {aiMode === 'ai_hunt'
+                      ? 'Auto (AI Hunt — Learned Best Models)'
+                      : aiMode === 'free_only'
                       ? 'Auto (Free Models Only)'
                       : aiMode === 'cheapest'
                       ? 'Auto (Cheapest Compatible)'
