@@ -109,7 +109,6 @@ import { CaptionPositionControls } from '../CaptionPositionControls';
 import { CinematicGlowControls } from '../CinematicGlowControls';
 import { CompactNumberInput } from '../CompactNumberInput';
 import { GamingHookBannerControls } from '../GamingHookBannerControls';
-import { ScoreTitleCaptionGenerator } from '../ScoreTitleCaptionGenerator';
 import { CollapsibleToolGroup } from '../StudioToolSystem';
 import { WordPhraseController } from '../WordPhraseController';
 
@@ -3303,10 +3302,11 @@ export function StudioRightInspector({
           </>
         )}
 
-        <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#334155]">Size</span>
+        {context !== 'ai' && (
+          <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-[#334155]">Size</span>
               <CompactNumberInput
                 ariaLabel="On-screen text size percentage"
                 value={curSize}
@@ -3437,6 +3437,7 @@ export function StudioRightInspector({
             </div>
           </div>
         </div>
+        )}
 
         {(activeClip.onScreenTexts?.length || 0) > 0 && (
           <div className="space-y-1.5 pt-2 border-t border-[#E3EAF1]">
@@ -4481,13 +4482,6 @@ export function StudioRightInspector({
                 </div>
               </div>
             )}
-
-            <ScoreTitleCaptionGenerator
-              clip={activeClip}
-              onUpdateClip={(patch) => onUpdateClip(activeClip.id, patch)}
-              onGenerateTitleAndCaption={onAiRewriteClip}
-              onOpenHookBar={() => onTabChange('effects')}
-            />
           </div>
         </CollapsibleToolGroup>
 
