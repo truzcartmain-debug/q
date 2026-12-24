@@ -17,6 +17,25 @@ import {
   validateStudioAiOperations,
 } from "../src/lib/aiEditingOps.ts";
 import { validateTemplateSettings } from "../src/lib/templateValidation.ts";
+import {
+  RENDERING_PRIMITIVES_CATALOG,
+  detectMissingCapabilities,
+  getCapabilityCatalogSummary,
+  synthesizeDynamicEffectFromPrompt,
+  verifyEffectPreviewAndExport,
+  type CompositeEffectDefinition,
+} from "../src/lib/effectRegistry.ts";
+import { sanitizeEffectLayers } from "../src/lib/effectLayers.ts";
+import {
+  createExtensionProposal,
+  decideExtensionProposal,
+  deleteSavedEffect,
+  incrementEffectUseCount,
+  initEffectRegistryStore,
+  listExtensionProposals,
+  listSavedEffects,
+  saveCompositeEffect,
+} from "./effectRegistryStore.ts";
 
 export interface HopeClipsRouteOptions {
   resolvedStorage: ResolvedDataRoot;
@@ -126,6 +145,9 @@ function extractJsonFromModelText(raw: string): Record<string, unknown> | null {
 
 export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOptions): void {
   const dataRoot = opts.resolvedStorage.dataRoot;
+  if (listSavedEffects().length === 0) {
+    initEffectRegistryStore(dataRoot);
+  }
   const marketplace = new MarketplaceStore(dataRoot);
   const accountsPath = path.join(dataRoot, "social_accounts.json");
   const publishedPath = path.join(dataRoot, "published_posts.json");
@@ -505,7 +527,138 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
     }
   });
 
-  // --- CONVERSATIONAL STUDIO AI ASSISTANT ---
+  // --- SELF-EXTENDING CAPABILITY CATALOG, PERSISTENT EFFECTS & SANDBOXED PROPOSALS ---
+  app.get("/api/ai/capabilities", (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      capabilities: getCapabilityCatalogSummary(),
+      effects: listSavedEffects(),
+      proposals: listExtensionProposals(),
+    });
+  });
+
+  app.get("/api/ai/effects", (_req: Request, res: Response) => {
+    res.json({ ok: true, effects: listSavedEffects() });
+  });
+
+  app.post("/api/ai/effects", (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : null;
+    if (!body) {
+      return res.status(400).json({ ok: false, error: "Effect definition payload is required." });
+    }
+    const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
+    if (!name) {
+      return res.status(400).json({ ok: false, error: "Effect name is required." });
+    }
+    const safeLayers = sanitizeEffectLayers(body.effectLayers);
+    const clipDurationSec = Math.max(2, Number(body.clipDurationSec) || 15);
+    const now = new Date().toISOString();
+    const verification = verifyEffectPreviewAndExport(safeLayers, clipDurationSec);
+    const rawPatch =
+      body.clipPatch && typeof body.clipPatch === "object" && !Array.isArray(body.clipPatch)
+        ? (body.clipPatch as Record<string, unknown>)
+        : {};
+    const validatedWrap = validateStudioAiOperations([
+      {
+        tool: "apply_composite_effect",
+        args: { clipPatch: rawPatch, effectLayers: safeLayers },
+        summary: `Apply ${name}`,
+      },
+    ]);
+    const safePatch =
+      validatedWrap[0]?.args?.clipPatch && typeof validatedWrap[0].args.clipPatch === "object"
+        ? (validatedWrap[0].args.clipPatch as Record<string, unknown>)
+        : {};
+
+    const record: CompositeEffectDefinition = {
+      id:
+        typeof body.id === "string" && body.id.trim()
+          ? body.id.trim().replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 64)
+          : `fx_user_${crypto.randomBytes(4).toString("hex")}`,
+      name,
+      description:
+        typeof body.description === "string"
+          ? body.description.trim().slice(0, 260)
+          : "User-saved reusable composite effect.",
+      promptOrigin: typeof body.promptOrigin === "string" ? body.promptOrigin.trim().slice(0, 240) : undefined,
+      category: "composite",
+      tags: Array.isArray(body.tags)
+        ? body.tags.filter((t): t is string => typeof t === "string").slice(0, 8)
+        : ["custom"],
+      dependencies: safeLayers.map((l) => `effectLayers[${l.type}]`),
+      previewExportParity: verification.parity,
+      validationStatus: verification.ok ? "validated" : "limited",
+      validationNotes: verification.warnings,
+      effectLayers: safeLayers,
+      clipPatch: safePatch,
+      createdAt: now,
+      updatedAt: now,
+      useCount: 1,
+      createdBy: body.createdBy === "ai_hybrid" || body.createdBy === "ai_offline" ? body.createdBy : "user",
+    };
+
+    const saved = saveCompositeEffect(record, clipDurationSec);
+    res.json({ ok: true, effect: saved, verification, effects: listSavedEffects() });
+  });
+
+  app.post("/api/ai/effects/:id/use", (req: Request, res: Response) => {
+    const id = String(req.params.id || "").trim();
+    const updated = incrementEffectUseCount(id);
+    if (!updated) {
+      return res.status(404).json({ ok: false, error: "Saved effect not found." });
+    }
+    res.json({ ok: true, effect: updated });
+  });
+
+  app.delete("/api/ai/effects/:id", (req: Request, res: Response) => {
+    const id = String(req.params.id || "").trim();
+    const result = deleteSavedEffect(id);
+    if (!result.ok) {
+      return res.status(400).json({ ok: false, error: result.error || "Could not delete effect." });
+    }
+    res.json({ ok: true, deletedId: id, effects: listSavedEffects() });
+  });
+
+  app.post("/api/ai/extensions/propose", (req: Request, res: Response) => {
+    const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim().slice(0, 600) : "";
+    const customCode =
+      typeof req.body?.codeDraft === "string" ? req.body.codeDraft.slice(0, 8000) : undefined;
+    if (!prompt) {
+      return res.status(400).json({ ok: false, error: "Prompt describing the missing capability is required." });
+    }
+    const specs = detectMissingCapabilities(prompt);
+    if (specs.length === 0) {
+      return res.json({
+        ok: true,
+        proposals: [],
+        message: "Requested capability can already be composed from existing built-in primitives.",
+      });
+    }
+    const created = specs.map((spec) => createExtensionProposal(spec, prompt, customCode));
+    res.json({
+      ok: true,
+      proposals: created,
+      allProposals: listExtensionProposals(),
+      notice:
+        "Proposals are isolated drafts saved inside extension_proposals/. They are statically checked and never executed without explicit approval and build integration.",
+    });
+  });
+
+  app.post("/api/ai/extensions/:id/decision", (req: Request, res: Response) => {
+    const id = String(req.params.id || "").trim();
+    const decision = req.body?.decision === "approve" ? "approve" : req.body?.decision === "reject" ? "reject" : null;
+    if (!decision) {
+      return res.status(400).json({ ok: false, error: "Decision must be 'approve' or 'reject'." });
+    }
+    const note = typeof req.body?.note === "string" ? req.body.note.slice(0, 300) : undefined;
+    const result = decideExtensionProposal(id, decision, note);
+    if (!result.ok) {
+      return res.status(400).json({ ok: false, error: result.error || "Could not update proposal." });
+    }
+    res.json({ ok: true, proposal: result.proposal, allProposals: listExtensionProposals() });
+  });
+
+  // --- CONVERSATIONAL SELF-EXTENDING STUDIO AI ASSISTANT ---
   app.post("/api/ai/studio-assistant", async (req: Request, res: Response) => {
     const message = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 1500) : "";
     if (!message) {
@@ -514,8 +667,90 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
 
     const clipSnapshot =
       req.body?.clipSnapshot && typeof req.body.clipSnapshot === "object"
-        ? req.body.clipSnapshot
+        ? (req.body.clipSnapshot as Record<string, unknown>)
         : null;
+    const clipDurationSec = Math.max(2, Number(clipSnapshot?.durationSec) || Number(clipSnapshot?.duration) || 15);
+    const rawAssistantMode = typeof req.body?.aiMode === "string" ? req.body.aiMode.trim().toLowerCase() : "hybrid";
+    const assistantMode: AiExecutionMode = rawAssistantMode === "offline" ? "offline" : "hybrid";
+
+    // Step 1: Always inspect existing rendering primitives & compose dynamic effect locally first
+    const synthesized = synthesizeDynamicEffectFromPrompt(message, {
+      clipDurationSec,
+      existingClip: clipSnapshot,
+      createdBy: assistantMode === "offline" ? "ai_offline" : "ai_hybrid",
+    });
+
+    // Step 2: Persist isolated sandbox proposals for any genuinely missing primitives
+    const extensionProposals = synthesized.missingCapabilities.map((spec) =>
+      createExtensionProposal(spec, message)
+    );
+
+    const buildSyntheticOperation = () => {
+      if (!synthesized.effect) return null;
+      const wrapped = validateStudioAiOperations([
+        {
+          tool: "apply_composite_effect",
+          args: {
+            effectId: synthesized.effect.id,
+            name: synthesized.effect.name,
+            clipPatch: synthesized.effect.clipPatch,
+            effectLayers: synthesized.effect.effectLayers,
+          },
+          requiresConfirmation: false,
+          summary: `Compose & apply "${synthesized.effect.name}"`,
+        },
+      ]);
+      return wrapped[0] || null;
+    };
+
+    const persistSynthesizedEffect = () => {
+      if (!synthesized.effect) return null;
+      return saveCompositeEffect(synthesized.effect, clipDurationSec);
+    };
+
+    // Offline AI: NEVER call any remote AI API — use local dynamic effect composer + sandbox proposals
+    if (assistantMode === "offline") {
+      const savedEffect = persistSynthesizedEffect();
+      const synthOp = buildSyntheticOperation();
+      if (synthOp || extensionProposals.length > 0) {
+        const replyParts: string[] = [];
+        if (savedEffect) {
+          replyParts.push(
+            `Composed "${savedEffect.name}" locally using ${savedEffect.effectLayers.length} synchronized effect layer(s) and verified preview/export compatibility.`
+          );
+        }
+        if (extensionProposals.length > 0) {
+          replyParts.push(
+            `Detected ${extensionProposals.length} missing engine primitive(s) (${extensionProposals.map((p) => p.title).join(", ")}) and created isolated proposal draft(s) awaiting your approval.`
+          );
+        }
+        return res.json({
+          ok: true,
+          modeUsed: "offline",
+          modelUsed: "local-effect-composer",
+          providerUsed: "offline",
+          reply: replyParts.join(" "),
+          planSteps: synthesized.planSteps,
+          operations: synthOp ? [synthOp] : [],
+          constructedEffect: savedEffect,
+          verification: synthesized.verification,
+          missingCapabilities: synthesized.missingCapabilities,
+          extensionProposals,
+          savedEffects: listSavedEffects(),
+        });
+      }
+
+      const offErr = getOfflineExplanationForTask("studio_assistant");
+      return res.status(offErr.statusCode).json({
+        ok: false,
+        code: offErr.code,
+        offlineMode: true,
+        localAlternative:
+          "Try a direct editing request like 'Create glowing yellow captions with hard shakes', 'Add neon cyan pulse with zoom punch', or 'Add optical-flow motion blur'.",
+        error: offErr.message,
+      });
+    }
+
     const history = Array.isArray(req.body?.history)
       ? req.body.history
           .slice(-6)
@@ -530,14 +765,23 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
           .join("\n")
       : "";
 
+    const primitiveSummary = RENDERING_PRIMITIVES_CATALOG.map((p) => `${p.id} -> ${p.clipField}`).join("; ");
+    const savedNames = listSavedEffects()
+      .slice(0, 12)
+      .map((e) => e.name)
+      .join(", ");
+
     const prompt = [
-      "You are the Hope Clips Studio AI Editing Assistant.",
-      "Inspect the user's editing request and selected clip state, then return strict JSON ONLY.",
-      "Never emit shell commands, arbitrary code, or unsupported tools.",
+      "You are the Hope Clips Self-Extending Studio AI Editing Assistant.",
+      "Inspect the user's creative request, real rendering primitives, and selected clip state, then return strict JSON ONLY.",
+      "Never emit shell commands, arbitrary executable code, or unsupported tools.",
       `Allowed tools: ${ALLOWED_STUDIO_AI_TOOLS.join(", ")}`,
+      `Available real rendering primitives (preview + FFmpeg export): ${primitiveSummary}`,
+      savedNames ? `Reusable saved effects: ${savedNames}` : "",
       "Response JSON schema:",
       JSON.stringify({
-        reply: "Short friendly explanation of what you changed (or why confirmation is needed).",
+        reply: "Short friendly explanation of what you composed and applied (or why confirmation is needed).",
+        planSteps: ["Step 1...", "Step 2..."],
         operations: [
           {
             tool: "one of the allowed tool names",
@@ -548,37 +792,32 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
         ],
       }),
       "Tool arg hints:",
-      "- set_caption_style: { style, animation, color ('yellow'|'green'|'red'|'blue'|'default'|'#hex'), fontSizePct (60-180), yPct (10-92), uppercase }",
-      "- move_overlay: { yPct (5-92), xPct (5-95) }",
-      "- resize_overlay: { widthPct (25-96), fontSizePct (60-180) }",
-      "- add_zoom_pop: { enabled, intensity (1.02-1.35) }",
-      "- set_flash_effect: { enabled, color ('black'|'white'), intensity (0.08-0.45), durationMs (80-320) }",
-      "- set_shake_effect: { enabled, intensity (0.1-1.0), durationMs (120-480) }",
-      "- update_audio_mix: { musicEnabled, musicVolume (0-1), sfxVolume (0-1) }",
-      "- add_transition: { type ('dark-flash'|'cross-dissolve'|'zoom-wipe'), durationSec (0.1-1.0) }",
+      "- set_caption_style: { style, animation, color ('yellow'|'green'|'red'|'blue'|'purple'|'default'|'#hex'), fontSizePct (60-180), yPct (10-92), uppercase }",
+      "- move_overlay: { yPct (8-90), xPct (8-92) }",
+      "- resize_overlay: { widthPct (25-96), fontSizePct (50-250) }",
+      "- add_zoom_pop: { enabled, intensity (1.04-1.45), startTime, durationSec }",
+      "- set_flash_effect: { enabled, color ('white'|'red'|'blue'|'yellow'|'green'), intensity (0.15-1.0), durationMs (200-1500) }",
+      "- set_shake_effect: { enabled, intensity (0.15-1.0), durationMs (300-4000) }",
+      "- compose_effect_layers: { layers: EffectLayer[], replace?: boolean }",
+      "- apply_composite_effect: { name, clipPatch, effectLayers }",
+      "- update_audio_mix: { musicEnabled, musicVolume (0.05-1), sfxEnabled, sfxVolume (0-1.5) }",
+      "- add_transition: { type ('blur-focus'), startTime, durationSec (0.15-1.5) }",
       "- apply_effect_preset: { preset ('cinematic'|'clean'|'vibrant') }",
       "- apply_template: { templateName, applyToAll (boolean; sets confirmation) }",
       "- generate_title_description: {}",
       "- undo_last_operation: {}",
+      synthesized.effect
+        ? `Local primitive inspection already prepared composite effect "${synthesized.effect.name}" with ${synthesized.effect.effectLayers.length} verified layer(s).`
+        : "",
+      synthesized.missingCapabilities.length > 0
+        ? `Missing native primitives detected (isolated proposals already generated): ${synthesized.missingCapabilities.map((m) => m.label).join(", ")}`
+        : "",
       history ? `Recent chat:\n${history}` : "",
       clipSnapshot ? `Selected clip snapshot:\n${JSON.stringify(clipSnapshot)}` : "",
       `User instruction: ${message}`,
     ]
       .filter(Boolean)
       .join("\n");
-
-    const rawAssistantMode = typeof req.body?.aiMode === "string" ? req.body.aiMode.trim().toLowerCase() : "hybrid";
-    const assistantMode: AiExecutionMode = rawAssistantMode === "offline" ? "offline" : "hybrid";
-    if (assistantMode === "offline") {
-      const offErr = getOfflineExplanationForTask("studio_assistant");
-      return res.status(offErr.statusCode).json({
-        ok: false,
-        code: offErr.code,
-        offlineMode: true,
-        localAlternative: offErr.localAlternative,
-        error: offErr.message,
-      });
-    }
 
     try {
       const out = await runTaskWithFallback({
@@ -589,18 +828,50 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
       });
 
       const parsed = extractJsonFromModelText(out.text || "");
-      const safeOps = validateStudioAiOperations(parsed?.operations);
+      let safeOps = validateStudioAiOperations(parsed?.operations);
+      const savedEffect = persistSynthesizedEffect();
+      const synthOp = buildSyntheticOperation();
+
+      // Ensure synthesized multi-layer composite effect is ALWAYS applied when prompt targets real primitives,
+      // even if the LLM omitted a layer or used a partial tool call.
+      if (synthOp && !safeOps.some((o) => o.tool === "apply_composite_effect")) {
+        safeOps = [synthOp, ...safeOps];
+      }
+
+      const llmSteps = Array.isArray(parsed?.planSteps)
+        ? parsed.planSteps.filter((s): s is string => typeof s === "string" && s.trim().length > 0).slice(0, 6)
+        : [];
+      const planSteps = llmSteps.length > 0 ? llmSteps : synthesized.planSteps;
+
+      const replyParts: string[] = [];
+      if (typeof parsed?.reply === "string" && parsed.reply.trim()) {
+        replyParts.push(parsed.reply.trim());
+      } else if (savedEffect) {
+        replyParts.push(`Composed and applied "${savedEffect.name}".`);
+      } else if (safeOps.length > 0) {
+        replyParts.push(`Prepared ${safeOps.length} editing change(s).`);
+      } else {
+        replyParts.push("I understood your message, though no direct clip edits were needed.");
+      }
+      if (extensionProposals.length > 0) {
+        replyParts.push(
+          `Created ${extensionProposals.length} isolated proposal draft(s) for missing engine capabilities (${extensionProposals.map((p) => p.title).join(", ")}).`
+        );
+      }
+
       res.json({
         ok: true,
+        modeUsed: "hybrid",
         modelUsed: out.modelUsed || "auto",
         providerUsed: out.providerUsed || "router",
-        reply:
-          typeof parsed?.reply === "string" && parsed.reply.trim()
-            ? parsed.reply.trim()
-            : safeOps.length > 0
-            ? `Prepared ${safeOps.length} editing change(s).`
-            : "I understood your message, though no direct clip edits were needed.",
+        reply: replyParts.join(" "),
+        planSteps,
         operations: safeOps,
+        constructedEffect: savedEffect,
+        verification: synthesized.verification,
+        missingCapabilities: synthesized.missingCapabilities,
+        extensionProposals,
+        savedEffects: listSavedEffects(),
       });
     } catch (err) {
       if (err instanceof OfflineModeError) {
@@ -612,6 +883,40 @@ export function registerHopeClipsRoutes(app: Express, opts: HopeClipsRouteOption
           error: err.message,
         });
       }
+
+      // Graceful Hybrid fallback: if cloud providers are unavailable/429 and local synthesis succeeded,
+      // apply the verified local composite effect and transparently note cloud unavailability.
+      const savedEffect = persistSynthesizedEffect();
+      const synthOp = buildSyntheticOperation();
+      if (synthOp || extensionProposals.length > 0) {
+        const replyParts: string[] = [];
+        if (savedEffect) {
+          replyParts.push(
+            `Cloud models were unavailable, so I composed "${savedEffect.name}" locally using ${savedEffect.effectLayers.length} verified effect layer(s).`
+          );
+        }
+        if (extensionProposals.length > 0) {
+          replyParts.push(
+            `Created ${extensionProposals.length} isolated proposal draft(s) awaiting your approval.`
+          );
+        }
+        return res.json({
+          ok: true,
+          modeUsed: "hybrid",
+          modelUsed: "local-effect-composer (fallback)",
+          providerUsed: "local-fallback",
+          reply: replyParts.join(" "),
+          planSteps: synthesized.planSteps,
+          operations: synthOp ? [synthOp] : [],
+          constructedEffect: savedEffect,
+          verification: synthesized.verification,
+          missingCapabilities: synthesized.missingCapabilities,
+          extensionProposals,
+          savedEffects: listSavedEffects(),
+          fallbackNotice: err instanceof Error ? err.message : "Cloud provider unavailable.",
+        });
+      }
+
       res.status(503).json({
         ok: false,
         error:

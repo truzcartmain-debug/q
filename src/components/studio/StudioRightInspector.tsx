@@ -34,6 +34,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { EffectLayersPanel } from '../EffectLayersPanel';
+import { StudioAiAssistant } from '../StudioAiAssistant';
 import {
   AiEditStyle,
   AiExecutionMode,
@@ -259,6 +260,10 @@ export interface StudioRightInspectorProps {
   hookDetectorNote: string | null;
   onOpenSettings: () => void;
   highlightedToolAnchor: string | null;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 export function StudioRightInspector({
@@ -368,6 +373,10 @@ export function StudioRightInspector({
   hookDetectorNote,
   onOpenSettings,
   highlightedToolAnchor,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
 }: StudioRightInspectorProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [studioFacecamModalOpen, setStudioFacecamModalOpen] = React.useState(false);
@@ -4091,17 +4100,31 @@ export function StudioRightInspector({
         {aiMode === 'offline' && (
           <div className="rounded-xl border border-[#E3EAF1] bg-[#FFFFFF] p-3 text-[11px] text-[#334155] flex items-center justify-between gap-2">
             <span>
-              <strong className="text-[#172033]">Offline Mode:</strong> Local heuristic pipeline active.
+              <strong className="text-[#172033]">Offline AI:</strong> Local effect composer active — zero remote AI requests.
             </span>
             <button
               type="button"
-              onClick={() => (onAiModeChange ? onAiModeChange('normal') : onOpenSettings())}
+              onClick={() => (onAiModeChange ? onAiModeChange('hybrid') : onOpenSettings())}
               className="ui-btn-secondary border px-2 py-1 rounded text-[10px] font-semibold cursor-pointer shrink-0"
             >
-              Change
+              Switch to Hybrid
             </button>
           </div>
         )}
+
+        {/* Self-Extending Studio AI Assistant */}
+        <StudioAiAssistant
+          clipSnapshot={activeClip as unknown as Record<string, unknown>}
+          aiMode={aiMode}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onUndo={() => onUndo?.()}
+          onRedo={onRedo}
+          onApplyClipPatch={(patch) => onUpdateClip(activeClip.id, patch as Partial<ClipCandidate>)}
+          onGenerateTitleDescription={() => {
+            void runInlineTitleDescGeneration(activeClip, aiRewriteTone, '');
+          }}
+        />
 
         {/* Master AI Auto-Kit */}
         <CollapsibleToolGroup

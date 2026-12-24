@@ -9,6 +9,10 @@
  *   5. app_default                — Built-in Hope Clips defaults
  */
 
+import type { EffectLayer } from '../types.ts';
+import { createEffectLayer, sanitizeEffectLayers } from './effectLayers.ts';
+import { mergeEffectLayers } from './effectRegistry.ts';
+
 export type EditProvenance =
   | 'explicit_user_instruction'
   | 'manual_user_edit'
@@ -68,6 +72,8 @@ export const ALLOWED_STUDIO_AI_TOOLS = [
   'add_zoom_pop',
   'set_flash_effect',
   'set_shake_effect',
+  'compose_effect_layers',
+  'apply_composite_effect',
   'update_audio_mix',
   'apply_template',
   'apply_effect_preset',
@@ -116,6 +122,68 @@ export function validateStudioAiOperations(rawOps: unknown): ValidatedStudioAiOp
         safeArgs[k] = v;
       } else if (Array.isArray(v)) {
         safeArgs[k] = v.slice(0, 20);
+      } else if (v && typeof v === 'object' && k === 'cinematicGlowConfig') {
+        const cleanObj: Record<string, unknown> = {};
+        for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) {
+          if (ck === '__proto__' || ck === 'constructor' || ck === 'prototype') continue;
+          if (typeof cv === 'string' || typeof cv === 'boolean' || (typeof cv === 'number' && Number.isFinite(cv))) {
+            cleanObj[ck] = cv;
+          }
+        }
+        safeArgs[k] = cleanObj;
+      } else if (v && typeof v === 'object' && k === 'clipPatch' && !Array.isArray(v)) {
+        const allowedPatchKeys = new Set([
+          'title',
+          'description',
+          'socialCaption',
+          'colorGrade',
+          'aspectRatio',
+          'captionStyle',
+          'captionAnimation',
+          'captionSize',
+          'captionY',
+          'captionX',
+          'captionHighlightColor',
+          'captionFontSizePct',
+          'captionUppercase',
+          'cinematicGlowConfig',
+          'impactShake',
+          'impactFlash',
+          'beatPulse',
+          'beatSyncEnabled',
+          'endingEmoji',
+          'backgroundMusicEnabled',
+          'backgroundMusicVolume',
+          'sfxEnabled',
+          'sfxVolume',
+          'onScreenTextX',
+          'onScreenTextY',
+          'onScreenTextBoxWidth',
+          'onScreenTextSize',
+          'onScreenTextEnabled',
+        ]);
+        const cleanPatch: Record<string, unknown> = {};
+        for (const [pk, pv] of Object.entries(v as Record<string, unknown>)) {
+          if (pk === '__proto__' || pk === 'constructor' || pk === 'prototype') continue;
+          if (!allowedPatchKeys.has(pk)) continue;
+          if (pk === 'cinematicGlowConfig' && pv && typeof pv === 'object' && !Array.isArray(pv)) {
+            const cleanGlow: Record<string, unknown> = {};
+            for (const [gk, gv] of Object.entries(pv as Record<string, unknown>)) {
+              if (gk === '__proto__' || gk === 'constructor' || gk === 'prototype') continue;
+              if (typeof gv === 'string') {
+                cleanGlow[gk] = gv.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '').slice(0, 120);
+              } else if (typeof gv === 'boolean' || (typeof gv === 'number' && Number.isFinite(gv))) {
+                cleanGlow[gk] = gv;
+              }
+            }
+            cleanPatch[pk] = cleanGlow;
+          } else if (typeof pv === 'string') {
+            cleanPatch[pk] = pv.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '').slice(0, 500);
+          } else if (typeof pv === 'boolean' || pv === null || (typeof pv === 'number' && Number.isFinite(pv))) {
+            cleanPatch[pk] = pv;
+          }
+        }
+        safeArgs[k] = cleanPatch;
       }
     }
 
@@ -153,17 +221,36 @@ export const BASIC_COLOR_CHOICES = [
   { id: 'green', label: 'Green', hex: '#4ade80' },
   { id: 'red', label: 'Red', hex: '#f87171' },
   { id: 'blue', label: 'Blue', hex: '#38bdf8' },
+  { id: 'purple', label: 'Purple', hex: '#a855f7' },
   { id: 'default', label: 'Default', hex: '#ffffff' },
 ] as const;
 
+function resolveGlowHex(colorArg: unknown): string | null {
+  if (isValidHexColor(colorArg)) return colorArg.trim();
+  if (typeof colorArg === 'string') {
+    const match = BASIC_COLOR_CHOICES.find((c) => c.id === colorArg.toLowerCase());
+    if (match) return match.hex;
+  }
+  return null;
+}
+
 /**
- * Convert a validated Studio AI Assistant operation into a safe Partial<ClipCandidate>-compatible patch.
+ * Convert a validated Studio AI Assistant operation into a safe Partial<ClipCandidate> patch
+ * targeting the REAL fields consumed by ClipPlayer.tsx preview AND server.ts FFmpeg export.
  */
 export function translateAiOperationToClipPatch(
   op: ValidatedStudioAiOperation,
   currentClip: Record<string, unknown>
 ): { patch: Record<string, unknown>; sideEffect?: 'undo' | 'generate_title_description' | 'apply_template' } {
   const a = op.args;
+  const existingLayers = Array.isArray(currentClip.effectLayers)
+    ? (currentClip.effectLayers as EffectLayer[])
+    : [];
+  const existingGlow =
+    currentClip.cinematicGlowConfig && typeof currentClip.cinematicGlowConfig === 'object'
+      ? (currentClip.cinematicGlowConfig as Record<string, unknown>)
+      : {};
+
   switch (op.tool) {
     case 'undo_last_operation':
       return { patch: {}, sideEffect: 'undo' };
@@ -171,86 +258,173 @@ export function translateAiOperationToClipPatch(
       return { patch: {}, sideEffect: 'generate_title_description' };
     case 'apply_template':
       return { patch: {}, sideEffect: 'apply_template' };
+    case 'compose_effect_layers': {
+      const incoming = sanitizeEffectLayers(a.layers);
+      if (incoming.length === 0) return { patch: {} };
+      return {
+        patch: {
+          effectLayers:
+            a.replace === true ? incoming : mergeEffectLayers(existingLayers, incoming),
+        },
+      };
+    }
+    case 'apply_composite_effect': {
+      const patch: Record<string, unknown> = {};
+      if (a.clipPatch && typeof a.clipPatch === 'object' && !Array.isArray(a.clipPatch)) {
+        const cp = a.clipPatch as Record<string, unknown>;
+        for (const [k, v] of Object.entries(cp)) {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+          if (k === 'cinematicGlowConfig' && v && typeof v === 'object') {
+            patch.cinematicGlowConfig = { ...existingGlow, ...(v as Record<string, unknown>) };
+          } else {
+            patch[k] = v;
+          }
+        }
+      }
+      const incomingLayers = sanitizeEffectLayers(a.effectLayers);
+      if (incomingLayers.length > 0) {
+        patch.effectLayers = mergeEffectLayers(existingLayers, incomingLayers);
+      }
+      return { patch };
+    }
     case 'set_caption_style': {
       const patch: Record<string, unknown> = {};
       if (typeof a.style === 'string') patch.captionStyle = a.style;
       if (typeof a.animation === 'string') patch.captionAnimation = a.animation;
-      if (isValidHexColor(a.color)) patch.captionHighlightColor = a.color;
-      if (typeof a.color === 'string') {
-        const match = BASIC_COLOR_CHOICES.find((c) => c.id === a.color?.toString().toLowerCase());
-        if (match) patch.captionHighlightColor = match.hex;
+      const glowHex = resolveGlowHex(a.color);
+      if (glowHex) {
+        patch.captionHighlightColor = glowHex;
+        patch.cinematicGlowConfig = {
+          ...existingGlow,
+          glowEnabled: true,
+          glowColor: glowHex,
+          line1GlowColor: glowHex,
+          line2GlowColor: glowHex,
+          mainTextColor: glowHex,
+          line2Color: glowHex,
+        };
       }
       if (a.fontSizePct !== undefined) {
-        patch.captionFontSizePct = Math.round(clampNumber(a.fontSizePct, 60, 180, 100));
+        const pct = Math.round(clampNumber(a.fontSizePct, 60, 180, 100));
+        patch.captionFontSizePct = pct;
+        patch.captionSize = pct >= 120 ? 'large' : pct <= 85 ? 'small' : 'medium';
       }
       if (a.yPct !== undefined) {
-        patch.captionYPct = Math.round(clampNumber(a.yPct, 10, 92, 72));
+        const y = Math.round(clampNumber(a.yPct, 10, 92, 72));
+        patch.captionYPct = y;
+        patch.captionY = y;
       }
       if (typeof a.uppercase === 'boolean') patch.captionUppercase = a.uppercase;
       return { patch };
     }
     case 'move_overlay': {
       const patch: Record<string, unknown> = {};
-      if (a.yPct !== undefined) patch.onScreenTextYPct = Math.round(clampNumber(a.yPct, 5, 92, 22));
-      if (a.xPct !== undefined) patch.onScreenTextXPct = Math.round(clampNumber(a.xPct, 5, 95, 50));
+      if (a.yPct !== undefined) patch.onScreenTextY = Math.round(clampNumber(a.yPct, 8, 90, 22));
+      if (a.xPct !== undefined) patch.onScreenTextX = Math.round(clampNumber(a.xPct, 8, 92, 50));
       return { patch };
     }
     case 'resize_overlay': {
       const patch: Record<string, unknown> = {};
-      if (a.widthPct !== undefined) patch.onScreenTextWidthPct = Math.round(clampNumber(a.widthPct, 25, 96, 80));
-      if (a.fontSizePct !== undefined) patch.onScreenTextSizePct = Math.round(clampNumber(a.fontSizePct, 60, 180, 100));
+      if (a.widthPct !== undefined) patch.onScreenTextBoxWidth = Math.round(clampNumber(a.widthPct, 25, 96, 80));
+      if (a.fontSizePct !== undefined) {
+        patch.onScreenTextSize = Number((clampNumber(a.fontSizePct, 50, 250, 100) / 100).toFixed(2));
+      }
       return { patch };
     }
     case 'add_zoom_pop': {
-      return {
-        patch: {
-          autoZoomEnabled: a.enabled !== false,
-          zoomIntensity: clampNumber(a.intensity, 1.02, 1.35, 1.12),
-        },
-      };
+      const enabled = a.enabled !== false;
+      const scale = clampNumber(a.intensity, 1.04, 1.45, 1.14);
+      const patch: Record<string, unknown> = { beatPulse: enabled };
+      if (enabled) {
+        patch.effectLayers = mergeEffectLayers(existingLayers, [
+          createEffectLayer('zoom-punch', {
+            id: 'fx_ai_zoom_punch',
+            label: 'AI Zoom Punch',
+            intensity: Math.round(clampNumber((scale - 1) * 400, 35, 95, 68)),
+            startTime: Math.max(0, Number(a.startTime) || 0),
+            duration: clampNumber(a.durationSec, 0.5, 6, 1.8),
+            params: { zoomScale: scale },
+          }),
+        ]);
+      }
+      return { patch };
     }
     case 'set_flash_effect': {
       const enabled = a.enabled !== false;
-      const intensity = clampNumber(a.intensity, 0.08, 0.45, 0.24);
-      const durationMs = Math.round(clampNumber(a.durationMs, 80, 320, 160));
-      return {
-        patch: {
-          flashEnabled: enabled,
-          flashColor: typeof a.color === 'string' ? a.color : 'black',
-          flashIntensity: intensity,
-          flashDurationMs: durationMs,
-        },
+      const intensity = Math.round(clampNumber(Number(a.intensity ?? 0.35) * (Number(a.intensity) <= 1 ? 100 : 1), 15, 100, 68));
+      const durationSec = clampNumber(Number(a.durationMs ?? 240) / 1000, 0.2, 1.5, 0.45);
+      const flashColor =
+        a.color === 'red' || a.color === 'blue' || a.color === 'yellow' || a.color === 'green' || a.color === 'white'
+          ? a.color
+          : 'white';
+      const patch: Record<string, unknown> = {
+        impactFlash: enabled,
       };
+      if (enabled) {
+        patch.effectLayers = mergeEffectLayers(existingLayers, [
+          createEffectLayer('impact-flash', {
+            id: 'fx_ai_impact_flash',
+            label: 'AI Impact Flash',
+            intensity,
+            startTime: Math.max(0, Number(a.startTime) || 0),
+            duration: durationSec,
+            params: { flashColor },
+          }),
+        ]);
+      }
+      return { patch };
     }
     case 'set_shake_effect': {
       const enabled = a.enabled !== false;
-      const intensity = clampNumber(a.intensity, 0.1, 1.0, 0.45);
-      return {
-        patch: {
-          shakeEnabled: enabled,
-          shakeIntensity: intensity,
-          shakeDurationMs: Math.round(clampNumber(a.durationMs, 120, 480, 260)),
-        },
+      const rawI = Number(a.intensity ?? 0.65);
+      const intensity = Math.round(clampNumber(rawI <= 1 ? rawI * 100 : rawI, 15, 100, 72));
+      const durationSec = clampNumber(Number(a.durationMs ?? 900) / 1000, 0.3, 4.0, 1.1);
+      const patch: Record<string, unknown> = {
+        impactShake: enabled,
       };
+      if (enabled) {
+        patch.effectLayers = mergeEffectLayers(existingLayers, [
+          createEffectLayer('camera-shake', {
+            id: 'fx_ai_camera_shake',
+            label: intensity >= 75 ? 'Hard Impact Shake' : 'Camera Shake',
+            intensity,
+            startTime: Math.max(0, Number(a.startTime) || 0),
+            duration: durationSec,
+          }),
+        ]);
+      }
+      return { patch };
     }
     case 'update_audio_mix': {
       const patch: Record<string, unknown> = {};
       if (a.musicVolume !== undefined) {
-        patch.backgroundMusicVolume = Number(clampNumber(a.musicVolume, 0, 1, 0.22).toFixed(2));
+        patch.backgroundMusicVolume = Number(clampNumber(a.musicVolume, 0.05, 1, 0.28).toFixed(2));
       }
       if (typeof a.musicEnabled === 'boolean') {
         patch.backgroundMusicEnabled = a.musicEnabled;
       }
       if (a.sfxVolume !== undefined) {
-        patch.sfxVolume = Number(clampNumber(a.sfxVolume, 0, 1, 0.7).toFixed(2));
+        patch.sfxVolume = Number(clampNumber(a.sfxVolume, 0, 1.5, 0.85).toFixed(2));
+      }
+      if (typeof a.sfxEnabled === 'boolean') {
+        patch.sfxEnabled = a.sfxEnabled;
       }
       return { patch };
     }
     case 'add_transition': {
+      const dur = Number(clampNumber(a.durationSec, 0.15, 1.5, 0.5).toFixed(2));
       return {
         patch: {
-          transitionType: typeof a.type === 'string' ? a.type : 'dark-flash',
-          transitionDurationSec: Number(clampNumber(a.durationSec, 0.1, 1.0, 0.25).toFixed(2)),
+          effectLayers: mergeEffectLayers(existingLayers, [
+            createEffectLayer('blur-focus', {
+              id: 'fx_ai_blur_transition',
+              label: 'Transition Motion Blur',
+              intensity: 58,
+              startTime: Math.max(0, Number(a.startTime) || 0),
+              duration: dur,
+              params: { blurPx: 6 },
+            }),
+          ]),
         },
       };
     }
@@ -259,24 +433,34 @@ export function translateAiOperationToClipPatch(
       if (style.includes('cinematic')) {
         return {
           patch: {
-            colorGrade: 'cinematic-moody',
-            flashEnabled: true,
-            flashColor: 'black',
-            flashIntensity: 0.24,
-            autoZoomEnabled: true,
+            colorGrade: 'cinematic',
+            impactFlash: true,
+            beatPulse: true,
+            effectLayers: mergeEffectLayers(existingLayers, [
+              createEffectLayer('warm-cinematic', { id: 'fx_ai_warm_grade', intensity: 56 }),
+              createEffectLayer('vignette', { id: 'fx_ai_vignette', intensity: 50 }),
+            ]),
           },
         };
       }
       if (style.includes('clean') || style.includes('minimal')) {
         return {
           patch: {
-            colorGrade: 'natural-clean',
-            flashEnabled: false,
-            shakeEnabled: false,
+            colorGrade: 'none',
+            impactFlash: false,
+            impactShake: false,
+            effectLayers: [],
           },
         };
       }
-      return { patch: { colorGrade: 'vibrant-hdr' } };
+      return {
+        patch: {
+          colorGrade: 'viral-hdr',
+          effectLayers: mergeEffectLayers(existingLayers, [
+            createEffectLayer('color-grade', { id: 'fx_ai_color_boost', intensity: 52 }),
+          ]),
+        },
+      };
     }
     case 'update_clip_settings':
     case 'update_timeline_item': {
@@ -287,13 +471,19 @@ export function translateAiOperationToClipPatch(
         'colorGrade',
         'aspectRatio',
         'captionStyle',
-        'captionYPct',
-        'captionFontSizePct',
-        'autoZoomEnabled',
+        'captionAnimation',
+        'captionSize',
+        'captionY',
+        'captionX',
+        'beatPulse',
+        'beatSyncEnabled',
+        'impactShake',
+        'impactFlash',
         'endingEmoji',
         'backgroundMusicEnabled',
         'backgroundMusicVolume',
-        'onScreenTextYPct',
+        'onScreenTextY',
+        'onScreenTextX',
         'onScreenTextEnabled',
       ]);
       const patch: Record<string, unknown> = {};
@@ -302,7 +492,6 @@ export function translateAiOperationToClipPatch(
           patch[k] = v;
         }
       }
-      // Preserve explicit currentClip values if patch is empty
       if (Object.keys(patch).length === 0 && typeof currentClip.title === 'string') {
         return { patch: {} };
       }

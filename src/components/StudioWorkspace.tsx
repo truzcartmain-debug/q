@@ -2846,6 +2846,10 @@ export function StudioWorkspace({
                   hookDetectorNote={hookDetectorNote}
                   onOpenSettings={() => setSettingsOpen(true)}
                   highlightedToolAnchor={highlightedToolAnchor}
+                  canUndo={canUndo}
+                  canRedo={canRedo}
+                  onUndo={onUndo}
+                  onRedo={onRedo}
                 />
               )}
             </div>

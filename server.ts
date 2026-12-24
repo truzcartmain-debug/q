@@ -56,6 +56,7 @@ import {
   getHybridPriorityOrderFromAiHunt,
   initHybridCheckpointStore,
 } from "./server/hybridCoordinator.ts";
+import { initEffectRegistryStore } from "./server/effectRegistryStore.ts";
 import { resolveHopeClipsDataRoot } from "./server/storageAdapter.ts";
 import {
   type AuthUserRecord,
@@ -586,6 +587,7 @@ initAiRouterStore(WORK_ROOT);
 initUsagePolicyStore(WORK_ROOT);
 initAiHuntStore(WORK_ROOT);
 initHybridCheckpointStore(WORK_ROOT);
+initEffectRegistryStore(WORK_ROOT);
 seedRegistryFromExistingRouter();
 setAiHuntPriorityProvider((task, mode) => getHybridPriorityOrderFromAiHunt(task, mode));
 setAiHuntTaskExecutionListener((outcome) => recordTaskExecutionInActiveSession(outcome));
