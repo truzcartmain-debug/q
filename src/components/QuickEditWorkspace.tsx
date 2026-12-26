@@ -74,6 +74,7 @@ import {
   formatHookLinesFromText,
   resolveGamingHookBannerConfig,
 } from '../lib/gamingHookBanner';
+import { buildNormalizedSocialContent } from '../lib/aiEditingQuality';
 import { formatSocialCaptionWithHashtags } from '../lib/captionPhrase';
 import { InlineTitleDescriptionBox } from './InlineTitleDescriptionBox';
 import { apiFetch, safeParseJson } from '../lib/api';
@@ -593,22 +594,38 @@ export function QuickEditWorkspace({
                     [clipTarget.id]: opts,
                   }));
                   const first = opts[0];
-                  onUpdateClip(clipTarget.id, {
+                  const socialContent = buildNormalizedSocialContent({
                     title: first.title || clipTarget.title,
+                    description: first.description,
+                    socialCaption: first.socialCaption || first.caption,
+                    hashtags: first.hashtags,
                     hook: first.hook || clipTarget.hook,
-                    socialCaption: formatSocialCaptionWithHashtags(
-                      first.caption || first.hook || '',
-                      first.hashtags,
-                      true
-                    ),
+                    reason: clipTarget.reason,
+                    platform: clipTarget.socialContent?.platform || 'youtube',
+                  });
+                  const formattedCaption = formatSocialCaptionWithHashtags(
+                    socialContent.socialCaption,
+                    socialContent.hashtags,
+                    true
+                  );
+                  onUpdateClip(clipTarget.id, {
+                    title: socialContent.videoTitle,
+                    hook: first.hook || clipTarget.hook,
+                    socialCaption: formattedCaption,
+                    socialContent: {
+                      ...socialContent,
+                      socialCaption: formattedCaption,
+                    },
                   });
                 } else {
-                  setQeTitleDescError('Could not generate title & description right now.');
+                  setQeTitleDescError('Could not generate title, description & caption right now.');
                 }
               })
               .catch((err) => {
                 setQeTitleDescError(
-                  err instanceof Error ? err.message : 'Could not generate title & description.'
+                  err instanceof Error
+                    ? err.message
+                    : 'Could not generate title, description & caption.'
                 );
               })
               .finally(() => {
@@ -3007,7 +3024,7 @@ export function QuickEditWorkspace({
                                         onChange={(e) => setAlsoGenTitleDesc(e.target.checked)}
                                         className="w-3.5 h-3.5 rounded border-[#E3EAF1] bg-[#FFFFFF] accent-sky-500 cursor-pointer"
                                       />
-                                      <span>Also generate video title &amp; description</span>
+                                      <span>Also generate title, description &amp; caption</span>
                                     </label>
                                   )}
                                 </div>

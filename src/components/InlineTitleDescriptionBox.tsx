@@ -7,6 +7,7 @@ import type {
   ClipCandidate,
   SubtitleLanguage,
 } from '../types';
+import { buildNormalizedSocialContent } from '../lib/aiEditingQuality';
 import { formatSocialCaptionWithHashtags } from '../lib/captionPhrase';
 
 async function copyTextSafely(value: string): Promise<boolean> {
@@ -74,7 +75,7 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
   externalError,
   onUpdateClip,
   onGenerateTitleAndDescription,
-  buttonLabel = 'Generate Title & Description',
+  buttonLabel = 'Generate Title, Description & Caption',
   compact = false,
 }) => {
   const [isGenerating, setIsGenerating] = useState(false);
@@ -93,14 +94,15 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
     if (externalOptions && externalOptions.length > 0) {
       setOptionsByClip((prev) => ({ ...prev, [clip.id]: externalOptions }));
       setSelectedIdxByClip((prev) => ({ ...prev, [clip.id]: 0 }));
-      setStatusNote('Generated title & description.');
+      setStatusNote('Generated title, description & caption.');
     }
   }, [clip.id, externalOptions]);
 
   const busy = isGenerating || isExternalGenerating;
   const options = optionsByClip[clip.id] || [];
   const selectedIdx = selectedIdxByClip[clip.id] ?? 0;
-  const activeDescription = clip.socialCaption || '';
+  const activeDescription = clip.socialContent?.videoDescription ?? '';
+  const activeCaption = clip.socialCaption || clip.socialContent?.socialCaption || '';
   const visibleError = errorMsg || externalError || null;
 
   const markCopied = async (key: string, text: string) => {
@@ -114,16 +116,29 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
   };
 
   const applyOption = (opt: AiRewriteOption, idx: number) => {
-    const formattedDesc = formatSocialCaptionWithHashtags(
-      opt.caption || opt.hook || '',
-      opt.hashtags,
+    const socialContent = buildNormalizedSocialContent({
+      title: opt.title || clip.title,
+      description: opt.description,
+      socialCaption: opt.socialCaption || opt.caption,
+      hashtags: opt.hashtags,
+      hook: opt.hook || clip.hook,
+      reason: clip.reason,
+      platform: clip.socialContent?.platform || 'youtube',
+    });
+    const formattedCaption = formatSocialCaptionWithHashtags(
+      socialContent.socialCaption,
+      socialContent.hashtags,
       true
     );
     setSelectedIdxByClip((prev) => ({ ...prev, [clip.id]: idx }));
     onUpdateClip(clip.id, {
-      title: opt.title || clip.title,
+      title: socialContent.videoTitle,
       hook: opt.hook || clip.hook,
-      socialCaption: formattedDesc,
+      socialCaption: formattedCaption,
+      socialContent: {
+        ...socialContent,
+        socialCaption: formattedCaption,
+      },
     });
     setStatusNote(`Applied Option ${idx + 1}.`);
   };
@@ -142,23 +157,59 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
         projectId,
       });
       if (!generated || generated.length === 0) {
-        setErrorMsg('Could not generate title & description right now. Try again.');
+        setErrorMsg('Could not generate title, description & caption right now. Try again.');
         return;
       }
       setOptionsByClip((prev) => ({ ...prev, [clip.id]: generated }));
       applyOption(generated[0], 0);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to generate title & description.'
+        err instanceof Error
+          ? err.message
+          : 'Failed to generate title, description & caption.'
       );
     } finally {
       setIsGenerating(false);
     }
   };
 
+  const handleUpdateDescription = (val: string) => {
+    const baseContent =
+      clip.socialContent ||
+      buildNormalizedSocialContent({
+        title: clip.title,
+        description: val,
+        socialCaption: activeCaption,
+        hook: clip.hook,
+        reason: clip.reason,
+      });
+    onUpdateClip(clip.id, {
+      socialContent: {
+        ...baseContent,
+        videoTitle: clip.title || baseContent.videoTitle,
+        videoDescription: val,
+      },
+    });
+  };
+
+  const handleUpdateCaption = (val: string) => {
+    const patch: Partial<ClipCandidate> = { socialCaption: val };
+    if (clip.socialContent) {
+      patch.socialContent = {
+        ...clip.socialContent,
+        socialCaption: val,
+      };
+    }
+    onUpdateClip(clip.id, patch);
+  };
+
   const handleCopyAll = () => {
-    const combined = [clip.title.trim(), activeDescription.trim()].filter(Boolean).join('\n\n');
-    void markCopied('all', combined);
+    const sections = [
+      clip.title.trim(),
+      activeDescription.trim(),
+      activeCaption.trim(),
+    ].filter(Boolean);
+    void markCopied('all', sections.join('\n\n'));
   };
 
   return (
@@ -167,15 +218,15 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
         <div className="flex items-center gap-1.5 min-w-0">
           <FileText className="w-3.5 h-3.5 text-[#1599D6] shrink-0" aria-hidden="true" />
           <span className="text-[11px] font-semibold text-[#172033] truncate">
-            Video Title &amp; Description
+            Title, Description &amp; Caption
           </span>
         </div>
-        {(clip.title.trim() || activeDescription.trim()) && (
+        {(clip.title.trim() || activeDescription.trim() || activeCaption.trim()) && (
           <button
             type="button"
             onClick={handleCopyAll}
             className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#334155] hover:text-[#172033] cursor-pointer shrink-0"
-            title="Copy title and description together"
+            title="Copy title, description, and caption together"
           >
             {copiedKey === 'all' ? (
               <>
@@ -203,7 +254,7 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
         ) : (
           <Sparkles className="w-3.5 h-3.5 text-[#1599D6]" aria-hidden="true" />
         )}
-        <span>{busy ? 'Generating Title & Description...' : buttonLabel}</span>
+        <span>{busy ? 'Generating Title, Description & Caption...' : buttonLabel}</span>
       </button>
 
       {visibleError && (
@@ -234,6 +285,7 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
         <p className="text-[10px] text-emerald-700 font-medium">{statusNote}</p>
       )}
 
+      {/* Title */}
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2 text-[10px]">
           <label
@@ -271,19 +323,27 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
           id={`${idPrefix}-video-title`}
           type="text"
           value={clip.title}
-          onChange={(e) => onUpdateClip(clip.id, { title: e.target.value })}
+          onChange={(e) => {
+            const val = e.target.value;
+            const patch: Partial<ClipCandidate> = { title: val };
+            if (clip.socialContent) {
+              patch.socialContent = { ...clip.socialContent, videoTitle: val };
+            }
+            onUpdateClip(clip.id, patch);
+          }}
           placeholder="Video title..."
           className="w-full rounded-md border border-[#E3EAF1] bg-[#FFFFFF] px-2 py-1.5 text-xs font-medium text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-sky-400"
         />
       </div>
 
+      {/* Description */}
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2 text-[10px]">
           <label
             htmlFor={`${idPrefix}-video-desc`}
             className="font-semibold text-[#334155]"
           >
-            Description &amp; Hashtags
+            Description
           </label>
           <div className="flex items-center gap-2">
             <span className="font-mono text-[#718096] tabular-nums">
@@ -314,8 +374,52 @@ export const InlineTitleDescriptionBox: React.FC<InlineTitleDescriptionBoxProps>
           id={`${idPrefix}-video-desc`}
           rows={compact ? 2 : 3}
           value={activeDescription}
-          onChange={(e) => onUpdateClip(clip.id, { socialCaption: e.target.value })}
-          placeholder="Generated video description & hashtags..."
+          onChange={(e) => handleUpdateDescription(e.target.value)}
+          placeholder="Generated video description..."
+          className="w-full rounded-md border border-[#E3EAF1] bg-[#FFFFFF] px-2 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-sky-400 resize-y"
+        />
+      </div>
+
+      {/* Caption & Hashtags */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2 text-[10px]">
+          <label
+            htmlFor={`${idPrefix}-video-caption`}
+            className="font-semibold text-[#334155]"
+          >
+            Caption &amp; Hashtags
+          </label>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[#718096] tabular-nums">
+              {activeCaption.length} chars
+            </span>
+            {activeCaption.trim() && (
+              <button
+                type="button"
+                onClick={() => void markCopied('caption', activeCaption)}
+                className="inline-flex items-center gap-0.5 font-semibold text-[#718096] hover:text-[#172033] cursor-pointer"
+              >
+                {copiedKey === 'caption' ? (
+                  <>
+                    <Check className="w-2.5 h-2.5 text-emerald-700" aria-hidden="true" />
+                    <span className="text-emerald-700">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+        <textarea
+          id={`${idPrefix}-video-caption`}
+          rows={compact ? 2 : 3}
+          value={activeCaption}
+          onChange={(e) => handleUpdateCaption(e.target.value)}
+          placeholder="Ready-to-post caption & hashtags..."
           className="w-full rounded-md border border-[#E3EAF1] bg-[#FFFFFF] px-2 py-1.5 text-xs text-[#172033] placeholder:text-[#8493A8] focus:outline-none focus:border-sky-400 resize-y"
         />
       </div>

@@ -86,6 +86,7 @@ import { pickAutoEndingEmoji } from '../../lib/endingEmojis';
 import { AI_EDIT_STYLES } from '../../lib/autoEditTimeline';
 import { computeBackgroundMusicPlan, formatMusicClock } from '../../lib/backgroundMusic';
 import { splitBeatIntoTwoLines } from '../../lib/neonOutline';
+import { buildNormalizedSocialContent } from '../../lib/aiEditingQuality';
 import { clampCaptionMaxWords, formatSocialCaptionWithHashtags, pickFullOnScreenText } from '../../lib/captionPhrase';
 import { InlineTitleDescriptionBox } from '../InlineTitleDescriptionBox';
 import { getSkullEndingTiming, resolveSkullConfig } from '../../lib/skullEnding';
@@ -404,23 +405,37 @@ export function StudioRightInspector({
         projectId: project.id,
       });
       if (!opts || opts.length === 0) {
-        setInlineMetaError('Could not generate title & description right now.');
+        setInlineMetaError('Could not generate title, description & caption right now.');
         return;
       }
       setInlineMetaOptionsByClip((prev) => ({ ...prev, [targetClip.id]: opts }));
       const first = opts[0];
-      onUpdateClip(targetClip.id, {
+      const socialContent = buildNormalizedSocialContent({
         title: first.title || targetClip.title,
+        description: first.description,
+        socialCaption: first.socialCaption || first.caption,
+        hashtags: first.hashtags,
         hook: first.hook || targetClip.hook,
-        socialCaption: formatSocialCaptionWithHashtags(
-          first.caption || first.hook || '',
-          first.hashtags,
-          true
-        ),
+        reason: targetClip.reason,
+        platform: targetClip.socialContent?.platform || 'youtube',
+      });
+      const formattedCaption = formatSocialCaptionWithHashtags(
+        socialContent.socialCaption,
+        socialContent.hashtags,
+        true
+      );
+      onUpdateClip(targetClip.id, {
+        title: socialContent.videoTitle,
+        hook: first.hook || targetClip.hook,
+        socialCaption: formattedCaption,
+        socialContent: {
+          ...socialContent,
+          socialCaption: formattedCaption,
+        },
       });
     } catch (err) {
       setInlineMetaError(
-        err instanceof Error ? err.message : 'Failed to generate title & description.'
+        err instanceof Error ? err.message : 'Failed to generate title, description & caption.'
       );
     } finally {
       setIsGeneratingInlineMeta(false);
@@ -3170,7 +3185,7 @@ export function StudioRightInspector({
             onChange={(e) => setAlsoGenTitleDesc(e.target.checked)}
             className="w-3.5 h-3.5 rounded border-[#E3EAF1] bg-[#F5F8FC] accent-sky-500 cursor-pointer"
           />
-          <span>Also generate video title &amp; description</span>
+          <span>Also generate title, description &amp; caption</span>
         </label>
 
         <div className="flex items-center gap-1.5">
@@ -3302,7 +3317,7 @@ export function StudioRightInspector({
           </>
         )}
 
-        {context !== 'ai' && (
+        {context !== 'ai' ? (
           <div className="space-y-2 pt-2 border-t border-[#E3EAF1]">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-xs">
@@ -3437,6 +3452,33 @@ export function StudioRightInspector({
             </div>
           </div>
         </div>
+        ) : (
+          <div className="pt-2 border-t border-[#E3EAF1]">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(activeClip.onScreenTextEnabled)}
+              onClick={() =>
+                onUpdateClip(activeClip.id, { onScreenTextEnabled: !activeClip.onScreenTextEnabled })
+              }
+              className={`w-full py-2 px-3 rounded-lg text-xs font-semibold border flex items-center justify-between cursor-pointer transition-colors ${
+                activeClip.onScreenTextEnabled
+                  ? 'bg-[#1599D6] border-[#1599D6] text-white'
+                  : 'bg-[#F0F5FA] border-[#E3EAF1] text-[#334155] hover:border-[#1599D6]'
+              }`}
+            >
+              <span>On-Screen Text</span>
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
+                  activeClip.onScreenTextEnabled
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#E3EAF1] text-[#475569]'
+                }`}
+              >
+                {activeClip.onScreenTextEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+          </div>
         )}
 
         {(activeClip.onScreenTexts?.length || 0) > 0 && (
